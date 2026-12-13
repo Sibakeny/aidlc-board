@@ -1,7 +1,7 @@
 // Calls to this app's own backend, through the dashboard's proxy.
 
 import type { AppApi } from '@kirocrew/app-sdk'
-import type { Choice, FileSummary, QuestionFile } from './types'
+import type { Choice, FileSummary, QuestionFile, SetupState } from './types'
 
 const BASE = '/apps/aidlc-board/api'
 
@@ -9,6 +9,7 @@ export interface Board {
   files(project: string): Promise<FileSummary[]>
   file(project: string, path: string): Promise<QuestionFile>
   answer(project: string, file: QuestionFile, id: string, choice: Choice): Promise<QuestionFile>
+  setup(project: string): Promise<SetupState>
 }
 
 export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
@@ -31,6 +32,9 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
         note: choice.note.trim(),
       })
     },
+    setup(project) {
+      return api.get<SetupState>(`${BASE}/setup?${query({ project })}`)
+    },
   }
 }
 
@@ -43,8 +47,9 @@ export interface Failure {
 
 const MESSAGES: Record<string, string> = {
   conflict: 'ファイルが変わっていました。読み直したので、もう一度選んでください。',
-  person_only: '質問に答えられるのは、この画面を開いている本人だけです。',
+  person_only: 'これは、この画面を開いている本人だけができます。',
   not_found: '見つかりませんでした。',
+  server_error: 'バックエンドで問題が起きました。もう一度試してください。',
   not_from_gateway: 'Kiro Crew を通していない呼び出しは受け付けません。',
   file_error: 'ファイルを読み書きできませんでした。',
   too_large: '送る内容が大きすぎます。',

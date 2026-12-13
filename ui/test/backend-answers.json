@@ -188,5 +188,245 @@
         "writable": false
       }
     ]
+  },
+  "setup": {
+    "missing": {
+      "cli": {
+        "found": false,
+        "version": null
+      },
+      "installed": false,
+      "harness": null,
+      "scope": {
+        "value": null,
+        "source": ""
+      },
+      "models": {
+        "preset": null,
+        "agents": []
+      },
+      "problems": []
+    },
+    "absent": {
+      "cli": {
+        "found": true,
+        "version": "2.11.3"
+      },
+      "installed": false,
+      "harness": null,
+      "scope": {
+        "value": null,
+        "source": ""
+      },
+      "models": {
+        "preset": null,
+        "agents": []
+      },
+      "problems": []
+    },
+    "fresh": {
+      "cli": {
+        "found": true,
+        "version": "2.11.3"
+      },
+      "installed": true,
+      "harness": "claude",
+      "scope": {
+        "value": null,
+        "source": "shipped default"
+      },
+      "models": {
+        "preset": null,
+        "agents": [
+          {
+            "agent": "architect",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "architecture-reviewer",
+            "group": "reviewing",
+            "model": "sonnet",
+            "effort": "medium"
+          },
+          {
+            "agent": "aws-platform",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "compliance",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "composer",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "delivery",
+            "group": "writing-up",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "design",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "developer",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "devsecops",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "operations",
+            "group": "writing-up",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "pipeline-deploy",
+            "group": "writing-up",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "product",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          },
+          {
+            "agent": "product-lead",
+            "group": "reviewing",
+            "model": "sonnet",
+            "effort": "medium"
+          },
+          {
+            "agent": "quality",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": ""
+          }
+        ]
+      },
+      "problems": []
+    },
+    "chosen": {
+      "cli": {
+        "found": true,
+        "version": "2.11.3"
+      },
+      "installed": true,
+      "harness": "claude",
+      "scope": {
+        "value": "poc",
+        "source": "project"
+      },
+      "models": {
+        "preset": "minimal",
+        "agents": [
+          {
+            "agent": "architect",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "architecture-reviewer",
+            "group": "reviewing",
+            "model": "sonnet",
+            "effort": "medium"
+          },
+          {
+            "agent": "aws-platform",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "compliance",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "composer",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "delivery",
+            "group": "writing-up",
+            "model": "inherit",
+            "effort": "low"
+          },
+          {
+            "agent": "design",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "developer",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "devsecops",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "operations",
+            "group": "writing-up",
+            "model": "inherit",
+            "effort": "low"
+          },
+          {
+            "agent": "pipeline-deploy",
+            "group": "writing-up",
+            "model": "inherit",
+            "effort": "low"
+          },
+          {
+            "agent": "product",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          },
+          {
+            "agent": "product-lead",
+            "group": "reviewing",
+            "model": "sonnet",
+            "effort": "medium"
+          },
+          {
+            "agent": "quality",
+            "group": "deciding",
+            "model": "inherit",
+            "effort": "medium"
+          }
+        ]
+      },
+      "problems": []
+    }
   }
 }

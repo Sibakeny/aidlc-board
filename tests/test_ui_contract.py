@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import aidlc_cli  # noqa: E402
 import records  # noqa: E402
+from fake_aidlc import answers_for  # noqa: E402
 from project import QUESTIONS, SampleProject  # noqa: E402
 
 SHARED = ROOT / "ui" / "test" / "backend-answers.json"
@@ -24,8 +26,16 @@ def backend_answers() -> str:
         data = {
             "files": records.question_files(str(project.path)),
             "file": records.question_file(str(project.path), QUESTIONS),
+            "setup": {"missing": aidlc_cli.read_state({}), **{state: _setup(state) for state in ("absent", "fresh", "chosen")}},
         }
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _setup(state: str) -> dict:
+    printed = answers_for(state)
+    return aidlc_cli.read_state(
+        {"version": printed["version --json"], "flags": printed["config flags --show --json"], "models": printed["config models --show --json"]}
+    )
 
 
 class UiContractTest(unittest.TestCase):

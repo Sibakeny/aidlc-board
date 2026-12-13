@@ -42,6 +42,27 @@ export interface QuestionFile extends FileSummary {
   items: Item[]
 }
 
+/** How AI-DLC is set up in a project, as the `aidlc` tool reports it. See backend/aidlc_cli.py. */
+export interface SetupState {
+  /** The `aidlc` tool on this machine. */
+  cli: { found: boolean; version: string | null }
+  /** AI-DLC is set up in the project. */
+  installed: boolean
+  harness: string | null
+  /** The default scope; `value` is null while none is chosen. */
+  scope: { value: string | null; source: string }
+  models: { preset: string | null; agents: AgentModel[] }
+  /** Commands whose output could not be read, so their facts are unknown, not "not chosen". */
+  problems: string[]
+}
+
+export interface AgentModel {
+  agent: string
+  group: string
+  model: string
+  effort: string
+}
+
 /** What a person picked for one item: option keys and free text. */
 export interface Choice {
   selected: string[]

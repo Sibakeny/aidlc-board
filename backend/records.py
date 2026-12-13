@@ -88,12 +88,20 @@ def answer(project: str, relative: str, version: str, item_id: str, selected: It
     return _view(relative, raw)
 
 
-def _record_root(project: str) -> Path:
+def project_folder(project: str) -> Path:
+    """The project folder a request names: an absolute path to a folder that is there."""
     if not isinstance(project, str) or not project or "\x00" in project:
         raise BadRequest("name the project folder")
     if not os.path.isabs(project):
         raise BadRequest("the project folder must be an absolute path")
-    root = Path(os.path.realpath(os.path.join(project, RECORD_ROOT)))
+    folder = Path(os.path.realpath(project))
+    if not folder.is_dir():
+        raise NotFound("no such project folder")
+    return folder
+
+
+def _record_root(project: str) -> Path:
+    root = Path(os.path.realpath(project_folder(project) / RECORD_ROOT))
     if not root.is_dir():
         raise NotFound("this project has no aidlc folder")
     return root

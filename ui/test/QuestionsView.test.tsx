@@ -2,12 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { setApi } from './host'
-import { FILE, FILES, answered } from './sample'
+import { FILE, FILES, SETUP, answered } from './sample'
 
 const PROJECT = '/work/demo'
 const LIST = `/apps/aidlc-board/api/questions?project=${encodeURIComponent(PROJECT)}`
 const READ = `/apps/aidlc-board/api/questions/file?project=${encodeURIComponent(PROJECT)}&path=${encodeURIComponent(FILE.path)}`
 const ANSWER = '/apps/aidlc-board/api/questions/answer'
+const SETUP_STATE = `/apps/aidlc-board/api/setup?project=${encodeURIComponent(PROJECT)}`
 
 function refusal(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
@@ -17,6 +18,7 @@ function fakeBackend() {
   const get = vi.fn(async (path: string): Promise<unknown> => {
     if (path === LIST) return { project: PROJECT, files: FILES }
     if (path === READ) return FILE
+    if (path.startsWith('/apps/aidlc-board/api/setup?')) return SETUP.chosen
     throw refusal(404, 'not_found')
   })
   const post = vi.fn(async (_path: string, _body?: unknown): Promise<unknown> => answered('Q3', ['B'], '', 'B'))
@@ -38,13 +40,13 @@ describe('answering from the page', () => {
     setApi(backend)
     render(<App />)
 
-    expect((await screen.findByRole('status')).textContent).toBe('未回答 2 件') // one in each of the two files
+    expect((await screen.findByText('未回答 2 件')).getAttribute('role')).toBe('status') // one in each of the two files
     const files = within(screen.getByRole('navigation', { name: '質問ファイル' }))
     expect(files.getByText('261201-sample')).toBeTruthy()
     expect(files.getByRole('button', { name: /requirements-analysis/ }).getAttribute('aria-current')).toBe('true')
     expect(files.getAllByText('未回答 1')).toHaveLength(2)
     expect(await screen.findByRole('heading', { name: '通知はいつ送りますか？' })).toBeTruthy()
-    expect(backend.get.mock.calls.map(([path]) => path)).toEqual([LIST, READ])
+    expect(backend.get.mock.calls.map(([path]) => path).sort()).toEqual([LIST, READ, SETUP_STATE].sort())
   })
 
   it('sends the question number and the picked answer to the backend, for the file that was read', async () => {
@@ -88,7 +90,16 @@ describe('answering from the page', () => {
     backend.get.mockRejectedValue(refusal(404, 'not_found'))
     setApi(backend)
     render(<App />)
-    expect((await screen.findByRole('alert')).textContent).toMatch('AI-DLC の記録')
+    expect(await screen.findByText(/AI-DLC の記録/)).toBeTruthy()
+  })
+
+  it('shows how AI-DLC is set up in the project', async () => {
+    setApi(fakeBackend())
+    render(<App />)
+    const setup = within(await screen.findByRole('region', { name: 'AI-DLC のセットアップ' }))
+    expect(await setup.findByText('導入済み')).toBeTruthy()
+    expect(setup.getByText('poc（チームの設定）')).toBeTruthy()
+    expect(setup.getByText('minimal')).toBeTruthy()
   })
 })
 
