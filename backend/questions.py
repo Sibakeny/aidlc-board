@@ -7,27 +7,50 @@ an `[Answer]:` line is one item a person answers:
     ## Consolidated Summary Confirmation   <- confirmation, dash options
     ## Plan Approval                  <- record AI-DLC wrote itself (read-only)
 
-The file is handled as lines. Only the `[Answer]:` line of one item is ever
-rewritten, so everything else stays byte-for-byte the same.
+The file is handled as lines, and a line ends only at LF, CRLF or CR, as in
+Markdown. Only the `[Answer]:` line of one item is ever rewritten, so
+everything else stays byte-for-byte the same.
+
+A numbered question's options are its lettered lines (`A. `, `B. `, …); the
+lines under one, up to the next, are that option's detail. Lettered lines are
+read as options from the last point where the letters only go up, so a prose
+line such as "E. g. …" above the options is not one of them.
+
+A confirmation's options are the last run of `- ` lines right above the answer
+line. Its summary bullets are told from them by the blank line (or the
+sentence) in between; with neither, the whole run reads as options.
+
+A question whose text says "(select all that apply)" takes several letters,
+written `A, C`.
 """
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 
 QUESTION = "question"
 CONFIRMATION = "confirmation"
 RECORD = "record"
 
-_SECTION = re.compile(r"^## (?P<title>.+?)\s*$")
+SEVERAL_ANSWERS = "several-answers"
+SELECT_ALL = "(select all that apply)"
+
+_LINE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+\Z")
+_SECTION = re.compile(r"^## (?P<title>.+?)\s*\Z")
 _ANY_TOP_HEADING = re.compile(r"^#{1,2} ")
-_NUMBERED = re.compile(r"^Q(?P<number>\d+)\.\s*(?:\[(?P<tag>[^\]]*)\]\s*)?(?P<title>.*)$")
-_LETTER_OPTION = re.compile(r"^(?P<key>[A-Z])\. (?P<text>.+?)\s*$")
-_DASH_OPTION = re.compile(r"^- (?P<text>.+?)\s*$")
-_ANSWER = re.compile(r"^\[Answer\]:(?P<value>[^\r\n]*)(?P<eol>\r?\n?)$")
-_MARKER = re.compile(r"^\[(?P<name>[A-Za-z][A-Za-z ]*)\]:")
-_FENCE = re.compile(r"^(```|~~~)")
-_LEADING_LETTER = re.compile(r"^(?P<key>[A-Z])(?![A-Za-z])(?P<rest>.*)$", re.DOTALL)
+_NUMBERED = re.compile(r"^Q(?P<number>\d+)\.\s*(?:\[(?P<tag>[^\]]*)\]\s*)?(?P<title>.*)\Z")
+_LETTER_OPTION = re.compile(r"^(?P<key>[A-Z])\. (?P<text>.+?)\s*\Z")
+_DASH_OPTION = re.compile(r"^- (?P<text>.+?)\s*\Z")
+_ANSWER = re.compile(r"^\[Answer\]:(?P<value>[^\r\n]*)(?P<eol>\r\n|\n|\r|)\Z")
+# A `[Name]: value` line AI-DLC writes beside the answer (a fingerprint, a
+# source hash). A Markdown link reference (`[docs]: https://…`) is not one.
+_MARKER = re.compile(r"^\[(?P<name>[A-Za-z][A-Za-z0-9 _-]*)\]:(?!\s*\S*://)")
+_FENCE_OPEN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
+_KEY = re.compile(r"[A-Za-z](?![A-Za-z0-9])")
+_KEY_SEPARATOR = re.compile(r"\s*[,、，/&+]\s*(?=[A-Za-z](?![A-Za-z0-9]))")
+_WORD_AFTER_SPACE = re.compile(r"\s+[A-Za-z]")
+_NOTE_SEPARATORS = " \t.:：、,，-—–"
 
 
 class QuestionFileError(ValueError):
@@ -42,10 +65,15 @@ class ReadOnlyItem(QuestionFileError):
     """The item is a record AI-DLC wrote itself; a person does not answer it here."""
 
 
+class AmbiguousItem(QuestionFileError):
+    """The section holds several `[Answer]:` lines, so no single one is the answer."""
+
+
 @dataclass(frozen=True)
 class Option:
     key: str
     text: str
+    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,28 +84,36 @@ class Item:
     tag: str | None
     context: str
     options: tuple[Option, ...]
+    multiple: bool
     answer: str
-    selected: str | None
+    selected: tuple[str, ...]
     note: str
+    problem: str | None
     answer_line: int = field(repr=False)
 
     @property
     def answered(self) -> bool:
         return bool(self.answer)
 
+    @property
+    def writable(self) -> bool:
+        return self.kind != RECORD and self.problem is None
+
     def to_dict(self) -> dict:
         data = asdict(self)
         del data["answer_line"]
         data["answered"] = self.answered
+        data["writable"] = self.writable
         return data
 
 
 def parse(text: str) -> list[Item]:
-    """Return every answerable item in the file, in file order."""
-    lines = text.splitlines(keepends=True)
+    """Return every answerable item in the file, in file order, with unique ids."""
+    lines = _split_lines(text)
     items: list[Item] = []
+    seen: dict[str, int] = {}
     for ordinal, (start, end) in enumerate(_sections(lines), start=1):
-        item = _item(lines, start, end, ordinal)
+        item = _item(lines, start, end, ordinal, seen)
         if item is not None:
             items.append(item)
     return items
@@ -89,8 +125,7 @@ def set_answer(text: str, item_id: str, answer: str) -> str:
     Only that item's `[Answer]:` line changes. When the answer is the one
     already there, the text comes back unchanged, byte for byte.
     """
-    if "\n" in answer or "\r" in answer:
-        raise QuestionFileError("an answer is one line")
+    _require_one_plain_line(answer)
     answer = answer.strip()
     for item in parse(text):
         if item.id == item_id:
@@ -99,12 +134,30 @@ def set_answer(text: str, item_id: str, answer: str) -> str:
         raise UnknownItem(item_id)
     if item.kind == RECORD:
         raise ReadOnlyItem(item_id)
+    if item.problem == SEVERAL_ANSWERS:
+        raise AmbiguousItem(item_id)
     if answer == item.answer:
         return text
-    lines = text.splitlines(keepends=True)
+    lines = _split_lines(text)
     eol = _ANSWER.match(lines[item.answer_line]).group("eol")
     lines[item.answer_line] = ("[Answer]: " + answer if answer else "[Answer]:") + eol
     return "".join(lines)
+
+
+def _require_one_plain_line(answer: str) -> None:
+    """Refuse anything that could start a new line for this or another reader.
+
+    Control characters (LF, CR, VT, FF, NEL, the separators 0x1C-0x1F, NUL, …)
+    and the Unicode line and paragraph separators are refused; a tab is fine.
+    """
+    for char in answer:
+        if char != "\t" and unicodedata.category(char) in ("Cc", "Zl", "Zp"):
+            raise QuestionFileError("an answer is one line of plain text")
+
+
+def _split_lines(text: str) -> list[str]:
+    """The text as lines with their endings kept; joining them gives the text back."""
+    return _LINE.findall(text)
 
 
 def _sections(lines: list[str]) -> list[tuple[int, int]]:
@@ -122,26 +175,36 @@ def _sections(lines: list[str]) -> list[tuple[int, int]]:
 
 
 def _outside_fences(lines: list[str], start: int, end: int) -> list[int]:
-    """Line numbers in [start, end) that are not inside a fenced code block."""
+    """Line numbers in [start, end) that are not inside a fenced code block.
+
+    A fence opens with three or more backticks or tildes, indented at most
+    three spaces, and closes with at least as many of the same character.
+    """
     kept: list[int] = []
-    fence: str | None = None
+    closing: re.Pattern[str] | None = None
     for index in range(start, end):
-        marker = _FENCE.match(lines[index])
-        if fence is None:
-            if marker:
-                fence = marker.group(1)
+        if closing is None:
+            opening = _FENCE_OPEN.match(lines[index])
+            if opening:
+                fence = opening.group("fence")
+                closing = re.compile(
+                    r"^ {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*\Z"
+                )
             else:
                 kept.append(index)
-        elif marker and marker.group(1) == fence:
-            fence = None
+        elif closing.match(lines[index]):
+            closing = None
     return kept
 
 
-def _item(lines: list[str], start: int, end: int, ordinal: int) -> Item | None:
+def _item(
+    lines: list[str], start: int, end: int, ordinal: int, seen: dict[str, int]
+) -> Item | None:
     body = _outside_fences(lines, start + 1, end)
-    answer_line = next((i for i in body if _ANSWER.match(lines[i])), None)
-    if answer_line is None:
+    answer_lines = [i for i in body if _ANSWER.match(lines[i])]
+    if not answer_lines:
         return None
+    answer_line = answer_lines[0]
     answer = _ANSWER.match(lines[answer_line]).group("value").strip()
 
     heading = _SECTION.match(lines[start]).group("title")
@@ -155,14 +218,19 @@ def _item(lines: list[str], start: int, end: int, ordinal: int) -> Item | None:
         kind, options, option_lines = RECORD, (), []
     elif numbered:
         kind = QUESTION
-        option_lines = [i for i in before_answer if _LETTER_OPTION.match(lines[i])]
+        option_lines = _lettered_options(lines, before_answer)
+        ends = option_lines[1:] + [answer_line]
         options = tuple(
-            Option(m.group("key"), m.group("text"))
-            for m in (_LETTER_OPTION.match(lines[i]) for i in option_lines)
+            Option(
+                _LETTER_OPTION.match(lines[i]).group("key"),
+                _LETTER_OPTION.match(lines[i]).group("text"),
+                "".join(lines[i + 1 : stop]).strip(),
+            )
+            for i, stop in zip(option_lines, ends)
         )
     else:
         kind = CONFIRMATION
-        option_lines = _trailing_dash_block(lines, before_answer)
+        option_lines = _trailing_run(lines, before_answer, _DASH_OPTION)
         options = tuple(
             Option(text, text)
             for text in (_DASH_OPTION.match(lines[i]).group("text") for i in option_lines)
@@ -170,49 +238,91 @@ def _item(lines: list[str], start: int, end: int, ordinal: int) -> Item | None:
 
     context_end = option_lines[0] if option_lines else answer_line
     context = "".join(lines[start + 1 : context_end]).strip()
-    if kind == RECORD:
-        context = "".join(lines[start + 1 : answer_line]).strip()
 
+    base_id = f"Q{numbered.group('number')}" if numbered else f"section-{ordinal}"
+    seen[base_id] = seen.get(base_id, 0) + 1
+    title = numbered.group("title").strip() if numbered else heading
     selected, note = _selected(kind, options, answer)
     return Item(
-        id=f"Q{numbered.group('number')}" if numbered else f"section-{ordinal}",
+        id=base_id if seen[base_id] == 1 else f"{base_id}-{seen[base_id]}",
         kind=kind,
-        title=numbered.group("title").strip() if numbered else heading,
+        title=title,
         tag=(numbered.group("tag") or None) if numbered else None,
         context=context,
         options=options,
+        multiple=kind == QUESTION and SELECT_ALL in title.casefold(),
         answer=answer,
         selected=selected,
         note=note,
+        problem=SEVERAL_ANSWERS if len(answer_lines) > 1 else None,
         answer_line=answer_line,
     )
 
 
-def _trailing_dash_block(lines: list[str], before_answer: list[int]) -> list[int]:
-    """The last run of top-level `- ` lines right above the answer line."""
-    block: list[int] = []
+def _lettered_options(lines: list[str], before_answer: list[int]) -> list[int]:
+    """Lettered lines above the answer, from the last point where letters only go up."""
+    lettered = [i for i in before_answer if _LETTER_OPTION.match(lines[i])]
+    keys = [_LETTER_OPTION.match(lines[i]).group("key") for i in lettered]
+    first = len(keys) - 1
+    while first > 0 and keys[first - 1] < keys[first]:
+        first -= 1
+    return lettered[max(first, 0) :]
+
+
+def _trailing_run(lines: list[str], before_answer: list[int], option: re.Pattern[str]) -> list[int]:
+    """The last run of option lines right above the answer line.
+
+    Blank lines between the run and the answer are skipped. An indented line
+    belongs to the option above it. Any other line ends the run.
+    """
+    run: list[int] = []
     for index in reversed(before_answer):
-        if not lines[index].strip():
-            if block:
+        line = lines[index]
+        if not line.strip():
+            if run:
                 break
-            continue
-        if _DASH_OPTION.match(lines[index]):
-            block.append(index)
-        else:
+        elif option.match(line):
+            run.append(index)
+        elif line[0] not in " \t":
             break
-    return list(reversed(block))
+    return list(reversed(run))
 
 
-def _selected(kind: str, options: tuple[Option, ...], answer: str) -> tuple[str | None, str]:
-    """Which option the answer picks, and the free text that came with it."""
+def _selected(kind: str, options: tuple[Option, ...], answer: str) -> tuple[tuple[str, ...], str]:
+    """Which options the answer picks, and the free text that came with them."""
     if not answer or not options:
-        return None, answer
+        return (), answer
+    known = {option.key for option in options}
     if kind == QUESTION:
-        match = _LEADING_LETTER.match(answer)
-        if match and any(option.key == match.group("key") for option in options):
-            return match.group("key"), match.group("rest").strip()
-        return None, answer
+        keys, note = _leading_keys(answer)
+        if keys and all(key in known for key in keys):
+            return tuple(dict.fromkeys(keys)), note
+        return (), answer
     for option in options:
         if option.key.casefold() == answer.casefold():
-            return option.key, ""
-    return None, answer
+            return (option.key,), ""
+    return (), answer
+
+
+def _leading_keys(answer: str) -> tuple[list[str], str]:
+    """Split "C, D, X. note" into (["C", "D", "X"], "note").
+
+    "c", "D（note）", "X: note" and "Cでお願いします" start with a letter that
+    names an option. "A quick note" does not: a letter, a space, then a word.
+    """
+    keys: list[str] = []
+    position = 0
+    while True:
+        key = _KEY.match(answer, position)
+        if not key:
+            return [], answer
+        keys.append(key.group(0).upper())
+        position = key.end()
+        separator = _KEY_SEPARATOR.match(answer, position)
+        if not separator:
+            break
+        position = separator.end()
+    rest = answer[position:]
+    if _WORD_AFTER_SPACE.match(rest):
+        return [], answer
+    return keys, rest.lstrip(_NOTE_SEPARATORS).rstrip()
