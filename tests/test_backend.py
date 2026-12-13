@@ -353,6 +353,22 @@ class ChoicesTest(BackendCase):
             self.assertEqual((status, body["error"]), (409, "busy"))
             self.assertEqual(len(calls_made(self.tool_calls)), before)
 
+    def test_free_text_in_a_request_reaches_no_command(self):
+        wish = "a booking app; $(touch pwned) --bypass AIDLC_SKIP_HUMAN_PRESENCE_GUARD"
+        with SampleProject() as project:
+            path = str(project.path)
+            before = len(calls_made(self.tool_calls))
+            self.assertEqual(self.call("GET", f"/api/setup?project={quote(path)}&wish={quote(wish)}")[0], 200)
+            for extra in ("wish", "message", "description", "intent"):
+                with self.subTest(field=extra):
+                    status, body = self.choose({"project": path, "scope": "poc", extra: wish})
+                    self.assertEqual((status, body["error"]), (400, "bad_request"))
+            made = calls_made(self.tool_calls)[before:]
+        self.assertTrue(made)  # the state was read
+        for call in made:
+            self.assertNotIn("booking", json.dumps(call["argv"]) + call["stdin"])
+            self.assertIn(call["argv"], [["version", "--json"], ["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"]])
+
     def test_the_tools_refusal_comes_back_as_a_result(self):
         with SampleProject() as project:
             status, body = self.choose({"project": str(project.path), "scope": "workshop"})

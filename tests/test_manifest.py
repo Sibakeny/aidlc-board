@@ -20,6 +20,19 @@ class ManifestTest(unittest.TestCase):
         for path in ("/api/browse-dirs", "/api/recent-projects", "/api/favorite-projects"):
             self.assertIn(path, allowed)  # every path the dashboard's project picker sends
 
+    def test_the_page_may_open_a_chat_and_reach_no_chats_content(self):
+        allowed = MANIFEST["permissions"]["api"]
+        self.assertIn("=/api/chat/slots", allowed)  # that one path: a new chat for the person
+        self.assertFalse([path for path in allowed if "chat" in path and path != "=/api/chat/slots"])
+
+    def test_the_page_asks_for_nothing_else(self):
+        # A new permission is shown to the person at the trust prompt: add it here on purpose.
+        self.assertEqual(
+            sorted(MANIFEST["permissions"]["api"]),
+            sorted([f"/apps/{NAME}/api", "/api/browse-dirs", "/api/recent-projects", "/api/favorite-projects", "=/api/chat/slots"]),
+        )
+        self.assertEqual(set(MANIFEST["permissions"]), {"api"})
+
     def test_the_backend_is_told_who_is_calling(self):
         # Answering is for the person at the dashboard; without this the backend refuses every answer.
         self.assertIs(MANIFEST["backend"]["signedPrincipal"], True)

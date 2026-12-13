@@ -2,6 +2,7 @@ import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { board } from './api'
+import { chats } from './chats'
 import { QuestionsView } from './QuestionsView'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
@@ -30,6 +31,10 @@ export default function AidlcBoard() {
   const [typed, setTyped] = useState('')
   const browse = useRef<HTMLButtonElement>(null)
 
+  // A hook the dashboard has or lacks for the whole life of the page, so the calls stay in one order.
+  const openChat = hostPart<typeof sdk.useChatLauncher>('useChatLauncher')?.().openChat
+  const starter = useMemo(() => (openChat ? chats(api, openChat) : null), [api, openChat])
+
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
 
@@ -51,7 +56,7 @@ export default function AidlcBoard() {
   return (
     <>
       <style>{STYLES}</style>
-      <PageHeader title="AI-DLC ボード" subtitle="AI-DLC の質問に、画面で答えます" />
+      <PageHeader title="AI-DLC ボード" subtitle="作りたいものから始めて、AI-DLC の質問に画面で答えます" />
       <div className="ab-page">
         <div className="ab-bar">
           <span className="ab-path ab-grow">{project || 'プロジェクトを選んでください'}</span>
@@ -74,7 +79,7 @@ export default function AidlcBoard() {
         </div>
         {project ? (
           <>
-            <SetupPanel key={`setup:${project}`} project={project} board={client} />
+            <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} />
             <QuestionsView key={project} project={project} board={client} />
           </>
         ) : null}

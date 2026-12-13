@@ -28,6 +28,17 @@ declare module '@kirocrew/app-sdk' {
     startPath?: string
   }
 
+  export interface ChatLaunchOptions {
+    /** An existing chat. Without it a new one is started. */
+    slotKey?: string
+    /** Sent as the person's message, unless `autoSend` is false: then it waits in the composer. */
+    message?: string
+    autoSend?: boolean
+  }
+
+  /** Moves the dashboard to the chat page. */
+  export function useChatLauncher(): { openChat: (options?: ChatLaunchOptions) => void }
+
   /** Missing on a dashboard older than SDK level 7. */
   export const APP_SDK_LEVEL: number | undefined
   export const ProjectPicker: ComponentType<ProjectPickerProps> | undefined

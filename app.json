@@ -2,7 +2,7 @@
   "name": "aidlc-board",
   "version": "0.1.0",
   "displayName": "Aidlc Board",
-  "description": "AI-DLC の質問に画面で答える。",
+  "description": "AI-DLC の質問に画面で答え、設定を選び、作りたいものから始める。",
   "author": "dev",
   "iconPath": "assets/icon.png",
   "agents": [
@@ -17,7 +17,8 @@
       "/apps/aidlc-board/api",
       "/api/browse-dirs",
       "/api/recent-projects",
-      "/api/favorite-projects"
+      "/api/favorite-projects",
+      "=/api/chat/slots"
     ]
   },
   "backend": {
