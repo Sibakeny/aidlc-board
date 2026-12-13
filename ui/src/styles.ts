@@ -49,5 +49,14 @@ export const STYLES = `
 .ab-table { border-collapse: collapse; margin-top: 8px; font-size: 13px; }
 .ab-table th, .ab-table td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); }
 .ab-table th { font-weight: 500; color: var(--muted); font-size: 12px; }
+.ab-choices fieldset { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.ab-choices legend { padding: 0; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.ab-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }
+.ab-choice:hover { background: var(--bg-hover); color: var(--text); }
+.ab-choice[data-picked="true"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }
+.ab-choice-name { font-family: var(--mono, monospace); font-size: 13px; }
+.ab-choice-about { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ab-ok { color: var(--ok); font-size: 13px; }
+.ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

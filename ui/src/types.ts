@@ -54,6 +54,26 @@ export interface SetupState {
   models: { preset: string | null; agents: AgentModel[] }
   /** The answers (`version`, `flags`, `models`) that could not be read: their facts are unknown, not "not chosen". */
   problems: string[]
+  /** The values the backend takes for each setting; it refuses any other. */
+  choices: Record<Setting, string[]>
+}
+
+/** A setting a person can choose from the page: the default scope, the model preset. */
+export type Setting = 'scope' | 'preset'
+
+/** How recording one choice went. `ok` is null when the tool's answer could not be read. */
+export interface ChangeResult {
+  setting: Setting
+  value: string
+  ok: boolean | null
+  /** The tool's own words. */
+  message: string
+}
+
+export interface Changed {
+  results: ChangeResult[]
+  /** The setup state, read again after the changes. */
+  state: SetupState
 }
 
 export interface AgentModel {

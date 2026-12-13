@@ -205,7 +205,27 @@
         "preset": null,
         "agents": []
       },
-      "problems": []
+      "problems": [],
+      "choices": {
+        "scope": [
+          "express",
+          "poc",
+          "bugfix",
+          "refactor",
+          "security-patch",
+          "mvp",
+          "feature",
+          "infra",
+          "classic",
+          "workshop",
+          "enterprise"
+        ],
+        "preset": [
+          "thorough",
+          "balanced",
+          "minimal"
+        ]
+      }
     },
     "unread": {
       "cli": {
@@ -226,7 +246,27 @@
         "version",
         "flags",
         "models"
-      ]
+      ],
+      "choices": {
+        "scope": [
+          "express",
+          "poc",
+          "bugfix",
+          "refactor",
+          "security-patch",
+          "mvp",
+          "feature",
+          "infra",
+          "classic",
+          "workshop",
+          "enterprise"
+        ],
+        "preset": [
+          "thorough",
+          "balanced",
+          "minimal"
+        ]
+      }
     },
     "absent": {
       "cli": {
@@ -243,7 +283,27 @@
         "preset": null,
         "agents": []
       },
-      "problems": []
+      "problems": [],
+      "choices": {
+        "scope": [
+          "express",
+          "poc",
+          "bugfix",
+          "refactor",
+          "security-patch",
+          "mvp",
+          "feature",
+          "infra",
+          "classic",
+          "workshop",
+          "enterprise"
+        ],
+        "preset": [
+          "thorough",
+          "balanced",
+          "minimal"
+        ]
+      }
     },
     "fresh": {
       "cli": {
@@ -345,7 +405,27 @@
           }
         ]
       },
-      "problems": []
+      "problems": [],
+      "choices": {
+        "scope": [
+          "express",
+          "poc",
+          "bugfix",
+          "refactor",
+          "security-patch",
+          "mvp",
+          "feature",
+          "infra",
+          "classic",
+          "workshop",
+          "enterprise"
+        ],
+        "preset": [
+          "thorough",
+          "balanced",
+          "minimal"
+        ]
+      }
     },
     "chosen": {
       "cli": {
@@ -447,7 +527,41 @@
           }
         ]
       },
-      "problems": []
+      "problems": [],
+      "choices": {
+        "scope": [
+          "express",
+          "poc",
+          "bugfix",
+          "refactor",
+          "security-patch",
+          "mvp",
+          "feature",
+          "infra",
+          "classic",
+          "workshop",
+          "enterprise"
+        ],
+        "preset": [
+          "thorough",
+          "balanced",
+          "minimal"
+        ]
+      }
+    }
+  },
+  "results": {
+    "saved": {
+      "ok": true,
+      "message": "configured flags settings for /work/demo"
+    },
+    "refused": {
+      "ok": false,
+      "message": "--default-scope must be one of the installed scopes: bugfix, classic, enterprise, express, feature, infra, mvp, poc, refactor, security-patch"
+    },
+    "unread": {
+      "ok": null,
+      "message": ""
     }
   }
 }

@@ -1,6 +1,7 @@
 import { Badge } from '@kirocrew/app-sdk/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
+import { SetupChoices } from './SetupChoices'
 import type { SetupState } from './types'
 
 interface Props {
@@ -33,7 +34,11 @@ export function SetupPanel({ project, board }: Props) {
       </section>
     )
   }
-  return <SetupStatus state={state} />
+  return (
+    <SetupStatus state={state}>
+      {state?.installed ? <SetupChoices project={project} board={board} state={state} onChanged={setState} /> : null}
+    </SetupStatus>
+  )
 }
 
 const GROUPS: Record<string, string> = { deciding: '決める', reviewing: 'レビューする', 'writing-up': 'まとめる' }
@@ -44,7 +49,7 @@ const NOT_READ = '読めませんでした'
 const NOT_CHOSEN = '決めていません'
 
 /** The setup state in words: set up or not, the default scope, the model preset. What could not be read is said so. */
-export function SetupStatus({ state }: { state: SetupState | null }) {
+export function SetupStatus({ state, children }: { state: SetupState | null; children?: ReactNode }) {
   if (state === null) {
     return (
       <section className="ab-setup" aria-label="AI-DLC のセットアップ">
@@ -122,6 +127,7 @@ export function SetupStatus({ state }: { state: SetupState | null }) {
           </table>
         </details>
       ) : null}
+      {children}
     </section>
   )
 }

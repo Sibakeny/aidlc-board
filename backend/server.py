@@ -10,6 +10,7 @@ forwards it here as `/api/<path>`, signed.
     GET  /api/questions/file        ?project=<folder>&path=<file>: one file's items
     POST /api/questions/answer      {project, path, version, id, selected, note}
     GET  /api/setup                 ?project=<folder>: how AI-DLC is set up there
+    POST /api/setup/choices         {project, scope?, preset?}: record the default scope, the model preset
 
 Every `/api/` request must carry the gateway's signature. Answering a question
 and anything that runs the `aidlc` tool also need the person's own dashboard
@@ -42,6 +43,7 @@ ROUTES = {
     "/api/questions/file": "GET",
     "/api/questions/answer": "POST",
     "/api/setup": "GET",
+    "/api/setup/choices": "POST",
 }
 
 
@@ -74,6 +76,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not_found", "message": str(error)})
         except records.Conflict as error:
             self._json(409, {"error": "conflict", "message": str(error)})
+        except aidlc_cli.NotSetUp as error:
+            self._json(409, {"error": "not_set_up", "message": str(error)})
         except OSError as error:
             self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
         except Exception:  # anything unforeseen still gets an answer, never a dropped connection
@@ -113,6 +117,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/setup":
             person_only()  # this runs the aidlc tool
             return self.server.cli.state(_one(query, "project"))
+        if url.path == "/api/setup/choices":
+            person_only()  # this makes the aidlc tool change the project
+            project, choices = _choices_request(body)
+            return self.server.cli.choose(project, choices)
         raise Refused(404, "not_found", "not found")
 
     def _body(self) -> bytes:
@@ -169,6 +177,18 @@ def _answer_request(body: bytes) -> dict:
         "selected": selected,
         "note": note,
     }
+
+
+def _choices_request(body: bytes) -> tuple[str, dict]:
+    """The project and the choices of a request. Whether a value is on its list is aidlc_cli's to say."""
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except ValueError:
+        raise Refused(400, "bad_request", "the request is not JSON") from None
+    if not isinstance(data, dict) or not isinstance(data.get("project"), str) or not data["project"]:
+        raise Refused(400, "bad_request", "the request is a JSON object with the project as text")
+    choices = {name: value for name, value in data.items() if name != "project" and value is not None}
+    return data["project"], choices
 
 
 class Server(ThreadingHTTPServer):

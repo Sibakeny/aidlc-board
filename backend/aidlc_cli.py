@@ -1,11 +1,15 @@
-"""Ask the `aidlc` command line tool how a project is set up.
+"""Ask the `aidlc` command line tool how a project is set up, and record choices in it.
 
-Only the commands listed in COMMANDS are run, each exactly as written there:
-no shell, and nothing from a request in the arguments. The project folder is
-the working folder. All of them only read, so they run side by side.
+Only the commands written in this file are run: no shell, and the project
+folder is the working folder.
 
-`read_state` turns what the commands printed into the setup state, and needs
-no `aidlc` to do it.
+- COMMANDS only read. Nothing from a request is in their arguments. They run
+  side by side.
+- CHANGES record one choice each. The one word a request adds is a value from
+  the list beside the command; any other value is refused before anything runs.
+
+`read_state` and `read_result` turn what the tool printed into what the page
+shows, and need no `aidlc` to do it.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -28,6 +33,18 @@ TIMEOUT_SECONDS = 20
 MAX_OUTPUT_BYTES = 1024 * 1024
 SCOPE_KEY = "AWS_AIDLC_DEFAULT_SCOPE"
 
+# The scopes AI-DLC ships (2.11.3), lightest first, and its model presets.
+SCOPES = ("express", "poc", "bugfix", "refactor", "security-patch", "mvp", "feature", "infra", "classic", "workshop", "enterprise")
+PRESETS = ("thorough", "balanced", "minimal")
+# setting: (the values it may take, the command before the value, the command after it).
+# `--project` writes the team's settings in the project, never this machine's.
+CHANGES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
+    "scope": (SCOPES, ("config", "flags", "--default-scope"), ("--project", "--yes", "--json")),
+    "preset": (PRESETS, ("config", "models", "--preset"), ("--project", "--yes", "--json")),
+}
+CHANGE_TIMEOUT_SECONDS = 60
+MAX_MESSAGE_LENGTH = 500
+
 # What the tool gets from this backend's environment: where programs, the
 # person's folders and the tool's own settings are. The app's own secret is not
 # among them, and neither is any AIDLC_ switch. The two KIROCREW names let
@@ -41,11 +58,16 @@ KEPT_ENVIRONMENT = (
 USUAL_PLACES = ("~/.local/bin/aidlc",)
 
 
+class NotSetUp(Exception):
+    """A choice cannot be recorded: AI-DLC is not known to be set up in the project."""
+
+
 class Cli:
     """The `aidlc` tool on this machine, if there is one."""
 
     def __init__(self, executable: str | None = None):
         self._executable = executable
+        self._changing = threading.Lock()  # one change at a time
 
     def executable(self) -> str | None:
         if self._executable:
@@ -61,28 +83,48 @@ class Cli:
 
     def state(self, project: str) -> dict:
         """How the project is set up, as far as `aidlc` can say."""
+        return self._state(self.executable(), records.project_folder(project))
+
+    def choose(self, project: str, choices: Mapping[str, object]) -> dict:
+        """Record the person's choices in the project; say how each went and how it is set up now.
+
+        Each choice is one command from CHANGES. A value that is not on its
+        list is refused here, before anything is run.
+        """
+        wanted = _listed(choices)
         folder = records.project_folder(project)
-        executable = self.executable()
+        with self._changing:
+            executable = self.executable()
+            if executable is None or self._state(executable, folder)["installed"] is not True:
+                raise NotSetUp("AI-DLC is not known to be set up in this project")
+            results = []
+            for setting, value in wanted.items():
+                _, before, after = CHANGES[setting]
+                printed = self._output(executable, (*before, value, *after), folder, CHANGE_TIMEOUT_SECONDS)
+                results.append({"setting": setting, "value": value, **read_result(printed)})
+            return {"results": results, "state": self._state(executable, folder)}
+
+    def _state(self, executable: str | None, folder: Path) -> dict:
         if executable is None:
             return read_state({})
         # Side by side: one command that hangs costs its own time limit, not three.
         with ThreadPoolExecutor(max_workers=len(COMMANDS)) as pool:
-            outputs = pool.map(lambda name: self._output(executable, name, folder), COMMANDS)
+            outputs = pool.map(lambda name: self._output(executable, COMMANDS[name], folder, TIMEOUT_SECONDS), COMMANDS)
             return read_state(dict(zip(COMMANDS, outputs)))
 
-    def _output(self, executable: str, name: str, folder: Path) -> str | None:
-        """What one of the listed commands printed, or None when it failed, hung or printed too much."""
+    def _output(self, executable: str, command: tuple[str, ...], folder: Path, seconds: float) -> str | None:
+        """What a command printed, or None when it could not be run, hung or printed too much."""
         environment = {key: os.environ[key] for key in KEPT_ENVIRONMENT if key in os.environ}
         environment["NO_COLOR"] = "1"
         try:
             done = subprocess.run(
-                [executable, *COMMANDS[name]],
+                [executable, *command],
                 cwd=folder,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                timeout=TIMEOUT_SECONDS,
+                timeout=seconds,
                 check=False,
             )
         except (OSError, subprocess.SubprocessError):
@@ -90,6 +132,30 @@ class Cli:
         if len(done.stdout) > MAX_OUTPUT_BYTES:
             return None
         return done.stdout.decode("utf-8", errors="replace")
+
+
+def _listed(choices: Mapping[str, object]) -> dict[str, str]:
+    """The choices, each a value from its own list, in the order they are recorded."""
+    if not isinstance(choices, Mapping) or not choices or not set(choices) <= set(CHANGES):
+        raise records.BadRequest("choose a scope, a preset, or both")
+    for setting, value in choices.items():
+        # `in` on a tuple of words: only a word that is on the list, whole, passes.
+        if not isinstance(value, str) or value not in CHANGES[setting][0]:
+            raise records.BadRequest(f"the {setting} is not one of: {', '.join(CHANGES[setting][0])}")
+    return {setting: str(choices[setting]) for setting in CHANGES if setting in choices}
+
+
+def read_result(printed: str | None) -> dict:
+    """How one change went, from what the tool printed.
+
+    `ok` is the tool's own word: True when it recorded the choice, False when
+    it refused, and None when its answer could not be read, so nothing is
+    claimed either way.
+    """
+    answer = _object(printed)
+    if answer is None or not isinstance(answer.get("ok"), bool):
+        return {"ok": None, "message": ""}
+    return {"ok": answer["ok"], "message": (_text(answer.get("message")) or "")[:MAX_MESSAGE_LENGTH]}
 
 
 def read_state(outputs: Mapping[str, str | None]) -> dict:
@@ -128,6 +194,8 @@ def read_state(outputs: Mapping[str, str | None]) -> dict:
             ],
         },
         "problems": problems,
+        # What the page may offer; `choose` takes nothing else.
+        "choices": {setting: list(values) for setting, (values, _, _) in CHANGES.items()},
     }
 
 

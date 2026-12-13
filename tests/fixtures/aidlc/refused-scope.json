@@ -1,0 +1,1 @@
+{"schemaVersion":1,"ok":false,"code":2,"status":"usage","message":"--default-scope must be one of the installed scopes: bugfix, classic, enterprise, express, feature, infra, mvp, poc, refactor, security-patch","remediation":"aidlc config flags --help"}
