@@ -42,8 +42,16 @@ CHANGES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "scope": (SCOPES, ("config", "flags", "--default-scope"), ("--project", "--yes", "--json")),
     "preset": (PRESETS, ("config", "models", "--preset"), ("--project", "--yes", "--json")),
 }
-CHANGE_TIMEOUT_SECONDS = 60
 MAX_MESSAGE_LENGTH = 500
+
+# Kiro Crew's proxy gives up on a request after 30 seconds. Recording choices
+# takes the longest: wait for a change in progress, read, change, read again.
+# The limits below keep even the slowest of that inside the proxy's limit, so
+# the person gets this backend's answer and not the proxy's "timeout".
+GATEWAY_SECONDS = 30
+CHANGE_WAIT_SECONDS = 2
+CHANGE_READ_SECONDS = 4
+CHANGE_TIMEOUT_SECONDS = 8
 
 # What the tool gets from this backend's environment: where programs, the
 # person's folders and the tool's own settings are. The app's own secret is not
@@ -60,6 +68,10 @@ USUAL_PLACES = ("~/.local/bin/aidlc",)
 
 class NotSetUp(Exception):
     """A choice cannot be recorded: AI-DLC is not known to be set up in the project."""
+
+
+class Busy(Exception):
+    """A choice cannot be recorded now: another change is still being recorded."""
 
 
 class Cli:
@@ -93,23 +105,28 @@ class Cli:
         """
         wanted = _listed(choices)
         folder = records.project_folder(project)
-        with self._changing:
+        if not self._changing.acquire(timeout=CHANGE_WAIT_SECONDS):
+            raise Busy("another change is still being recorded")
+        try:
             executable = self.executable()
-            if executable is None or self._state(executable, folder)["installed"] is not True:
+            if executable is None or self._state(executable, folder, CHANGE_READ_SECONDS)["installed"] is not True:
                 raise NotSetUp("AI-DLC is not known to be set up in this project")
             results = []
             for setting, value in wanted.items():
                 _, before, after = CHANGES[setting]
                 printed = self._output(executable, (*before, value, *after), folder, CHANGE_TIMEOUT_SECONDS)
                 results.append({"setting": setting, "value": value, **read_result(printed)})
-            return {"results": results, "state": self._state(executable, folder)}
+            return {"results": results, "state": self._state(executable, folder, CHANGE_READ_SECONDS)}
+        finally:
+            self._changing.release()
 
-    def _state(self, executable: str | None, folder: Path) -> dict:
+    def _state(self, executable: str | None, folder: Path, seconds: float | None = None) -> dict:
         if executable is None:
             return read_state({})
+        seconds = TIMEOUT_SECONDS if seconds is None else seconds
         # Side by side: one command that hangs costs its own time limit, not three.
         with ThreadPoolExecutor(max_workers=len(COMMANDS)) as pool:
-            outputs = pool.map(lambda name: self._output(executable, COMMANDS[name], folder, TIMEOUT_SECONDS), COMMANDS)
+            outputs = pool.map(lambda name: self._output(executable, COMMANDS[name], folder, seconds), COMMANDS)
             return read_state(dict(zip(COMMANDS, outputs)))
 
     def _output(self, executable: str, command: tuple[str, ...], folder: Path, seconds: float) -> str | None:

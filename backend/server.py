@@ -78,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409, {"error": "conflict", "message": str(error)})
         except aidlc_cli.NotSetUp as error:
             self._json(409, {"error": "not_set_up", "message": str(error)})
+        except aidlc_cli.Busy as error:
+            self._json(409, {"error": "busy", "message": str(error)})
         except OSError as error:
             self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
         except Exception:  # anything unforeseen still gets an answer, never a dropped connection
@@ -187,8 +189,7 @@ def _choices_request(body: bytes) -> tuple[str, dict]:
         raise Refused(400, "bad_request", "the request is not JSON") from None
     if not isinstance(data, dict) or not isinstance(data.get("project"), str) or not data["project"]:
         raise Refused(400, "bad_request", "the request is a JSON object with the project as text")
-    choices = {name: value for name, value in data.items() if name != "project" and value is not None}
-    return data["project"], choices
+    return data["project"], {name: value for name, value in data.items() if name != "project"}
 
 
 class Server(ThreadingHTTPServer):

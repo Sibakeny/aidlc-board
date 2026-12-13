@@ -56,7 +56,7 @@ export const STYLES = `
 .ab-choice[data-picked="true"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }
 .ab-choice-name { font-family: var(--mono, monospace); font-size: 13px; }
 .ab-choice-about { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.ab-ok { color: var(--ok); font-size: 13px; }
+.ab-ok { color: var(--ok, var(--text)); font-size: 13px; }
 .ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

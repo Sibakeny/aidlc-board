@@ -58,7 +58,7 @@ X. Other (please specify)
 
 | 設定 | 選べる値 |
 |---|---|
-| スコープ | その機械に入っているスコープの一覧から。例: `enterprise`（33）、`feature`（33）、`mvp`（23）、`poc`（8）、`bugfix`（9）。数字は通る段階の数（全部で 33） |
+| スコープ | AI-DLC に入っているスコープの一覧から（「初期設定の変え方」の表）。例: `enterprise`（33）、`feature`（33）、`mvp`（23）、`poc`（8）、`bugfix`（9）。数字は通る段階の数（全部で 33） |
 | モデルの決まり | `thorough`、`balanced`、`minimal` |
 | エージェントごと | モデル、強さ（`low` / `medium` / `high` / `xhigh` / `max`） |
 
@@ -140,9 +140,10 @@ X. Other (please specify)
 | スコープ | `aidlc config flags --default-scope <値> --project --yes --json` | `express` `poc` `bugfix` `refactor` `security-patch` `mvp` `feature` `infra` `classic` `workshop` `enterprise` |
 | モデルの決まり | `aidlc config models --preset <値> --project --yes --json` | `thorough` `balanced` `minimal` |
 
-- 一覧に無い値は 400 で断る。何も走らせない。
+- 一覧に無い値は 400 で断る。余分な項目も断る。何も走らせない。
 - 導入済みと読めたプロジェクトでだけ走らせる。それ以外は 409 で断る。
-- 一度に走らせる変更は 1 つ。60 秒で止める。
+- 一度に走らせる変更は 1 つ。前の変更が 2 秒で終わらなければ 409 で断る。
+- Kiro Crew は 30 秒で要求を打ち切る。それより前に答える: 変更は 1 つ 8 秒、前後の読み直しは 4 秒で止める。
 - 結果は `aidlc` の答えの `ok` で決める。読めなければ「読めなかった」と出す。
 - 変えたあと、状態を読み直して出す。
 - スコープの一覧は AI-DLC 2.11.3 に入っているもの。チームが足した独自のスコープは、初版では選べない。

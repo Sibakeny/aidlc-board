@@ -275,6 +275,36 @@ class ChooseTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, SLOW_SECONDS / 2)
         self.assertIsNone(done["results"][0]["ok"])
 
+    def test_a_second_change_does_not_wait_long_for_the_first(self):
+        program, calls = choosing_aidlc(self.folder)
+        cli = aidlc_cli.Cli(program)
+        with cli._changing, mock.patch.object(aidlc_cli, "CHANGE_WAIT_SECONDS", 0.2):  # a change is in progress
+            started = time.monotonic()
+            with self.assertRaises(aidlc_cli.Busy):
+                cli.choose(str(self.project), {"scope": "poc"})
+            self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(calls_made(calls), [])
+        self.assertTrue(cli.choose(str(self.project), {"scope": "poc"})["results"][0]["ok"])  # free again
+
+    def test_the_slowest_change_still_answers_before_kiro_crew_gives_up(self):
+        slowest = (
+            aidlc_cli.CHANGE_WAIT_SECONDS
+            + aidlc_cli.CHANGE_READ_SECONDS
+            + aidlc_cli.CHANGE_TIMEOUT_SECONDS * len(aidlc_cli.CHANGES)
+            + aidlc_cli.CHANGE_READ_SECONDS
+        )
+        self.assertLessEqual(slowest, aidlc_cli.GATEWAY_SECONDS - 3)
+        self.assertLess(aidlc_cli.TIMEOUT_SECONDS, aidlc_cli.GATEWAY_SECONDS)  # reading the state alone
+
+    def test_reading_around_a_change_has_its_own_short_limit(self):
+        # Neither answer says in time that the project is set up, so nothing is changed, and soon.
+        program, calls = fake_aidlc(self.folder, "fresh", slow=("config flags --show --json", "config models --show --json"))
+        started = time.monotonic()
+        with mock.patch.object(aidlc_cli, "CHANGE_READ_SECONDS", 1), self.assertRaises(aidlc_cli.NotSetUp):
+            aidlc_cli.Cli(program).choose(str(self.project), {"scope": "poc"})
+        self.assertLess(time.monotonic() - started, aidlc_cli.TIMEOUT_SECONDS / 2)  # not the limit of a plain read
+        self.assertEqual(changing(calls), [])
+
     def test_the_tool_does_not_get_this_apps_secret_when_changing(self):
         program, calls = choosing_aidlc(self.folder)
         environment = {"KIROCREW_PROXY_SECRET": "s3cret", "PATH": os.environ["PATH"], "AIDLC_SKIP_HUMAN_PRESENCE_GUARD": "1"}

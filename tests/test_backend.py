@@ -10,6 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -330,6 +331,8 @@ class ChoicesTest(BackendCase):
                 {"project": path, "scope": "poc", "bypass": "AIDLC_SKIP_HUMAN_PRESENCE_GUARD"},
                 {"project": path},
                 {"project": path, "scope": None},
+                {"project": path, "scope": "poc", "bypass": None},
+                {"project": path, "scope": "poc", "preset": None},
                 {"scope": "poc"},
                 {"project": 7, "scope": "poc"},
                 ["poc"],
@@ -341,6 +344,13 @@ class ChoicesTest(BackendCase):
                     self.assertEqual((status, body["error"]), (400, "bad_request"))
             self.assertEqual(self.choose({"project": "relative", "scope": "poc"})[0], 400)
             self.assertEqual(self.choose({"project": path + "/missing", "scope": "poc"})[0], 404)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+
+    def test_a_change_in_progress_makes_the_next_one_409(self):
+        with SampleProject() as project, self.httpd.cli._changing, mock.patch.object(self.server_module.aidlc_cli, "CHANGE_WAIT_SECONDS", 0.2):
+            before = len(calls_made(self.tool_calls))
+            status, body = self.choose({"project": str(project.path), "scope": "poc"})
+            self.assertEqual((status, body["error"]), (409, "busy"))
             self.assertEqual(len(calls_made(self.tool_calls)), before)
 
     def test_the_tools_refusal_comes_back_as_a_result(self):

@@ -103,6 +103,18 @@ describe('choosing the scope and the model preset', () => {
     expect((await screen.findByRole('status')).textContent).toBe('スコープを express にしました。ただし、別の設定が先に効いています（今は poc）。')
   })
 
+  it('does not guess what is in use when the state after a change could not be read', async () => {
+    const after = { ...SETUP.chosen, scope: { value: null, source: '' }, problems: ['flags'] }
+    const choose = vi.fn(async (): Promise<Changed> => ({ results: [{ setting: 'scope', value: 'express', ...RESULTS.saved }], state: after }))
+    render(<SetupPanel project={PROJECT} board={{ setup: async () => SETUP.chosen, choose } as unknown as Board} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /^express/ }))
+    fireEvent.click(save())
+    const line = await screen.findByRole('status')
+    expect(line.textContent).toBe('スコープを express にしました。変えたあとの状態は読めませんでした。上の表示を確かめてください。')
+    expect(line.textContent).not.toMatch('未設定')
+    expect(fact('スコープ')).toBe('スコープ読めませんでした')
+  })
+
   it('says so when the request itself is refused', async () => {
     form(SETUP.chosen, refusal(403, 'person_only'))
     fireEvent.click(radio(/^express/))

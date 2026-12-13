@@ -12,6 +12,8 @@ interface Props {
 }
 
 const NAMES: Record<Setting, string> = { scope: 'スコープ', preset: 'モデルの決まり' }
+/** The answer of the tool each setting is read from; see `problems` in the setup state. */
+const ANSWERS: Record<Setting, string> = { scope: 'flags', preset: 'models' }
 
 // What each value means, in the page's words. The values themselves come from
 // the backend; one it offers that is not described here is shown by name alone.
@@ -98,19 +100,29 @@ export function SetupChoices({ project, board, state, onChanged }: Props) {
           保存できませんでした。{problem}
         </p>
       ) : null}
-      {results?.map((result) => <Outcome key={result.setting} result={result} now={current[result.setting]} />)}
+      {results?.map((result) => (
+        <Outcome key={result.setting} result={result} now={current[result.setting]} unread={state.problems.includes(ANSWERS[result.setting])} />
+      ))}
     </details>
   )
 }
 
-/** How one choice went, in words. `now` is what the project uses after the change. */
-function Outcome({ result, now }: { result: ChangeResult; now: string }) {
+/**
+ * How one choice went, in words. `now` is what the project uses after the
+ * change; `unread` says that could not be read, so `now` says nothing.
+ */
+function Outcome({ result, now, unread }: { result: ChangeResult; now: string; unread: boolean }) {
   const name = NAMES[result.setting]
   if (result.ok === true) {
+    const after = unread
+      ? '変えたあとの状態は読めませんでした。上の表示を確かめてください。'
+      : now !== result.value
+        ? `ただし、別の設定が先に効いています（今は ${now || '未設定'}）。`
+        : null
     return (
       <p className="ab-ok" role="status">
         {name}を {result.value} にしました。
-        {now !== result.value ? `ただし、別の設定が先に効いています（今は ${now || '未設定'}）。` : null}
+        {after}
       </p>
     )
   }

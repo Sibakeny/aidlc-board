@@ -59,6 +59,7 @@ const MESSAGES: Record<string, string> = {
   file_error: 'ファイルを読み書きできませんでした。',
   too_large: '送る内容が大きすぎます。',
   not_set_up: 'このプロジェクトに AI-DLC が入っていることを確かめられませんでした。',
+  busy: 'ほかの変更を書いているところです。少し待って、もう一度試してください。',
 }
 
 /** Turn a thrown error into something to show. The backend answers `{error, message}`. */
