@@ -19,10 +19,10 @@ X. Other (please specify)
 
 A. その日は止める
 B. 知らせて続ける
-D. おまかせ（おすすめにする）
+C. おまかせ（おすすめにする）
 X. Other (please specify)
 
-[Answer]: D（おすすめ: A。その日は止める）
+[Answer]: C（おすすめ: A。その日は止める）
 
 ## Q3. 見本の設定ファイルはこの形でよいですか？
 

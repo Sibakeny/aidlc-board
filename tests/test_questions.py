@@ -37,7 +37,8 @@ class ParseTest(unittest.TestCase):
 
     def test_answer_with_a_note_keeps_both_parts(self):
         q2 = by_id()["Q2"]
-        self.assertEqual(q2.selected, ("D",))
+        self.assertEqual([option.key for option in q2.options], ["A", "B", "C", "X"])
+        self.assertEqual(q2.selected, ("C",))
         self.assertEqual(q2.note, "（おすすめ: A。その日は止める）")
 
     def test_question_without_a_tag(self):
@@ -199,13 +200,57 @@ class OddFilesTest(unittest.TestCase):
         (item,) = questions.parse(longer)
         self.assertEqual((item.id, item.answer), ("Q1", "A"))
 
-    def test_marker_with_digits_makes_a_record_but_a_link_reference_does_not(self):
-        record = "## Plan Approval\n\n[Plan 2 Fingerprint]: abc\n\n[Answer]: off\n"
-        self.assertEqual(questions.parse(record)[0].kind, questions.RECORD)
-        linked = "## Q1. t\n\nSee [docs].\n\n[docs]: https://example.com/a\n\nA. a\nB. b\n\n[Answer]:\n"
-        (item,) = questions.parse(linked)
-        self.assertEqual(item.kind, questions.QUESTION)
-        self.assertTrue(item.writable)
+    def test_title_case_marker_makes_a_record_but_a_link_reference_does_not(self):
+        for marker in ["[Approval Fingerprint]: sha256:v3:00ff", "[Planned Source]: 4282", "[Plan 2 Fingerprint]: abc"]:
+            with self.subTest(marker=marker):
+                record = f"## Plan Approval\n\n{marker}\n\n[Answer]: off\n"
+                self.assertEqual(questions.parse(record)[0].kind, questions.RECORD)
+        for reference in [
+            "[docs]: https://example.com/a",
+            "[docs]: ./README.md",
+            "[docs]: mailto:someone@example.com",
+            "[Docs]: ../guide.md",
+            "[1]: #section",
+        ]:
+            with self.subTest(reference=reference):
+                linked = f"## Q1. t\n\nSee [docs].\n\n{reference}\n\nA. a\nB. b\n\n[Answer]:\n"
+                (item,) = questions.parse(linked)
+                self.assertEqual(item.kind, questions.QUESTION)
+                self.assertTrue(item.writable)
+
+    def test_section_without_a_number_can_have_lettered_options(self):
+        text = (
+            "## Assumption Confirmation\n\n- [assumption] one\n- [assumption] two\n\n"
+            "A. Accept assumptions\nB. Request changes\n\n[Answer]: A. Accept assumptions\n"
+        )
+        (item,) = questions.parse(text)
+        self.assertEqual(item.kind, questions.CONFIRMATION)
+        self.assertEqual([(o.key, o.text) for o in item.options], [("A", "Accept assumptions"), ("B", "Request changes")])
+        self.assertEqual((item.selected, item.note), (("A",), "Accept assumptions"))
+        self.assertIn("- [assumption] two", item.context)
+        changed = questions.set_answer(text, item.id, "B")
+        self.assertEqual(questions.parse(changed)[0].selected, ("B",))
+
+    def test_lettered_prose_around_the_options_is_not_an_option(self):
+        cases = {
+            "after the options": "A. a\nB. b\nX. Other (please specify)\n\nI. e. choose wisely.\n",
+            "inside an option": "A. a\nE. g. like this\nB. b\nX. Other (please specify)\n",
+            "inside the last option before X": "A. a\nB. b\nE. g. like this\nX. Other (please specify)\n",
+            "a letter that is not the next one": "A. a\nB. b\nD. d\nX. Other (please specify)\n",
+            "an A line after the options": "A. a\nB. b\nX. Other (please specify)\n\nA. Smith wrote the plan.\n",
+        }
+        for name, body in cases.items():
+            with self.subTest(case=name):
+                (item,) = questions.parse(f"## Q1. t\n\n{body}\n[Answer]: A\n")
+                self.assertEqual([option.key for option in item.options], ["A", "B", "X"])
+                self.assertEqual(item.selected, ("A",))
+        (inside,) = questions.parse(f"## Q1. t\n\n{cases['inside an option']}\n[Answer]: A\n")
+        self.assertEqual(inside.options[0].detail, "E. g. like this")
+
+    def test_numbered_question_without_lettered_options_has_none(self):
+        (item,) = questions.parse("## Q1. Why?\n\n- a thought\n- another\n\n[Answer]: because\n")
+        self.assertEqual(item.options, ())
+        self.assertEqual((item.selected, item.note), ((), "because"))
 
     def test_which_answers_pick_an_option(self):
         base = "## Q1. t\n\nA. a\nB. b\nC. c\nX. Other (please specify)\n\n[Answer]: {}\n"
@@ -219,8 +264,15 @@ class OddFilesTest(unittest.TestCase):
             "a、c": (("A", "C"), ""),
             "C, B, X. 自分の案": (("C", "B", "X"), "自分の案"),
             "A, A": (("A",), ""),
-            "A, B and more": ((), "A, B and more"),
+            "A and C": (("A", "C"), ""),
+            "AとC": (("A", "C"), ""),
+            "A・C": (("A", "C"), ""),
+            "B, I agree": (("B",), "I agree"),
+            "B because A is slow": (("B",), "because A is slow"),
+            "A 案でお願いします": (("A",), "案でお願いします"),
+            "A, B and more": (("A", "B"), "and more"),
             "A quick note": ((), "A quick note"),
+            "I think both": ((), "I think both"),
             "A, Z": ((), "A, Z"),
             "Z": ((), "Z"),
         }

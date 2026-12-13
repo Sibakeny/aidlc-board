@@ -11,16 +11,16 @@ The file is handled as lines, and a line ends only at LF, CRLF or CR, as in
 Markdown. Only the `[Answer]:` line of one item is ever rewritten, so
 everything else stays byte-for-byte the same.
 
-A numbered question's options are its lettered lines (`A. `, `B. `, …); the
-lines under one, up to the next, are that option's detail. Lettered lines are
-read as options from the last point where the letters only go up, so a prose
-line such as "E. g. …" above the options is not one of them.
+Options are lettered lines: `A. `, then each next letter, with `X. ` (Other)
+last. The lines under one, up to the next, are that option's detail. Any other
+lettered line is prose ("E. g. …"), not an option.
 
-A confirmation's options are the last run of `- ` lines right above the answer
-line. Its summary bullets are told from them by the blank line (or the
-sentence) in between; with neither, the whole run reads as options.
+A section with no number and no lettered options takes the last run of `- `
+lines right above the answer line as its options. Its summary bullets are told
+from them by the blank line (or the sentence) in between; with neither, the
+whole run reads as options.
 
-A question whose text says "(select all that apply)" takes several letters,
+A section whose heading says "(select all that apply)" takes several letters,
 written `A, C`.
 """
 from __future__ import annotations
@@ -43,13 +43,20 @@ _NUMBERED = re.compile(r"^Q(?P<number>\d+)\.\s*(?:\[(?P<tag>[^\]]*)\]\s*)?(?P<ti
 _LETTER_OPTION = re.compile(r"^(?P<key>[A-Z])\. (?P<text>.+?)\s*\Z")
 _DASH_OPTION = re.compile(r"^- (?P<text>.+?)\s*\Z")
 _ANSWER = re.compile(r"^\[Answer\]:(?P<value>[^\r\n]*)(?P<eol>\r\n|\n|\r|)\Z")
-# A `[Name]: value` line AI-DLC writes beside the answer (a fingerprint, a
-# source hash). A Markdown link reference (`[docs]: https://…`) is not one.
-_MARKER = re.compile(r"^\[(?P<name>[A-Za-z][A-Za-z0-9 _-]*)\]:(?!\s*\S*://)")
+# A `[Title Case Name]: value` line AI-DLC writes beside the answer, such as
+# `[Approval Fingerprint]: sha256:…`. A Markdown link reference is not one: its
+# label is not Title Case (`[docs]`), or its value is a link target.
+_MARKER = re.compile(
+    r"^\[(?P<name>[A-Z][A-Za-z0-9]*(?: [A-Z0-9][A-Za-z0-9]*)*)\]:\s*(?P<value>.*)"
+)
+_LINK_TARGET = re.compile(r"^(?:<|\.{0,2}/|#|mailto:|\S*://)")
 _FENCE_OPEN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
 _KEY = re.compile(r"[A-Za-z](?![A-Za-z0-9])")
-_KEY_SEPARATOR = re.compile(r"\s*[,、，/&+]\s*(?=[A-Za-z](?![A-Za-z0-9]))")
+_KEY_SEPARATOR = re.compile(
+    r"\s*(?:[,、，/&+・]|と|(?i:and)\b)\s*(?=[A-Za-z](?![A-Za-z0-9]))"
+)
 _WORD_AFTER_SPACE = re.compile(r"\s+[A-Za-z]")
+_ENGLISH_ONE_LETTER_WORDS = "AaIi"
 _NOTE_SEPARATORS = " \t.:：、,，-—–"
 
 
@@ -209,32 +216,33 @@ def _item(
 
     heading = _SECTION.match(lines[start]).group("title")
     numbered = _NUMBERED.match(heading)
-    other_markers = any(
-        _MARKER.match(lines[i]) and not _ANSWER.match(lines[i]) for i in body
-    )
     before_answer = [i for i in body if i < answer_line]
 
-    if other_markers:
-        kind, options, option_lines = RECORD, (), []
-    elif numbered:
-        kind = QUESTION
-        option_lines = _lettered_options(lines, before_answer)
-        ends = option_lines[1:] + [answer_line]
-        options = tuple(
-            Option(
-                _LETTER_OPTION.match(lines[i]).group("key"),
-                _LETTER_OPTION.match(lines[i]).group("text"),
-                "".join(lines[i + 1 : stop]).strip(),
-            )
-            for i, stop in zip(option_lines, ends)
-        )
+    lettered = False
+    options: tuple[Option, ...] = ()
+    option_lines: list[int] = []
+    if any(_is_marker(lines[i]) for i in body):
+        kind = RECORD
     else:
-        kind = CONFIRMATION
-        option_lines = _trailing_run(lines, before_answer, _DASH_OPTION)
-        options = tuple(
-            Option(text, text)
-            for text in (_DASH_OPTION.match(lines[i]).group("text") for i in option_lines)
-        )
+        kind = QUESTION if numbered else CONFIRMATION
+        option_lines = _lettered_options(lines, before_answer)
+        if option_lines:
+            lettered = True
+            ends = option_lines[1:] + [answer_line]
+            options = tuple(
+                Option(
+                    _LETTER_OPTION.match(lines[i]).group("key"),
+                    _LETTER_OPTION.match(lines[i]).group("text"),
+                    "".join(lines[i + 1 : stop]).strip(),
+                )
+                for i, stop in zip(option_lines, ends)
+            )
+        elif not numbered:
+            option_lines = _trailing_run(lines, before_answer, _DASH_OPTION)
+            options = tuple(
+                Option(text, text)
+                for text in (_DASH_OPTION.match(lines[i]).group("text") for i in option_lines)
+            )
 
     context_end = option_lines[0] if option_lines else answer_line
     context = "".join(lines[start + 1 : context_end]).strip()
@@ -242,7 +250,7 @@ def _item(
     base_id = f"Q{numbered.group('number')}" if numbered else f"section-{ordinal}"
     seen[base_id] = seen.get(base_id, 0) + 1
     title = numbered.group("title").strip() if numbered else heading
-    selected, note = _selected(kind, options, answer)
+    selected, note = _selected(lettered, options, answer)
     return Item(
         id=base_id if seen[base_id] == 1 else f"{base_id}-{seen[base_id]}",
         kind=kind,
@@ -250,7 +258,7 @@ def _item(
         tag=(numbered.group("tag") or None) if numbered else None,
         context=context,
         options=options,
-        multiple=kind == QUESTION and SELECT_ALL in title.casefold(),
+        multiple=lettered and SELECT_ALL in title.casefold(),
         answer=answer,
         selected=selected,
         note=note,
@@ -259,14 +267,39 @@ def _item(
     )
 
 
+def _is_marker(line: str) -> bool:
+    marker = _MARKER.match(line)
+    return bool(marker) and marker.group("name") != "Answer" and not _LINK_TARGET.match(
+        marker.group("value")
+    )
+
+
 def _lettered_options(lines: list[str], before_answer: list[int]) -> list[int]:
-    """Lettered lines above the answer, from the last point where letters only go up."""
-    lettered = [i for i in before_answer if _LETTER_OPTION.match(lines[i])]
-    keys = [_LETTER_OPTION.match(lines[i]).group("key") for i in lettered]
-    first = len(keys) - 1
-    while first > 0 and keys[first - 1] < keys[first]:
-        first -= 1
-    return lettered[max(first, 0) :]
+    """Option lines above the answer: `A. `, each next letter, `X. ` (Other) last.
+
+    They start at the last `A. ` line that a `B. ` line follows. A lettered line
+    that is neither the next letter nor `X` is prose, so it stays in the detail
+    of the option above it.
+    """
+    lettered = [
+        (i, _LETTER_OPTION.match(lines[i]).group("key"))
+        for i in before_answer
+        if _LETTER_OPTION.match(lines[i])
+    ]
+    starts = [n for n, (_, key) in enumerate(lettered) if key == "A"]
+    if not starts:
+        return []
+    followed_by_b = [n for n in starts if any(key == "B" for _, key in lettered[n + 1 :])]
+    first = (followed_by_b or starts)[-1]
+    kept = [lettered[first][0]]
+    last = "A"
+    for index, key in lettered[first + 1 :]:
+        if key == chr(ord(last) + 1) or key == "X":
+            kept.append(index)
+            last = key
+            if key == "X":
+                break
+    return kept
 
 
 def _trailing_run(lines: list[str], before_answer: list[int], option: re.Pattern[str]) -> list[int]:
@@ -288,12 +321,12 @@ def _trailing_run(lines: list[str], before_answer: list[int], option: re.Pattern
     return list(reversed(run))
 
 
-def _selected(kind: str, options: tuple[Option, ...], answer: str) -> tuple[tuple[str, ...], str]:
+def _selected(lettered: bool, options: tuple[Option, ...], answer: str) -> tuple[tuple[str, ...], str]:
     """Which options the answer picks, and the free text that came with them."""
     if not answer or not options:
         return (), answer
     known = {option.key for option in options}
-    if kind == QUESTION:
+    if lettered:
         keys, note = _leading_keys(answer)
         if keys and all(key in known for key in keys):
             return tuple(dict.fromkeys(keys)), note
@@ -307,22 +340,30 @@ def _selected(kind: str, options: tuple[Option, ...], answer: str) -> tuple[tupl
 def _leading_keys(answer: str) -> tuple[list[str], str]:
     """Split "C, D, X. note" into (["C", "D", "X"], "note").
 
-    "c", "D（note）", "X: note" and "Cでお願いします" start with a letter that
-    names an option. "A quick note" does not: a letter, a space, then a word.
+    "c", "D（note）", "X: note", "A and C", "AとC" and "Cでお願いします" start with
+    letters that name options. A lone "A" or "I" followed by a word is English
+    prose ("A quick note", "B, I agree"), not a letter.
     """
     keys: list[str] = []
     position = 0
+    note_from = 0
     while True:
         key = _KEY.match(answer, position)
         if not key:
             return [], answer
+        separator = _KEY_SEPARATOR.match(answer, key.end())
+        is_word = (
+            not separator
+            and key.group(0) in _ENGLISH_ONE_LETTER_WORDS
+            and _WORD_AFTER_SPACE.match(answer, key.end())
+        )
+        if is_word:
+            if not keys:
+                return [], answer
+            break
         keys.append(key.group(0).upper())
-        position = key.end()
-        separator = _KEY_SEPARATOR.match(answer, position)
+        note_from = key.end()
         if not separator:
             break
         position = separator.end()
-    rest = answer[position:]
-    if _WORD_AFTER_SPACE.match(rest):
-        return [], answer
-    return keys, rest.lstrip(_NOTE_SEPARATORS).rstrip()
+    return keys, answer[note_from:].lstrip(_NOTE_SEPARATORS).rstrip()
