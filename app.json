@@ -1,0 +1,30 @@
+{
+  "name": "aidlc-board",
+  "version": "0.1.0",
+  "displayName": "Aidlc Board",
+  "description": "A Kiro Crew app: Aidlc Board",
+  "author": "dev",
+  "iconPath": "assets/icon.png",
+  "agents": [
+    "agents/sample-agent.json"
+  ],
+  "skills": [
+    "skills/sample-skill"
+  ],
+  "tags": [],
+  "backend": {
+    "entryPoint": "backend/server.py",
+    "port": "auto",
+    "healthCheck": "/health"
+  },
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/aidlc-board",
+        "label": "Aidlc Board",
+        "icon": "Package"
+      }
+    ]
+  }
+}
