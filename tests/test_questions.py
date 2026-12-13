@@ -1,0 +1,307 @@
+"""S1: read an AI-DLC question file, and write back without disturbing it."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend"))
+
+import questions  # noqa: E402
+
+FIXTURE = (ROOT / "tests" / "fixtures" / "sample-questions.md").read_bytes().decode("utf-8")
+
+
+def by_id(text=FIXTURE):
+    return {item.id: item for item in questions.parse(text)}
+
+
+class ParseTest(unittest.TestCase):
+    def test_items_come_back_in_file_order(self):
+        self.assertEqual(
+            [item.id for item in questions.parse(FIXTURE)],
+            ["Q1", "Q2", "Q3", "section-5", "section-6"],
+        )
+
+    def test_numbered_question_fields(self):
+        q1 = by_id()["Q1"]
+        self.assertEqual(q1.kind, questions.QUESTION)
+        self.assertEqual(q1.tag, "プロダクト")
+        self.assertEqual(q1.title, "通知はいつ送りますか？")
+        self.assertEqual(q1.context, "朝にまとめて送ると静かですが、急ぎの用件に気づくのが遅れます。")
+        self.assertEqual([option.key for option in q1.options], ["A", "B", "C", "X"])
+        self.assertEqual(q1.options[2].text, "急ぎだけすぐ送り、残りは朝に送る")
+        self.assertEqual(q1.answer, "C")
+        self.assertEqual((q1.selected, q1.note), (("C",), ""))
+        self.assertFalse(q1.multiple)
+        self.assertTrue(q1.answered)
+
+    def test_answer_with_a_note_keeps_both_parts(self):
+        q2 = by_id()["Q2"]
+        self.assertEqual([option.key for option in q2.options], ["A", "B", "C", "X"])
+        self.assertEqual(q2.selected, ("C",))
+        self.assertEqual(q2.note, "（おすすめ: A。その日は止める）")
+
+    def test_question_without_a_tag(self):
+        self.assertIsNone(by_id()["Q3"].tag)
+
+    def test_blank_answer_is_unanswered(self):
+        q3 = by_id()["Q3"]
+        self.assertEqual(q3.answer, "")
+        self.assertEqual(q3.selected, ())
+        self.assertFalse(q3.answered)
+
+    def test_fenced_code_is_not_read_as_a_question(self):
+        items = by_id()
+        self.assertNotIn("Q9", items)
+        self.assertEqual([option.key for option in items["Q3"].options], ["A", "B", "X"])
+        self.assertIn("## Q9.", items["Q3"].context)
+
+    def test_section_without_an_answer_line_is_not_an_item(self):
+        self.assertNotIn("計画", [item.title for item in questions.parse(FIXTURE)])
+
+    def test_confirmation_uses_the_last_dash_block_as_options(self):
+        confirmation = by_id()["section-5"]
+        self.assertEqual(confirmation.kind, questions.CONFIRMATION)
+        self.assertEqual(confirmation.title, "Consolidated Summary Confirmation")
+        self.assertEqual(
+            [option.text for option in confirmation.options],
+            ["Looks correct", "Request changes"],
+        )
+        self.assertIn("止めたことは知らせる", confirmation.context)
+        self.assertEqual(confirmation.selected, ("Looks correct",))
+
+    def test_section_with_other_markers_is_a_read_only_record(self):
+        record = by_id()["section-6"]
+        self.assertEqual(record.kind, questions.RECORD)
+        self.assertEqual(record.options, ())
+        self.assertEqual(record.answer, "Plan approval off")
+
+    def test_free_text_answer_selects_nothing(self):
+        text = questions.set_answer(FIXTURE, "Q1", "夜に送る")
+        q1 = by_id(text)["Q1"]
+        self.assertEqual((q1.selected, q1.note), ((), "夜に送る"))
+
+    def test_to_dict_is_plain_data(self):
+        data = by_id()["Q1"].to_dict()
+        self.assertEqual(data["options"][0], {"key": "A", "text": "朝にまとめて送る", "detail": ""})
+        self.assertEqual(data["selected"], ("C",))
+        self.assertTrue(data["answered"])
+        self.assertNotIn("answer_line", data)
+
+
+class WriteBackTest(unittest.TestCase):
+    def test_same_answers_leave_the_file_identical(self):
+        text = FIXTURE
+        for item in questions.parse(FIXTURE):
+            if item.kind != questions.RECORD:
+                text = questions.set_answer(text, item.id, item.answer)
+        self.assertEqual(text.encode("utf-8"), FIXTURE.encode("utf-8"))
+
+    def test_new_answer_changes_exactly_one_line(self):
+        before = FIXTURE.splitlines(keepends=True)
+        after = questions.set_answer(FIXTURE, "Q3", "A").splitlines(keepends=True)
+        self.assertEqual(len(before), len(after))
+        changed = [(old, new) for old, new in zip(before, after) if old != new]
+        self.assertEqual(changed, [("[Answer]:\n", "[Answer]: A\n")])
+        self.assertEqual(by_id("".join(after))["Q3"].selected, ("A",))
+
+    def test_clearing_an_answer_writes_the_blank_tag(self):
+        text = questions.set_answer(FIXTURE, "Q1", "  ")
+        self.assertIn("\n[Answer]:\n\n## Q2.", text)
+
+    def test_windows_line_endings_survive(self):
+        crlf = FIXTURE.replace("\n", "\r\n")
+        self.assertEqual(questions.set_answer(crlf, "Q1", "C"), crlf)
+        changed = questions.set_answer(crlf, "Q3", "B")
+        self.assertIn("[Answer]: B\r\n", changed)
+        self.assertNotRegex(changed, r"(?<!\r)\n")
+        self.assertEqual(changed.count("\r\n"), crlf.count("\r\n"))
+
+    def test_last_line_without_a_newline_survives(self):
+        text = "## Q1. 最後の行\n\nA. はい\nB. いいえ\n\n[Answer]:"
+        self.assertEqual(questions.set_answer(text, "Q1", "A"), text + " A")
+
+    def test_unknown_item_is_refused(self):
+        with self.assertRaises(questions.UnknownItem):
+            questions.set_answer(FIXTURE, "Q99", "A")
+
+    def test_record_is_read_only(self):
+        with self.assertRaises(questions.ReadOnlyItem):
+            questions.set_answer(FIXTURE, "section-6", "Approve")
+
+    def test_answer_with_a_line_break_is_refused(self):
+        with self.assertRaises(questions.QuestionFileError):
+            questions.set_answer(FIXTURE, "Q1", "A\n\n## Q2. 偽の質問")
+
+    def test_new_answer_to_a_confirmation_changes_exactly_one_line(self):
+        before = FIXTURE.splitlines(keepends=True)
+        after = questions.set_answer(FIXTURE, "section-5", "Request changes").splitlines(keepends=True)
+        changed = [(old, new) for old, new in zip(before, after) if old != new]
+        self.assertEqual(changed, [("[Answer]: Looks correct\n", "[Answer]: Request changes\n")])
+        self.assertEqual(len(before), len(after))
+
+    def test_characters_that_end_a_line_for_any_reader_are_refused(self):
+        for char in ["\n", "\r", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029", "\x00"]:
+            with self.subTest(char=repr(char)):
+                with self.assertRaises(questions.QuestionFileError):
+                    questions.set_answer(FIXTURE, "Q1", f"A{char}## Q7. 偽{char}A. x{char}[Answer]: Z")
+
+    def test_an_accepted_answer_never_adds_an_item_or_a_line(self):
+        ids = [item.id for item in questions.parse(FIXTURE)]
+        lines = len(FIXTURE.splitlines())
+        for answer in ["[Answer]: B", "## Q2. injected", "```", "A\tB", "- Looks correct", "X. Other", "~~~~"]:
+            with self.subTest(answer=answer):
+                text = questions.set_answer(FIXTURE, "Q3", answer)
+                self.assertEqual([item.id for item in questions.parse(text)], ids)
+                self.assertEqual(len(text.splitlines()), lines)
+                self.assertEqual(by_id(text)["Q3"].answer, answer.strip())
+
+
+class OddFilesTest(unittest.TestCase):
+    def test_unicode_separator_inside_a_line_is_not_a_line_break(self):
+        text = "## Q1. t\n\nA. a\nB. b\n\nnote\u2028[Answer]: Z\n\n[Answer]: A\n"
+        (item,) = questions.parse(text)
+        self.assertEqual(item.answer, "A")
+        self.assertIsNone(item.problem)
+
+    def test_repeated_numbers_get_ids_of_their_own(self):
+        text = "## Q1. first\n\nA. a\nB. b\n\n[Answer]: A\n\n## Q1. second\n\nA. a\nB. b\n\n[Answer]:\n"
+        self.assertEqual([item.id for item in questions.parse(text)], ["Q1", "Q1-2"])
+        changed = questions.set_answer(text, "Q1-2", "B")
+        self.assertEqual(changed, text[:-1] + " B\n")
+
+    def test_several_answer_lines_in_one_section_are_not_writable(self):
+        text = "## Q1. t\n\nA. a\nB. b\n\n[Answer]: A\n[Answer]: B\n"
+        (item,) = questions.parse(text)
+        self.assertEqual(item.problem, questions.SEVERAL_ANSWERS)
+        self.assertFalse(item.to_dict()["writable"])
+        with self.assertRaises(questions.AmbiguousItem):
+            questions.set_answer(text, "Q1", "B")
+
+    def test_prose_that_looks_like_an_option_stays_in_the_context(self):
+        text = "## Q1. t\n\nE. g. this is prose, not an option.\n\nA. a\nB. b\n\n[Answer]:\n"
+        (item,) = questions.parse(text)
+        self.assertEqual([option.key for option in item.options], ["A", "B"])
+        self.assertEqual(item.context, "E. g. this is prose, not an option.")
+
+    def test_indented_line_under_the_last_option_belongs_to_it(self):
+        text = (
+            "## Consolidated Summary Confirmation\n\n- summary\n\nLooks right?\n\n"
+            "- Looks correct\n- Request changes\n  - say what to change\n\n[Answer]:\n"
+        )
+        (item,) = questions.parse(text)
+        self.assertEqual([option.text for option in item.options], ["Looks correct", "Request changes"])
+        self.assertIn("- summary", item.context)
+
+    def test_fence_rules(self):
+        indented = "## Q1. t\n\n   ```\n## Q9. in code\n[Answer]: Z\n   ```\n\nA. a\n\n[Answer]: A\n"
+        self.assertEqual([item.id for item in questions.parse(indented)], ["Q1"])
+        longer = "## Q1. t\n\n````\n```\n## Q9. still code\n[Answer]: Z\n````\n\nA. a\n\n[Answer]: A\n"
+        (item,) = questions.parse(longer)
+        self.assertEqual((item.id, item.answer), ("Q1", "A"))
+
+    def test_title_case_marker_makes_a_record_but_a_link_reference_does_not(self):
+        for marker in ["[Approval Fingerprint]: sha256:v3:00ff", "[Planned Source]: 4282", "[Plan 2 Fingerprint]: abc"]:
+            with self.subTest(marker=marker):
+                record = f"## Plan Approval\n\n{marker}\n\n[Answer]: off\n"
+                self.assertEqual(questions.parse(record)[0].kind, questions.RECORD)
+        for reference in [
+            "[docs]: https://example.com/a",
+            "[docs]: ./README.md",
+            "[docs]: mailto:someone@example.com",
+            "[Docs]: ../guide.md",
+            "[1]: #section",
+        ]:
+            with self.subTest(reference=reference):
+                linked = f"## Q1. t\n\nSee [docs].\n\n{reference}\n\nA. a\nB. b\n\n[Answer]:\n"
+                (item,) = questions.parse(linked)
+                self.assertEqual(item.kind, questions.QUESTION)
+                self.assertTrue(item.writable)
+
+    def test_section_without_a_number_can_have_lettered_options(self):
+        text = (
+            "## Assumption Confirmation\n\n- [assumption] one\n- [assumption] two\n\n"
+            "A. Accept assumptions\nB. Request changes\n\n[Answer]: A. Accept assumptions\n"
+        )
+        (item,) = questions.parse(text)
+        self.assertEqual(item.kind, questions.CONFIRMATION)
+        self.assertEqual([(o.key, o.text) for o in item.options], [("A", "Accept assumptions"), ("B", "Request changes")])
+        self.assertEqual((item.selected, item.note), (("A",), "Accept assumptions"))
+        self.assertIn("- [assumption] two", item.context)
+        changed = questions.set_answer(text, item.id, "B")
+        self.assertEqual(questions.parse(changed)[0].selected, ("B",))
+
+    def test_lettered_prose_around_the_options_is_not_an_option(self):
+        cases = {
+            "after the options": "A. a\nB. b\nX. Other (please specify)\n\nI. e. choose wisely.\n",
+            "inside an option": "A. a\nE. g. like this\nB. b\nX. Other (please specify)\n",
+            "inside the last option before X": "A. a\nB. b\nE. g. like this\nX. Other (please specify)\n",
+            "a letter that is not the next one": "A. a\nB. b\nD. d\nX. Other (please specify)\n",
+            "an A line after the options": "A. a\nB. b\nX. Other (please specify)\n\nA. Smith wrote the plan.\n",
+        }
+        for name, body in cases.items():
+            with self.subTest(case=name):
+                (item,) = questions.parse(f"## Q1. t\n\n{body}\n[Answer]: A\n")
+                self.assertEqual([option.key for option in item.options], ["A", "B", "X"])
+                self.assertEqual(item.selected, ("A",))
+        (inside,) = questions.parse(f"## Q1. t\n\n{cases['inside an option']}\n[Answer]: A\n")
+        self.assertEqual(inside.options[0].detail, "E. g. like this")
+
+    def test_numbered_question_without_lettered_options_has_none(self):
+        (item,) = questions.parse("## Q1. Why?\n\n- a thought\n- another\n\n[Answer]: because\n")
+        self.assertEqual(item.options, ())
+        self.assertEqual((item.selected, item.note), ((), "because"))
+
+    def test_which_answers_pick_an_option(self):
+        base = "## Q1. t\n\nA. a\nB. b\nC. c\nX. Other (please specify)\n\n[Answer]: {}\n"
+        cases = {
+            "c": (("C",), ""),
+            "Cでお願いします": (("C",), "でお願いします"),
+            "A. with a note": (("A",), "with a note"),
+            "X: 自分の案": (("X",), "自分の案"),
+            "B - weekdays only": (("B",), "weekdays only"),
+            "A, C": (("A", "C"), ""),
+            "a、c": (("A", "C"), ""),
+            "C, B, X. 自分の案": (("C", "B", "X"), "自分の案"),
+            "A, A": (("A",), ""),
+            "A and C": (("A", "C"), ""),
+            "AとC": (("A", "C"), ""),
+            "A・C": (("A", "C"), ""),
+            "B, I agree": (("B",), "I agree"),
+            "B because A is slow": (("B",), "because A is slow"),
+            "A 案でお願いします": (("A",), "案でお願いします"),
+            "A, B and more": (("A", "B"), "and more"),
+            "A quick note": ((), "A quick note"),
+            "I think both": ((), "I think both"),
+            "A, Z": ((), "A, Z"),
+            "Z": ((), "Z"),
+        }
+        for answer, expected in cases.items():
+            with self.subTest(answer=answer):
+                (item,) = questions.parse(base.format(answer))
+                self.assertEqual((item.selected, item.note), expected)
+
+    def test_lines_under_an_option_are_its_detail(self):
+        text = (
+            "## Q1. t\n\nA. keep or delete, chosen each time\n- keep: the plan stays\n- delete: the plan goes\n\n"
+            "Either way the log is removed.\nB. always keep\nX. Other (please specify)\n\n[Answer]: A\n"
+        )
+        (item,) = questions.parse(text)
+        self.assertEqual([option.key for option in item.options], ["A", "B", "X"])
+        self.assertEqual(
+            item.options[0].detail,
+            "- keep: the plan stays\n- delete: the plan goes\n\nEither way the log is removed.",
+        )
+        self.assertEqual(item.options[1].detail, "")
+        self.assertEqual(item.selected, ("A",))
+        self.assertEqual(item.context, "")
+
+    def test_select_all_that_apply_marks_a_multiple_choice_question(self):
+        text = "## Q4. Which ones? (select all that apply)\n\nA. a\nB. b\nC. c\n\n[Answer]: A, C\n"
+        (item,) = questions.parse(text)
+        self.assertTrue(item.multiple)
+        self.assertEqual(item.selected, ("A", "C"))
+
+
+if __name__ == "__main__":
+    unittest.main()
