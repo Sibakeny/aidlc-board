@@ -2,12 +2,15 @@
 // backend by tests/test_ui_contract.py.
 
 import answers from './backend-answers.json'
-import type { FileSummary, Item, QuestionFile, SetupState } from '../src/types'
+import type { ChangeResult, FileSummary, Item, QuestionFile, SetupState } from '../src/types'
 
 export const FILES = answers.files as FileSummary[]
 export const FILE = answers.file as QuestionFile
 /** The setup state for: no tool on the machine, a tool with no readable answer, a folder without AI-DLC, right after setup, and with choices made. */
 export const SETUP = answers.setup as Record<'missing' | 'unread' | 'absent' | 'fresh' | 'chosen', SetupState>
+
+/** How one change went, as the backend reads the tool's answer: recorded, refused, and not readable. */
+export const RESULTS = answers.results as Record<'saved' | 'refused' | 'unread', Pick<ChangeResult, 'ok' | 'message'>>
 
 export function item(id: string, file: QuestionFile = FILE): Item {
   const found = file.items.find((candidate) => candidate.id === id)

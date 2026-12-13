@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
-from fake_aidlc import answers_for  # noqa: E402
+from fake_aidlc import answers_for, recorded  # noqa: E402
 from project import QUESTIONS, SampleProject  # noqa: E402
 
 SHARED = ROOT / "ui" / "test" / "backend-answers.json"
@@ -30,6 +30,11 @@ def backend_answers() -> str:
                 "missing": aidlc_cli.read_state({}),
                 "unread": aidlc_cli.read_state({"version": None, "flags": None, "models": None}),
                 **{state: _setup(state) for state in ("absent", "fresh", "chosen")},
+            },
+            "results": {
+                "saved": aidlc_cli.read_result(recorded("set-scope.json")),
+                "refused": aidlc_cli.read_result(recorded("refused-scope.json")),
+                "unread": aidlc_cli.read_result(None),
             },
         }
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"

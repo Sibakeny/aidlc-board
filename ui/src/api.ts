@@ -1,7 +1,7 @@
 // Calls to this app's own backend, through the dashboard's proxy.
 
 import type { AppApi } from '@kirocrew/app-sdk'
-import type { Choice, FileSummary, QuestionFile, SetupState } from './types'
+import type { Changed, Choice, FileSummary, QuestionFile, Setting, SetupState } from './types'
 
 const BASE = '/apps/aidlc-board/api'
 
@@ -10,6 +10,8 @@ export interface Board {
   file(project: string, path: string): Promise<QuestionFile>
   answer(project: string, file: QuestionFile, id: string, choice: Choice): Promise<QuestionFile>
   setup(project: string): Promise<SetupState>
+  /** Record the default scope, the model preset, or both, in the project. */
+  choose(project: string, choices: Partial<Record<Setting, string>>): Promise<Changed>
 }
 
 export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
@@ -35,6 +37,9 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
     setup(project) {
       return api.get<SetupState>(`${BASE}/setup?${query({ project })}`)
     },
+    choose(project, choices) {
+      return api.post<Changed>(`${BASE}/setup/choices`, { project, ...choices })
+    },
   }
 }
 
@@ -53,6 +58,8 @@ const MESSAGES: Record<string, string> = {
   not_from_gateway: 'Kiro Crew を通していない呼び出しは受け付けません。',
   file_error: 'ファイルを読み書きできませんでした。',
   too_large: '送る内容が大きすぎます。',
+  not_set_up: 'このプロジェクトに AI-DLC が入っていることを確かめられませんでした。',
+  busy: 'ほかの変更を書いているところです。少し待って、もう一度試してください。',
 }
 
 /** Turn a thrown error into something to show. The backend answers `{error, message}`. */

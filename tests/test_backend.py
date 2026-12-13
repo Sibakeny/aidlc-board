@@ -10,13 +10,14 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
-from fake_aidlc import calls_made, fake_aidlc  # noqa: E402
+from fake_aidlc import calls_made, changing, choosing_aidlc, fake_aidlc  # noqa: E402
 from project import QUESTIONS, SampleProject  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
@@ -89,6 +90,7 @@ class BasicsTest(BackendCase):
         self.assertEqual(self.call("POST", "/api/questions", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/questions/answer")[0], 405)
         self.assertEqual(self.call("POST", "/api/setup", {})[0], 405)
+        self.assertEqual(self.call("GET", "/api/setup/choices")[0], 405)
 
 
 class GatewayOnlyTest(BackendCase):
@@ -276,6 +278,89 @@ class SetupTest(BackendCase):
         self.assertEqual({call["cwd"] for call in made}, {str(odd)})
 
 
+class ChoicesTest(BackendCase):
+    """Recording the default scope and the model preset. The stand-in starts right after setup."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tools = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
+        cls.addClassCleanup(tools.cleanup)
+        program, cls.tool_calls = choosing_aidlc(Path(tools.name).resolve())
+        cls.httpd.cli = cls.server_module.aidlc_cli.Cli(program)
+
+    def choose(self, data, **options):
+        return self.call("POST", "/api/setup/choices", data, **options)
+
+    def test_records_the_choices_and_reports_the_state_after(self):
+        with SampleProject() as project:
+            before = len(changing(self.tool_calls))
+            status, body = self.choose({"project": str(project.path), "scope": "poc", "preset": "minimal"})
+            made = changing(self.tool_calls)[before:]
+        self.assertEqual(status, 200)
+        self.assertEqual([(result["setting"], result["value"], result["ok"]) for result in body["results"]], [("scope", "poc", True), ("preset", "minimal", True)])
+        self.assertEqual((body["state"]["scope"]["value"], body["state"]["models"]["preset"]), ("poc", "minimal"))
+        self.assertEqual(
+            made,
+            [
+                ["config", "flags", "--default-scope", "poc", "--project", "--yes", "--json"],
+                ["config", "models", "--preset", "minimal", "--project", "--yes", "--json"],
+            ],
+        )
+
+    def test_only_the_person_at_the_dashboard_changes_the_settings(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            request = {"project": str(project.path), "scope": "poc"}
+            for kind in ("agent-tool", "app-token", "none", None):
+                with self.subTest(caller=kind):
+                    status, body = self.choose(request, kind=kind)
+                    self.assertEqual((status, body["error"]), (403, "person_only"))
+            self.assertEqual(self.choose(request, sign=False)[0], 401)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)  # nothing was run
+
+    def test_values_that_are_not_listed_are_400_and_nothing_runs(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            path = str(project.path)
+            requests = [
+                {"project": path, "scope": "poc; touch pwned"},
+                {"project": path, "scope": "nonesuch"},
+                {"project": path, "preset": "poc"},
+                {"project": path, "scope": ["poc"]},
+                {"project": path, "scope": "poc", "bypass": "AIDLC_SKIP_HUMAN_PRESENCE_GUARD"},
+                {"project": path},
+                {"project": path, "scope": None},
+                {"project": path, "scope": "poc", "bypass": None},
+                {"project": path, "scope": "poc", "preset": None},
+                {"scope": "poc"},
+                {"project": 7, "scope": "poc"},
+                ["poc"],
+                b"not json",
+            ]
+            for request in requests:
+                with self.subTest(request=request):
+                    status, body = self.choose(request)
+                    self.assertEqual((status, body["error"]), (400, "bad_request"))
+            self.assertEqual(self.choose({"project": "relative", "scope": "poc"})[0], 400)
+            self.assertEqual(self.choose({"project": path + "/missing", "scope": "poc"})[0], 404)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+
+    def test_a_change_in_progress_makes_the_next_one_409(self):
+        with SampleProject() as project, self.httpd.cli._changing, mock.patch.object(self.server_module.aidlc_cli, "CHANGE_WAIT_SECONDS", 0.2):
+            before = len(calls_made(self.tool_calls))
+            status, body = self.choose({"project": str(project.path), "scope": "poc"})
+            self.assertEqual((status, body["error"]), (409, "busy"))
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+
+    def test_the_tools_refusal_comes_back_as_a_result(self):
+        with SampleProject() as project:
+            status, body = self.choose({"project": str(project.path), "scope": "workshop"})
+        self.assertEqual(status, 200)
+        self.assertEqual((body["results"][0]["ok"], body["results"][0]["value"]), (False, "workshop"))
+        self.assertIn("installed scopes", body["results"][0]["message"])
+
+
 class NoToolTest(BackendCase):
     tool_state = None
 
@@ -284,6 +369,11 @@ class NoToolTest(BackendCase):
             status, body = self.call("GET", f"/api/setup?project={quote(str(project.path))}")
         self.assertEqual(status, 200)
         self.assertEqual((body["cli"]["found"], body["installed"]), (False, False))
+
+    def test_a_choice_cannot_be_recorded_without_the_tool(self):
+        with SampleProject() as project:
+            status, body = self.call("POST", "/api/setup/choices", {"project": str(project.path), "scope": "poc"})
+        self.assertEqual((status, body["error"]), (409, "not_set_up"))
 
 
 if __name__ == "__main__":

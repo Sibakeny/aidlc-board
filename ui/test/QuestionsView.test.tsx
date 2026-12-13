@@ -131,7 +131,7 @@ describe('answering from the page', () => {
     const setup = within(await screen.findByRole('region', { name: 'AI-DLC のセットアップ' }))
     expect(await setup.findByText('導入済み')).toBeTruthy()
     expect(setup.getByText('poc（チームの設定）')).toBeTruthy()
-    expect(setup.getByText('minimal')).toBeTruthy()
+    expect(setup.getByText('minimal', { selector: 'dd' })).toBeTruthy()
   })
 })
 
