@@ -9,10 +9,11 @@ forwards it here as `/api/<path>`, signed.
     GET  /api/questions             ?project=<folder>: the project's question files
     GET  /api/questions/file        ?project=<folder>&path=<file>: one file's items
     POST /api/questions/answer      {project, path, version, id, selected, note}
+    GET  /api/setup                 ?project=<folder>: how AI-DLC is set up there
 
-Every `/api/` request must carry the gateway's signature. Answering also needs
-the person's own dashboard session: an agent or another app cannot answer a
-question through this backend.
+Every `/api/` request must carry the gateway's signature. Answering a question
+and anything that runs the `aidlc` tool also need the person's own dashboard
+session: an agent or another app cannot do either through this backend.
 """
 from __future__ import annotations
 
@@ -20,12 +21,14 @@ import json
 import os
 import sys
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import aidlc_cli  # noqa: E402
 import proxy_auth  # noqa: E402
 import records  # noqa: E402
 
@@ -33,6 +36,13 @@ APP_NAME = os.environ.get("KIROCREW_APP_NAME", "aidlc-board")
 VERSION = json.loads((Path(__file__).resolve().parent.parent / "app.json").read_text(encoding="utf-8"))["version"]
 MAX_BODY_BYTES = 64 * 1024
 MAX_SELECTED = 30
+ROUTES = {
+    "/api/status": "GET",
+    "/api/questions": "GET",
+    "/api/questions/file": "GET",
+    "/api/questions/answer": "POST",
+    "/api/setup": "GET",
+}
 
 
 class Refused(Exception):
@@ -66,6 +76,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409, {"error": "conflict", "message": str(error)})
         except OSError as error:
             self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
+        except Exception:  # anything unforeseen still gets an answer, never a dropped connection
+            traceback.print_exc()  # and leaves a trace where Kiro Crew keeps the backend's output
+            self._json(500, {"error": "server_error", "message": "the backend could not answer this request"})
 
     def _handle(self, method: str) -> dict:
         url = urlsplit(self.path)
@@ -77,28 +90,36 @@ class Handler(BaseHTTPRequestHandler):
         gateway: proxy_auth.Gateway = self.server.gateway
         if not gateway.forwarded(method, self.path, body, self.headers):
             raise Refused(401, "not_from_gateway", "this backend answers only requests Kiro Crew forwards")
+        if url.path not in ROUTES:
+            raise Refused(404, "not_found", "not found")
+        if ROUTES[url.path] != method:
+            raise Refused(405, "method_not_allowed", "method not allowed")
         query = parse_qs(url.query, keep_blank_values=True)
-        route = (method, url.path)
-        if route == ("GET", "/api/status"):
+
+        def person_only() -> None:
+            if gateway.caller(method, self.path, body, self.headers) != proxy_auth.OWNER_SESSION:
+                raise Refused(403, "person_only", "only the person at the dashboard can do this")
+
+        if url.path == "/api/status":
             return {"app": APP_NAME, "version": VERSION}
-        if route == ("GET", "/api/questions"):
+        if url.path == "/api/questions":
             project = _one(query, "project")
             return {"project": project, "files": records.question_files(project)}
-        if route == ("GET", "/api/questions/file"):
+        if url.path == "/api/questions/file":
             return records.question_file(_one(query, "project"), _one(query, "path"))
-        if route == ("POST", "/api/questions/answer"):
-            if gateway.caller(method, self.path, body, self.headers) != proxy_auth.OWNER_SESSION:
-                raise Refused(403, "person_only", "only the person at the dashboard can answer a question")
+        if url.path == "/api/questions/answer":
+            person_only()
             return records.answer(**_answer_request(body))
-        if url.path in ("/api/status", "/api/questions", "/api/questions/file", "/api/questions/answer"):
-            raise Refused(405, "method_not_allowed", "method not allowed")
+        if url.path == "/api/setup":
+            person_only()  # this runs the aidlc tool
+            return self.server.cli.state(_one(query, "project"))
         raise Refused(404, "not_found", "not found")
 
     def _body(self) -> bytes:
         length = self.headers.get("Content-Length")
         if length is None:
             return b""
-        if not length.isdigit():
+        if not (length.isascii() and length.isdigit()):
             raise Refused(400, "bad_request", "bad Content-Length")
         if int(length) > MAX_BODY_BYTES:
             raise Refused(413, "too_large", "the request is too large")
@@ -164,10 +185,11 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = not sys.platform.startswith("win")
     daemon_threads = True
 
-    def __init__(self, address, handler=Handler, *, secret: str = "", clock=time.time):
+    def __init__(self, address, handler=Handler, *, secret: str = "", clock=time.time, cli: aidlc_cli.Cli | None = None):
         super().__init__(address, handler)
         # Without a secret nothing can be signed, so every /api/ request is refused.
         self.gateway = proxy_auth.Gateway(secret, clock)
+        self.cli = cli or aidlc_cli.Cli()
 
 
 if __name__ == "__main__":

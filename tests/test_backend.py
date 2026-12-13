@@ -1,7 +1,10 @@
 """Backend checks: start the real server on a free loopback port and call it."""
+import contextlib
 import importlib.util
+import io
 import json
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -13,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
+from fake_aidlc import calls_made, fake_aidlc  # noqa: E402
 from project import QUESTIONS, SampleProject  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
@@ -28,11 +32,16 @@ def _load_server():
 
 class BackendCase(unittest.TestCase):
     secret = SECRET
+    tool_state = "chosen"  # which recorded state the stand-in `aidlc` answers with; None for no tool
 
     @classmethod
     def setUpClass(cls):
         cls.server_module = _load_server()
-        cls.httpd = cls.server_module.Server(("127.0.0.1", 0), secret=cls.secret)
+        tools = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
+        cls.addClassCleanup(tools.cleanup)
+        folder = Path(tools.name).resolve()
+        program, cls.tool_calls = fake_aidlc(folder, cls.tool_state) if cls.tool_state else (str(folder / "no-aidlc"), folder / "none")
+        cls.httpd = cls.server_module.Server(("127.0.0.1", 0), secret=cls.secret, cli=cls.server_module.aidlc_cli.Cli(program))
         cls.port = cls.httpd.server_address[1]
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
@@ -79,6 +88,7 @@ class BasicsTest(BackendCase):
     def test_the_wrong_method_is_405(self):
         self.assertEqual(self.call("POST", "/api/questions", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/questions/answer")[0], 405)
+        self.assertEqual(self.call("POST", "/api/setup", {})[0], 405)
 
 
 class GatewayOnlyTest(BackendCase):
@@ -95,6 +105,32 @@ class GatewayOnlyTest(BackendCase):
         headers = gateway_headers("GET", "/api/status", b"")
         self.assertEqual(self.call("GET", "/api/status", sign=False, headers=headers)[0], 200)
         self.assertEqual(self.call("GET", "/api/status", sign=False, headers=headers)[0], 401)
+
+    def test_a_content_length_that_is_not_a_plain_number_is_400(self):
+        import http.client
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.putrequest("POST", "/api/questions/answer")
+            connection.putheader("Content-Length", "\u00b2")  # "²" counts as a digit, and int() refuses it
+            connection.endheaders()
+            response = connection.getresponse()
+            self.assertEqual(response.status, 400)
+            response.read()
+        finally:
+            connection.close()
+
+    def test_an_unforeseen_error_still_gets_an_answer(self):
+        original = self.server_module.records.question_files
+        self.server_module.records.question_files = lambda project: 1 / 0
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as written:
+                status, body = self.call("GET", "/api/questions?project=/anywhere")
+        finally:
+            self.server_module.records.question_files = original
+        self.assertEqual((status, body["error"]), (500, "server_error"))
+        self.assertNotIn("ZeroDivisionError", json.dumps(body))  # the caller is not told what broke
+        self.assertIn("ZeroDivisionError", written.getvalue())  # the backend's own output is
 
     def test_a_request_that_is_too_large_is_refused(self):
         big = b"x" * (self.server_module.MAX_BODY_BYTES + 1)
@@ -194,6 +230,60 @@ class QuestionsTest(BackendCase):
 class SimpleProject:
     def __init__(self, path):
         self.path = path
+
+
+class SetupTest(BackendCase):
+    def setup(self, project, **options):
+        return self.call("GET", f"/api/setup?project={quote(str(project))}", **options)
+
+    def test_reports_how_the_project_is_set_up(self):
+        with SampleProject() as project:
+            status, body = self.setup(project.path)
+        self.assertEqual(status, 200)
+        self.assertEqual((body["installed"], body["harness"], body["cli"]), (True, "claude", {"found": True, "version": "2.11.3"}))
+        self.assertEqual((body["scope"], body["models"]["preset"]), ({"value": "poc", "source": "project"}, "minimal"))
+        self.assertEqual(body["problems"], [])
+
+    def test_only_the_person_at_the_dashboard_makes_the_tool_run(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            for kind in ("agent-tool", "app-token", "none", None):
+                with self.subTest(caller=kind):
+                    status, body = self.setup(project.path, kind=kind)
+                    self.assertEqual((status, body["error"]), (403, "person_only"))
+            self.assertEqual(self.setup(project.path, sign=False)[0], 401)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)  # nothing was run
+
+    def test_the_project_must_be_a_folder_that_is_there(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            self.assertEqual(self.setup("relative/path")[0], 400)
+            self.assertEqual(self.call("GET", "/api/setup")[0], 400)
+            self.assertEqual(self.setup(project.path / "missing")[0], 404)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+
+    def test_the_request_never_reaches_the_tools_arguments(self):
+        with SampleProject() as project:
+            odd = project.path / "a; rm -rf $(x) --yes"
+            odd.mkdir()
+            before = len(calls_made(self.tool_calls))
+            self.assertEqual(self.setup(odd)[0], 200)
+            made = calls_made(self.tool_calls)[before:]
+        self.assertEqual(
+            sorted(call["argv"] for call in made),
+            [["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"], ["version", "--json"]],
+        )
+        self.assertEqual({call["cwd"] for call in made}, {str(odd)})
+
+
+class NoToolTest(BackendCase):
+    tool_state = None
+
+    def test_a_machine_without_aidlc_reports_not_installed(self):
+        with SampleProject() as project:
+            status, body = self.call("GET", f"/api/setup?project={quote(str(project.path))}")
+        self.assertEqual(status, 200)
+        self.assertEqual((body["cli"]["found"], body["installed"]), (False, False))
 
 
 if __name__ == "__main__":

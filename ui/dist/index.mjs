@@ -25,13 +25,17 @@ function h(e) {
 				selected: i.selected,
 				note: i.note.trim()
 			});
+		},
+		setup(n) {
+			return e.get(`${m}/setup?${t({ project: n })}`);
 		}
 	};
 }
 var g = {
 	conflict: "ファイルが変わっていました。読み直したので、もう一度選んでください。",
-	person_only: "質問に答えられるのは、この画面を開いている本人だけです。",
+	person_only: "これは、この画面を開いている本人だけができます。",
 	not_found: "見つかりませんでした。",
+	server_error: "バックエンドで問題が起きました。もう一度試してください。",
 	not_from_gateway: "Kiro Crew を通していない呼び出しは受け付けません。",
 	file_error: "ファイルを読み書きできませんでした。",
 	too_large: "送る内容が大きすぎます。"
@@ -217,7 +221,7 @@ function T({ item: e, busy: i = !1, error: a = null, onSave: c }) {
 }
 // src/QuestionsView.tsx
 function E({ project: e, board: t }) {
-	let [r, i] = u(null), [s, c] = u(null), [m, h] = u(null), [g, v] = u(null), [y, b] = u(null), [x, S] = u(null), C = l(0), w = l(null), E = a(async () => {
+	let [r, i] = u(null), [s, c] = u(null), [m, h] = u(null), [g, v] = u(null), [y, b] = u(null), [x, S] = u(null), C = l(0), w = l(0), E = l(null), O = a(async () => {
 		let n = ++C.current;
 		v(null);
 		try {
@@ -229,51 +233,52 @@ function E({ project: e, board: t }) {
 			let t = _(e);
 			i([]), c(null), v(t.code === "not_found" ? "このプロジェクトには AI-DLC の記録（aidlc フォルダ）がまだありません。" : t.message);
 		}
-	}, [t, e]), O = a(async (n) => {
+	}, [t, e]), k = a(async (n) => {
+		let r = ++w.current;
 		try {
-			let r = await t.file(e, n);
-			w.current === n && h(r);
+			let i = await t.file(e, n);
+			r === w.current && E.current === n && h(i);
 		} catch (e) {
-			w.current === n && v(_(e).message);
+			r === w.current && E.current === n && v(_(e).message);
 		}
 	}, [t, e]);
 	o(() => {
-		i(null), h(null), c(null), E();
-	}, [E]), o(() => {
-		w.current = s, h(null), S(null), s && O(s);
-	}, [s, O]);
-	let k = () => {
-		E(), s && O(s);
-	}, A = async (n, r) => {
+		i(null), h(null), c(null), O();
+	}, [O]), o(() => {
+		E.current = s, h(null), S(null), s && k(s);
+	}, [s, k]);
+	let A = () => {
+		O(), s && k(s);
+	}, j = async (n, r) => {
 		if (m) {
 			b(n), S(null);
 			try {
 				let a = await t.answer(e, m, n, r);
-				w.current === a.path && h(a), i((e) => e?.map((e) => e.path === a.path ? {
+				E.current === a.path && (w.current += 1, h(a)), i((e) => e?.map((e) => e.path === a.path ? {
 					...e,
 					total: a.total,
 					unanswered: a.unanswered
 				} : e) ?? e);
 			} catch (e) {
 				let t = _(e);
-				w.current === m.path && S({
+				E.current === m.path && S({
 					id: n,
 					message: t.message
-				}), t.status === 409 && O(m.path);
+				}), t.status === 409 && k(m.path);
 			} finally {
 				b(null);
 			}
 		}
-	}, j = (r ?? []).reduce((e, t) => e + t.unanswered, 0);
+	}, M = (r ?? []).reduce((e, t) => e + t.unanswered, 0);
 	return /* @__PURE__ */ p(d, { children: [
 		/* @__PURE__ */ p("div", {
 			className: "ab-bar",
 			children: [/* @__PURE__ */ f("span", {
 				className: "ab-grow",
 				role: "status",
-				children: r === null ? "読み込んでいます…" : `未回答 ${j} 件`
+				children: r === null ? "読み込んでいます…" : `未回答 ${M} 件`
 			}), /* @__PURE__ */ f(n, {
-				onClick: k,
+				onClick: A,
 				children: "更新"
 			})]
 		}),
@@ -313,7 +318,7 @@ function E({ project: e, board: t }) {
 						item: e,
 						busy: y === e.id,
 						error: x?.id === e.id ? x.message : null,
-						onSave: A
+						onSave: j
 					}, e.id))
 				]
 			})]
@@ -345,27 +350,140 @@ function D({ entry: e, heading: n, current: r, onOpen: i }) {
 		}) : null]
 	})] });
 }
+// src/SetupPanel.tsx
+function O({ project: e, board: t }) {
+	let [n, r] = u(null), [i, a] = u(null);
+	return o(() => {
+		let n = !0;
+		return r(null), a(null), t.setup(e).then((e) => n && r(e), (e) => n && a(_(e).message)), () => {
+			n = !1;
+		};
+	}, [t, e]), i ? /* @__PURE__ */ f("section", {
+		className: "ab-setup",
+		"aria-label": "AI-DLC のセットアップ",
+		children: /* @__PURE__ */ p("p", {
+			role: "alert",
+			children: ["セットアップの状態を読めませんでした。", i]
+		})
+	}) : /* @__PURE__ */ f(P, { state: n });
+}
+var k = {
+	deciding: "決める",
+	reviewing: "レビューする",
+	"writing-up": "まとめる"
+}, A = {
+	project: "チームの設定",
+	local: "自分だけの設定",
+	global: "この機械の設定"
+}, j = {
+	version: "ツールの版",
+	flags: "スコープ",
+	models: "モデルの決まり"
+}, M = "読めませんでした", N = "決めていません";
+function P({ state: e }) {
+	if (e === null) return /* @__PURE__ */ f("section", {
+		className: "ab-setup",
+		"aria-label": "AI-DLC のセットアップ",
+		children: /* @__PURE__ */ f("p", {
+			className: "ab-muted",
+			children: "セットアップの状態を読んでいます…"
+		})
+	});
+	let n = (t) => e.problems.includes(t), r = A[e.scope.source], i = e.scope.value ? `${e.scope.value}${r ? `（${r}）` : ""}` : N;
+	return /* @__PURE__ */ p("section", {
+		className: "ab-setup",
+		"aria-label": "AI-DLC のセットアップ",
+		children: [
+			/* @__PURE__ */ p("dl", {
+				className: "ab-facts",
+				children: [
+					/* @__PURE__ */ p("div", {
+						className: "ab-fact",
+						children: [/* @__PURE__ */ f("dt", { children: "AI-DLC" }), /* @__PURE__ */ f("dd", { children: e.installed === null ? /* @__PURE__ */ f(t, {
+							variant: "muted",
+							children: "不明"
+						}) : e.installed ? /* @__PURE__ */ f(t, {
+							variant: "ok",
+							children: "導入済み"
+						}) : /* @__PURE__ */ f(t, {
+							variant: "warn",
+							children: "未導入"
+						}) })]
+					}),
+					e.installed ? /* @__PURE__ */ p(d, { children: [/* @__PURE__ */ p("div", {
+						className: "ab-fact",
+						children: [/* @__PURE__ */ f("dt", { children: "スコープ" }), /* @__PURE__ */ f("dd", { children: n("flags") ? M : i })]
+					}), /* @__PURE__ */ p("div", {
+						className: "ab-fact",
+						children: [/* @__PURE__ */ f("dt", { children: "モデルの決まり" }), /* @__PURE__ */ f("dd", { children: n("models") ? M : e.models.preset ?? N })]
+					})] }) : null,
+					e.cli.found ? /* @__PURE__ */ p("div", {
+						className: "ab-fact",
+						children: [/* @__PURE__ */ f("dt", { children: "ツール" }), /* @__PURE__ */ f("dd", { children: e.cli.version ? `aidlc ${e.cli.version}` : "aidlc" })]
+					}) : null
+				]
+			}),
+			e.cli.found ? null : /* @__PURE__ */ f("p", { children: "この機械に AI-DLC のツール（aidlc）がありません。" }),
+			e.cli.found && e.installed === !1 ? /* @__PURE__ */ f("p", { children: "このプロジェクトには、まだ AI-DLC が入っていません。" }) : null,
+			e.installed === null || e.problems.length > 0 ? /* @__PURE__ */ p("p", {
+				className: "ab-warn",
+				role: "alert",
+				children: [e.installed === null ? "このプロジェクトに AI-DLC が入っているかどうかを読めませんでした。" : null, e.problems.length > 0 ? `aidlc から読めなかったもの: ${e.problems.map((e) => j[e] ?? e).join("、")}。` : null]
+			}) : null,
+			e.models.agents.length > 0 ? /* @__PURE__ */ p("details", { children: [/* @__PURE__ */ p("summary", { children: [
+				"エージェントごとのモデルと強さ（",
+				e.models.agents.length,
+				"）"
+			] }), /* @__PURE__ */ p("table", {
+				className: "ab-table",
+				children: [/* @__PURE__ */ f("thead", { children: /* @__PURE__ */ p("tr", { children: [
+					/* @__PURE__ */ f("th", {
+						scope: "col",
+						children: "エージェント"
+					}),
+					/* @__PURE__ */ f("th", {
+						scope: "col",
+						children: "役割"
+					}),
+					/* @__PURE__ */ f("th", {
+						scope: "col",
+						children: "モデル"
+					}),
+					/* @__PURE__ */ f("th", {
+						scope: "col",
+						children: "強さ"
+					})
+				] }) }), /* @__PURE__ */ f("tbody", { children: e.models.agents.map((e) => /* @__PURE__ */ p("tr", { children: [
+					/* @__PURE__ */ f("td", { children: e.agent }),
+					/* @__PURE__ */ f("td", { children: k[e.group] ?? e.group }),
+					/* @__PURE__ */ f("td", { children: e.model === "inherit" ? "チャットと同じ" : e.model }),
+					/* @__PURE__ */ f("td", { children: e.effort })
+				] }, e.agent)) })]
+			})] }) : null
+		]
+	});
+}
 // src/styles.ts
-var O = "\n.ab-page { padding: 0 24px 32px; overflow-y: auto; flex: 1; min-height: 0; color: var(--text); }\n.ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }\n.ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-grow { flex: 1; min-width: 0; }\n.ab-muted { color: var(--muted); font-size: 13px; }\n.ab-notice { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; background: var(--bg-elevated); color: var(--text); }\n.ab-notice[data-tone=\"error\"] { border-color: var(--danger); }\n.ab-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }\n@media (max-width: 760px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }\n.ab-files { display: flex; flex-direction: column; gap: 2px; }\n.ab-group { font-size: 11px; color: var(--muted); margin: 12px 0 4px; overflow-wrap: anywhere; }\n.ab-group:first-child { margin-top: 0; }\n.ab-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }\n.ab-file:hover { background: var(--bg-hover); color: var(--text); }\n.ab-file[aria-current=\"true\"] { background: var(--accent-subtle); color: var(--text-strong); border-color: var(--border); }\n.ab-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.ab-file-sub { display: block; font-size: 11px; color: var(--muted); }\n.ab-cards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }\n.ab-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--card); color: var(--card-fg, var(--text)); min-width: 0; }\n.ab-card[data-open=\"true\"] { border-color: var(--accent); }\n.ab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }\n.ab-id { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); }\n.ab-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }\n.ab-context { font-size: 13px; margin-bottom: 10px; overflow-wrap: anywhere; }\n.ab-options { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }\n.ab-option { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }\n.ab-option:hover { background: var(--bg-hover); color: var(--text); }\n.ab-option[data-picked=\"true\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-key { font-family: var(--mono, monospace); font-size: 12px; font-weight: 600; color: var(--muted); }\n.ab-text { font-size: 14px; overflow-wrap: anywhere; }\n.ab-detail { grid-column: 3; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-note { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }\n.ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }\n.ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }\n.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }\n.ab-warn { color: var(--danger); font-size: 13px; }\n.ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n", k = "aidlc-board:project";
-function A(t) {
+var F = "\n.ab-page { padding: 0 24px 32px; overflow-y: auto; flex: 1; min-height: 0; color: var(--text); }\n.ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }\n.ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-grow { flex: 1; min-width: 0; }\n.ab-muted { color: var(--muted); font-size: 13px; }\n.ab-notice { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; background: var(--bg-elevated); color: var(--text); }\n.ab-notice[data-tone=\"error\"] { border-color: var(--danger); }\n.ab-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }\n@media (max-width: 760px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }\n.ab-files { display: flex; flex-direction: column; gap: 2px; }\n.ab-group { font-size: 11px; color: var(--muted); margin: 12px 0 4px; overflow-wrap: anywhere; }\n.ab-group:first-child { margin-top: 0; }\n.ab-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }\n.ab-file:hover { background: var(--bg-hover); color: var(--text); }\n.ab-file[aria-current=\"true\"] { background: var(--accent-subtle); color: var(--text-strong); border-color: var(--border); }\n.ab-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.ab-file-sub { display: block; font-size: 11px; color: var(--muted); }\n.ab-cards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }\n.ab-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--card); color: var(--card-fg, var(--text)); min-width: 0; }\n.ab-card[data-open=\"true\"] { border-color: var(--accent); }\n.ab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }\n.ab-id { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); }\n.ab-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }\n.ab-context { font-size: 13px; margin-bottom: 10px; overflow-wrap: anywhere; }\n.ab-options { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }\n.ab-option { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }\n.ab-option:hover { background: var(--bg-hover); color: var(--text); }\n.ab-option[data-picked=\"true\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-key { font-family: var(--mono, monospace); font-size: 12px; font-weight: 600; color: var(--muted); }\n.ab-text { font-size: 14px; overflow-wrap: anywhere; }\n.ab-detail { grid-column: 3; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-note { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }\n.ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }\n.ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }\n.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }\n.ab-warn { color: var(--danger); font-size: 13px; }\n.ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }\n.ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }\n.ab-fact { display: flex; align-items: baseline; gap: 8px; margin: 0; }\n.ab-fact dt { font-size: 12px; color: var(--muted); }\n.ab-fact dd { margin: 0; font-size: 14px; }\n.ab-setup p { margin: 8px 0 0; font-size: 13px; }\n.ab-setup details { margin-top: 8px; font-size: 13px; }\n.ab-setup summary { cursor: pointer; color: var(--muted); }\n.ab-table { border-collapse: collapse; margin-top: 8px; font-size: 13px; }\n.ab-table th, .ab-table td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); }\n.ab-table th { font-weight: 500; color: var(--muted); font-size: 12px; }\n.ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n", I = "aidlc-board:project";
+function L(t) {
 	return e[t];
 }
-function j() {
+function R() {
 	try {
-		return window.localStorage.getItem(k) ?? "";
+		return window.localStorage.getItem(I) ?? "";
 	} catch {
 		return "";
 	}
 }
-function M() {
-	let t = e.useAppApi(), r = c(() => h(t), [t]), [a, o] = u(j), [s, m] = u(!1), [g, _] = u(""), v = l(null), y = (A("APP_SDK_LEVEL") ?? 0) >= 7 ? A("ProjectPicker") : void 0, b = (e) => {
+function z() {
+	let t = e.useAppApi(), r = c(() => h(t), [t]), [a, o] = u(R), [s, m] = u(!1), [g, _] = u(""), v = l(null), y = (L("APP_SDK_LEVEL") ?? 0) >= 7 ? L("ProjectPicker") : void 0, b = (e) => {
 		o(e), m(!1);
 		try {
-			window.localStorage.setItem(k, e);
+			window.localStorage.setItem(I, e);
 		} catch {}
 	};
 	return /* @__PURE__ */ p(d, { children: [
-		/* @__PURE__ */ f("style", { children: O }),
+		/* @__PURE__ */ f("style", { children: F }),
 		/* @__PURE__ */ f(i, {
 			title: "AI-DLC ボード",
 			subtitle: "AI-DLC の質問に、画面で答えます"
@@ -404,11 +522,14 @@ function M() {
 						children: "開く"
 					})]
 				})]
-			}), a ? /* @__PURE__ */ f(E, {
+			}), a ? /* @__PURE__ */ p(d, { children: [/* @__PURE__ */ f(O, {
 				project: a,
 				board: r
-			}, a) : null]
+			}, `setup:${a}`), /* @__PURE__ */ f(E, {
+				project: a,
+				board: r
+			}, a)] }) : null]
 		})
 	] });
 }
-export { M as default };
+export { z as default };

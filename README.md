@@ -11,6 +11,8 @@ next, is in [docs/spec.md](docs/spec.md).
 - Each question is a card: pick an option (several where the question says
   "select all that apply"), add free text, save.
 - Saving rewrites that question's `[Answer]:` line and nothing else.
+- The page says how AI-DLC is set up in the project: set up or not, the default
+  scope, the model preset, and each agent's model and effort.
 
 ## How it is put together
 
@@ -20,7 +22,8 @@ next, is in [docs/spec.md](docs/spec.md).
 | Backend | `backend/server.py` | Listens on `127.0.0.1` only. Kiro Crew forwards `/apps/aidlc-board/api/<path>` to it as `/api/<path>`. |
 | Question files | `backend/questions.py` | Reads a question file and changes one answer line. No file or network access of its own. |
 | Project files | `backend/records.py` | Finds, reads and writes question files, only inside `<project>/aidlc/`. |
-| Caller check | `backend/proxy_auth.py` | Accepts only requests Kiro Crew signed. Answering also needs the person's own dashboard session, so an agent cannot answer through the app. |
+| Setup state | `backend/aidlc_cli.py` | Runs a fixed list of read-only `aidlc` commands in the project folder, without a shell, and reads what they print. |
+| Caller check | `backend/proxy_auth.py` | Accepts only requests Kiro Crew signed. Answering a question and running `aidlc` also need the person's own dashboard session, so an agent cannot do either through the app. |
 
 The page gets `@kirocrew/app-sdk` and React from the dashboard at run time; they are not installed from npm.
 

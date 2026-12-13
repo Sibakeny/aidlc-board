@@ -3,6 +3,7 @@ import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { board } from './api'
 import { QuestionsView } from './QuestionsView'
+import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
 
 const REMEMBERED = 'aidlc-board:project'
@@ -71,7 +72,12 @@ export default function AidlcBoard() {
             </form>
           )}
         </div>
-        {project ? <QuestionsView key={project} project={project} board={client} /> : null}
+        {project ? (
+          <>
+            <SetupPanel key={`setup:${project}`} project={project} board={client} />
+            <QuestionsView key={project} project={project} board={client} />
+          </>
+        ) : null}
       </div>
     </>
   )

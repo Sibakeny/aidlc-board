@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import tempfile
 import threading
 from collections.abc import Iterable
 from pathlib import Path
@@ -42,7 +43,7 @@ def question_files(project: str) -> list[dict]:
     for folder, folders, names in os.walk(root, followlinks=False):
         folders[:] = sorted(name for name in folders if not name.startswith("."))
         for name in sorted(names):
-            if not name.endswith(SUFFIX):
+            if name.startswith(".") or not name.endswith(SUFFIX):
                 continue
             path = Path(folder, name)
             relative = path.relative_to(root).as_posix()
@@ -87,12 +88,20 @@ def answer(project: str, relative: str, version: str, item_id: str, selected: It
     return _view(relative, raw)
 
 
-def _record_root(project: str) -> Path:
+def project_folder(project: str) -> Path:
+    """The project folder a request names: an absolute path to a folder that is there."""
     if not isinstance(project, str) or not project or "\x00" in project:
         raise BadRequest("name the project folder")
     if not os.path.isabs(project):
         raise BadRequest("the project folder must be an absolute path")
-    root = Path(os.path.realpath(os.path.join(project, RECORD_ROOT)))
+    folder = Path(os.path.realpath(project))
+    if not folder.is_dir():
+        raise NotFound("no such project folder")
+    return folder
+
+
+def _record_root(project: str) -> Path:
+    root = Path(os.path.realpath(project_folder(project) / RECORD_ROOT))
     if not root.is_dir():
         raise NotFound("this project has no aidlc folder")
     return root
@@ -174,14 +183,14 @@ def _place(relative: str) -> dict:
 def _newest_first(intent: str) -> tuple:
     """Records are named <YYMMDD>-<label>; later dates sort first, unnamed ones last."""
     date = intent[:6]
-    return (0, -int(date)) if date.isdigit() else (1, 0)
+    return (0, -int(date)) if date.isascii() and date.isdigit() else (1, 0)
 
 
 def _replace(path: Path, raw: bytes) -> None:
     """Put the new bytes in place in one step, so a reader never sees half a file."""
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with open(temporary, "xb") as file:
+        with os.fdopen(handle, "wb") as file:
             file.write(raw)
             file.flush()
             os.fsync(file.fileno())

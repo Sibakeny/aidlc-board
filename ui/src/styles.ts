@@ -38,5 +38,16 @@ export const STYLES = `
 .ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }
 .ab-warn { color: var(--danger); font-size: 13px; }
+.ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }
+.ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.ab-fact { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+.ab-fact dt { font-size: 12px; color: var(--muted); }
+.ab-fact dd { margin: 0; font-size: 14px; }
+.ab-setup p { margin: 8px 0 0; font-size: 13px; }
+.ab-setup details { margin-top: 8px; font-size: 13px; }
+.ab-setup summary { cursor: pointer; color: var(--muted); }
+.ab-table { border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.ab-table th, .ab-table td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); }
+.ab-table th { font-weight: 500; color: var(--muted); font-size: 12px; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `
