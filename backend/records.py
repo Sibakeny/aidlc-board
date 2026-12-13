@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import tempfile
 import threading
 from collections.abc import Iterable
 from pathlib import Path
@@ -42,7 +43,7 @@ def question_files(project: str) -> list[dict]:
     for folder, folders, names in os.walk(root, followlinks=False):
         folders[:] = sorted(name for name in folders if not name.startswith("."))
         for name in sorted(names):
-            if not name.endswith(SUFFIX):
+            if name.startswith(".") or not name.endswith(SUFFIX):
                 continue
             path = Path(folder, name)
             relative = path.relative_to(root).as_posix()
@@ -174,14 +175,14 @@ def _place(relative: str) -> dict:
 def _newest_first(intent: str) -> tuple:
     """Records are named <YYMMDD>-<label>; later dates sort first, unnamed ones last."""
     date = intent[:6]
-    return (0, -int(date)) if date.isdigit() else (1, 0)
+    return (0, -int(date)) if date.isascii() and date.isdigit() else (1, 0)
 
 
 def _replace(path: Path, raw: bytes) -> None:
     """Put the new bytes in place in one step, so a reader never sees half a file."""
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with open(temporary, "xb") as file:
+        with os.fdopen(handle, "wb") as file:
             file.write(raw)
             file.flush()
             os.fsync(file.fileno())

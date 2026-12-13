@@ -217,7 +217,7 @@ function T({ item: e, busy: i = !1, error: a = null, onSave: c }) {
 }
 // src/QuestionsView.tsx
 function E({ project: e, board: t }) {
-	let [r, i] = u(null), [s, c] = u(null), [m, h] = u(null), [g, v] = u(null), [y, b] = u(null), [x, S] = u(null), C = l(0), w = l(null), E = a(async () => {
+	let [r, i] = u(null), [s, c] = u(null), [m, h] = u(null), [g, v] = u(null), [y, b] = u(null), [x, S] = u(null), C = l(0), w = l(0), E = l(null), O = a(async () => {
 		let n = ++C.current;
 		v(null);
 		try {
@@ -229,51 +229,52 @@ function E({ project: e, board: t }) {
 			let t = _(e);
 			i([]), c(null), v(t.code === "not_found" ? "このプロジェクトには AI-DLC の記録（aidlc フォルダ）がまだありません。" : t.message);
 		}
-	}, [t, e]), O = a(async (n) => {
+	}, [t, e]), k = a(async (n) => {
+		let r = ++w.current;
 		try {
-			let r = await t.file(e, n);
-			w.current === n && h(r);
+			let i = await t.file(e, n);
+			r === w.current && E.current === n && h(i);
 		} catch (e) {
-			w.current === n && v(_(e).message);
+			r === w.current && E.current === n && v(_(e).message);
 		}
 	}, [t, e]);
 	o(() => {
-		i(null), h(null), c(null), E();
-	}, [E]), o(() => {
-		w.current = s, h(null), S(null), s && O(s);
-	}, [s, O]);
-	let k = () => {
-		E(), s && O(s);
-	}, A = async (n, r) => {
+		i(null), h(null), c(null), O();
+	}, [O]), o(() => {
+		E.current = s, h(null), S(null), s && k(s);
+	}, [s, k]);
+	let A = () => {
+		O(), s && k(s);
+	}, j = async (n, r) => {
 		if (m) {
 			b(n), S(null);
 			try {
 				let a = await t.answer(e, m, n, r);
-				w.current === a.path && h(a), i((e) => e?.map((e) => e.path === a.path ? {
+				E.current === a.path && (w.current += 1, h(a)), i((e) => e?.map((e) => e.path === a.path ? {
 					...e,
 					total: a.total,
 					unanswered: a.unanswered
 				} : e) ?? e);
 			} catch (e) {
 				let t = _(e);
-				w.current === m.path && S({
+				E.current === m.path && S({
 					id: n,
 					message: t.message
-				}), t.status === 409 && O(m.path);
+				}), t.status === 409 && k(m.path);
 			} finally {
 				b(null);
 			}
 		}
-	}, j = (r ?? []).reduce((e, t) => e + t.unanswered, 0);
+	}, M = (r ?? []).reduce((e, t) => e + t.unanswered, 0);
 	return /* @__PURE__ */ p(d, { children: [
 		/* @__PURE__ */ p("div", {
 			className: "ab-bar",
 			children: [/* @__PURE__ */ f("span", {
 				className: "ab-grow",
 				role: "status",
-				children: r === null ? "読み込んでいます…" : `未回答 ${j} 件`
+				children: r === null ? "読み込んでいます…" : `未回答 ${M} 件`
 			}), /* @__PURE__ */ f(n, {
-				onClick: k,
+				onClick: A,
 				children: "更新"
 			})]
 		}),
@@ -313,7 +314,7 @@ function E({ project: e, board: t }) {
 						item: e,
 						busy: y === e.id,
 						error: x?.id === e.id ? x.message : null,
-						onSave: A
+						onSave: j
 					}, e.id))
 				]
 			})]

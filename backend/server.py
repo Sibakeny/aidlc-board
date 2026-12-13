@@ -66,6 +66,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409, {"error": "conflict", "message": str(error)})
         except OSError as error:
             self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
+        except Exception:  # anything unforeseen still gets an answer, never a dropped connection
+            self._json(500, {"error": "server_error", "message": "the backend could not answer this request"})
 
     def _handle(self, method: str) -> dict:
         url = urlsplit(self.path)
@@ -98,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         length = self.headers.get("Content-Length")
         if length is None:
             return b""
-        if not length.isdigit():
+        if not (length.isascii() and length.isdigit()):
             raise Refused(400, "bad_request", "bad Content-Length")
         if int(length) > MAX_BODY_BYTES:
             raise Refused(413, "too_large", "the request is too large")

@@ -96,6 +96,29 @@ class GatewayOnlyTest(BackendCase):
         self.assertEqual(self.call("GET", "/api/status", sign=False, headers=headers)[0], 200)
         self.assertEqual(self.call("GET", "/api/status", sign=False, headers=headers)[0], 401)
 
+    def test_a_content_length_that_is_not_a_plain_number_is_400(self):
+        import http.client
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.putrequest("POST", "/api/questions/answer")
+            connection.putheader("Content-Length", "\u00b2")  # "²" counts as a digit, and int() refuses it
+            connection.endheaders()
+            response = connection.getresponse()
+            self.assertEqual(response.status, 400)
+            response.read()
+        finally:
+            connection.close()
+
+    def test_an_unforeseen_error_still_gets_an_answer(self):
+        original = self.server_module.records.question_files
+        self.server_module.records.question_files = lambda project: 1 / 0
+        try:
+            status, body = self.call("GET", "/api/questions?project=/anywhere")
+        finally:
+            self.server_module.records.question_files = original
+        self.assertEqual((status, body["error"]), (500, "server_error"))
+
     def test_a_request_that_is_too_large_is_refused(self):
         big = b"x" * (self.server_module.MAX_BODY_BYTES + 1)
         self.assertEqual(self.call("POST", "/api/questions/answer", big)[0], 413)

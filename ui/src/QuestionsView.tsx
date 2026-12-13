@@ -19,6 +19,7 @@ export function QuestionsView({ project, board }: Props) {
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null)
   // An answer that comes back late, for a list or a file no longer asked for, is dropped.
   const latest = useRef(0)
+  const latestRead = useRef(0)
   const shown = useRef<string | null>(null)
 
   const loadFiles = useCallback(async () => {
@@ -44,11 +45,12 @@ export function QuestionsView({ project, board }: Props) {
 
   const loadFile = useCallback(
     async (target: string) => {
+      const turn = ++latestRead.current
       try {
         const loaded = await board.file(project, target)
-        if (shown.current === target) setFile(loaded)
+        if (turn === latestRead.current && shown.current === target) setFile(loaded)
       } catch (error) {
-        if (shown.current === target) setNotice(failure(error).message)
+        if (turn === latestRead.current && shown.current === target) setNotice(failure(error).message)
       }
     },
     [board, project],
@@ -79,7 +81,10 @@ export function QuestionsView({ project, board }: Props) {
     setFailed(null)
     try {
       const saved = await board.answer(project, file, id, choice)
-      if (shown.current === saved.path) setFile(saved)
+      if (shown.current === saved.path) {
+        latestRead.current += 1 // a read still on its way holds the file from before this save
+        setFile(saved)
+      }
       setFiles((list) => list?.map((entry) => (entry.path === saved.path ? { ...entry, total: saved.total, unanswered: saved.unanswered } : entry)) ?? list)
     } catch (error) {
       const problem = failure(error)
