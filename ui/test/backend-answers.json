@@ -1,0 +1,192 @@
+{
+  "files": [
+    {
+      "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+      "space": "default",
+      "intent": "261201-sample",
+      "phase": "inception",
+      "unit": "",
+      "stage": "requirements-analysis",
+      "total": 4,
+      "unanswered": 1
+    },
+    {
+      "path": "spaces/default/intents/261105-older/construction/u1-first/functional-design/functional-design-questions.md",
+      "space": "default",
+      "intent": "261105-older",
+      "phase": "construction",
+      "unit": "u1-first",
+      "stage": "functional-design",
+      "total": 4,
+      "unanswered": 1
+    }
+  ],
+  "file": {
+    "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+    "version": "adc458afb4d2e7d445ce1551add6e5de8868d9f6a8686614f79048182e3101ba",
+    "space": "default",
+    "intent": "261201-sample",
+    "phase": "inception",
+    "unit": "",
+    "stage": "requirements-analysis",
+    "total": 4,
+    "unanswered": 1,
+    "items": [
+      {
+        "id": "Q1",
+        "kind": "question",
+        "title": "通知はいつ送りますか？",
+        "tag": "プロダクト",
+        "context": "朝にまとめて送ると静かですが、急ぎの用件に気づくのが遅れます。",
+        "options": [
+          {
+            "key": "A",
+            "text": "朝にまとめて送る",
+            "detail": ""
+          },
+          {
+            "key": "B",
+            "text": "起きたらすぐ送る",
+            "detail": ""
+          },
+          {
+            "key": "C",
+            "text": "急ぎだけすぐ送り、残りは朝に送る",
+            "detail": ""
+          },
+          {
+            "key": "X",
+            "text": "Other (please specify)",
+            "detail": ""
+          }
+        ],
+        "lettered": true,
+        "multiple": false,
+        "answer": "C",
+        "selected": [
+          "C"
+        ],
+        "note": "",
+        "problem": null,
+        "answered": true,
+        "writable": true
+      },
+      {
+        "id": "Q2",
+        "kind": "question",
+        "title": "上限を超えたらどうしますか？",
+        "tag": "運用",
+        "context": "",
+        "options": [
+          {
+            "key": "A",
+            "text": "その日は止める",
+            "detail": ""
+          },
+          {
+            "key": "B",
+            "text": "知らせて続ける",
+            "detail": ""
+          },
+          {
+            "key": "C",
+            "text": "おまかせ（おすすめにする）",
+            "detail": ""
+          },
+          {
+            "key": "X",
+            "text": "Other (please specify)",
+            "detail": ""
+          }
+        ],
+        "lettered": true,
+        "multiple": false,
+        "answer": "C（おすすめ: A。その日は止める）",
+        "selected": [
+          "C"
+        ],
+        "note": "（おすすめ: A。その日は止める）",
+        "problem": null,
+        "answered": true,
+        "writable": true
+      },
+      {
+        "id": "Q3",
+        "kind": "question",
+        "title": "見本の設定ファイルはこの形でよいですか？",
+        "tag": null,
+        "context": "下の形を考えています。\n\n```\n## Q9. これはコードの中なので質問ではない\nA. 無視される\n[Answer]: Z\n```",
+        "options": [
+          {
+            "key": "A",
+            "text": "この形でよい",
+            "detail": ""
+          },
+          {
+            "key": "B",
+            "text": "変えたい",
+            "detail": ""
+          },
+          {
+            "key": "X",
+            "text": "Other (please specify)",
+            "detail": ""
+          }
+        ],
+        "lettered": true,
+        "multiple": false,
+        "answer": "",
+        "selected": [],
+        "note": "",
+        "problem": null,
+        "answered": false,
+        "writable": true
+      },
+      {
+        "id": "section-5",
+        "kind": "confirmation",
+        "title": "Consolidated Summary Confirmation",
+        "tag": null,
+        "context": "- 通知: 急ぎだけすぐ送る（Q1）\n- 上限: その日は止める（Q2）\n  - 止めたことは知らせる\n\nDoes this all look correct before I generate the artifact?",
+        "options": [
+          {
+            "key": "Looks correct",
+            "text": "Looks correct",
+            "detail": ""
+          },
+          {
+            "key": "Request changes",
+            "text": "Request changes",
+            "detail": ""
+          }
+        ],
+        "lettered": false,
+        "multiple": false,
+        "answer": "Looks correct",
+        "selected": [
+          "Looks correct"
+        ],
+        "note": "",
+        "problem": null,
+        "answered": true,
+        "writable": true
+      },
+      {
+        "id": "section-6",
+        "kind": "record",
+        "title": "Plan Approval",
+        "tag": null,
+        "context": "Built without asking: plan approval is off for this piece of work.\n\n[Approval Fingerprint]: sha256:v3:0000000000000000000000000000000000000000000000000000000000000000\n[Planned Source]: 1111111111111111111111111111111111111111111111111111111111111111",
+        "options": [],
+        "lettered": false,
+        "multiple": false,
+        "answer": "Plan approval off",
+        "selected": [],
+        "note": "Plan approval off",
+        "problem": null,
+        "answered": true,
+        "writable": false
+      }
+    ]
+  }
+}

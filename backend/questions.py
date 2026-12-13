@@ -15,18 +15,20 @@ Options are lettered lines: `A. `, then each next letter, with `X. ` (Other)
 last. The lines under one, up to the next, are that option's detail. Any other
 lettered line is prose ("E. g. …"), not an option.
 
-A section with no number and no lettered options takes the last run of `- `
-lines right above the answer line as its options. Its summary bullets are told
-from them by the blank line (or the sentence) in between; with neither, the
-whole run reads as options.
+A section with no number takes the run of `- ` lines right above the answer
+line as its options, when there is one; AI-DLC reads such an answer as the
+option's exact words ("Looks correct"). Its summary bullets are told from the
+options by the blank line (or the sentence) in between; with neither, the
+whole run reads as options. Without such a run, its lettered lines are read.
 
 A section whose heading says "(select all that apply)" takes several letters,
-written `A, C`.
+written `A, C`. Free text goes after the letters: `X. my own idea`.
 """
 from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 
 QUESTION = "question"
@@ -35,6 +37,8 @@ RECORD = "record"
 
 SEVERAL_ANSWERS = "several-answers"
 SELECT_ALL = "(select all that apply)"
+OTHER = "X"
+MAX_NOTE_LENGTH = 2000
 
 _LINE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+\Z")
 _SECTION = re.compile(r"^## (?P<title>.+?)\s*\Z")
@@ -91,6 +95,7 @@ class Item:
     tag: str | None
     context: str
     options: tuple[Option, ...]
+    lettered: bool
     multiple: bool
     answer: str
     selected: tuple[str, ...]
@@ -134,6 +139,60 @@ def set_answer(text: str, item_id: str, answer: str) -> str:
     """
     _require_one_plain_line(answer)
     answer = answer.strip()
+    item = _writable_item(text, item_id)
+    if answer == item.answer:
+        return text
+    lines = _split_lines(text)
+    eol = _ANSWER.match(lines[item.answer_line]).group("eol")
+    lines[item.answer_line] = ("[Answer]: " + answer if answer else "[Answer]:") + eol
+    return "".join(lines)
+
+
+def choose(text: str, item_id: str, selected: Iterable[str], note: str = "") -> str:
+    """Return the file text with one item answered by picked options and a note.
+
+    An answer that already says the same thing stays as it is written, so the
+    text comes back unchanged, byte for byte.
+    """
+    item = _writable_item(text, item_id)
+    answer = compose_answer(item, selected, note)
+    if _selected(item.lettered, item.options, answer) == (item.selected, item.note):
+        return text
+    return set_answer(text, item_id, answer)
+
+
+def compose_answer(item: Item, selected: Iterable[str], note: str = "") -> str:
+    """The answer text for picked options and a note, as a person would write it.
+
+    Letters are written in the options' order: `C`, `A, C`, `X. my own idea`.
+    Free text with no letter picked is the Other option's text. An option
+    without a letter is written as its exact words, and takes no note.
+    """
+    _require_one_plain_line(note)
+    note = note.strip()
+    if len(note) > MAX_NOTE_LENGTH:
+        raise QuestionFileError("the note is too long")
+    wanted = set(selected)
+    picked = [option.key for option in item.options if option.key in wanted]
+    if len(picked) != len(wanted):
+        raise QuestionFileError("that option is not in this question")
+    if not item.lettered:
+        if not item.options:
+            return note
+        if note or len(picked) > 1:
+            raise QuestionFileError("this item takes one of its options and no note")
+        return picked[0] if picked else ""
+    if note and not picked and any(option.key == OTHER for option in item.options):
+        picked = [OTHER]
+    if len(picked) > 1 and not item.multiple:
+        raise QuestionFileError("this question takes one option")
+    if OTHER in picked and not note:
+        raise QuestionFileError("the Other option needs its text")
+    keys = ", ".join(picked)
+    return f"{keys}. {note}" if keys and note else keys or note
+
+
+def _writable_item(text: str, item_id: str) -> Item:
     for item in parse(text):
         if item.id == item_id:
             break
@@ -143,12 +202,7 @@ def set_answer(text: str, item_id: str, answer: str) -> str:
         raise ReadOnlyItem(item_id)
     if item.problem == SEVERAL_ANSWERS:
         raise AmbiguousItem(item_id)
-    if answer == item.answer:
-        return text
-    lines = _split_lines(text)
-    eol = _ANSWER.match(lines[item.answer_line]).group("eol")
-    lines[item.answer_line] = ("[Answer]: " + answer if answer else "[Answer]:") + eol
-    return "".join(lines)
+    return item
 
 
 def _require_one_plain_line(answer: str) -> None:
@@ -225,9 +279,15 @@ def _item(
         kind = RECORD
     else:
         kind = QUESTION if numbered else CONFIRMATION
-        option_lines = _lettered_options(lines, before_answer)
-        if option_lines:
-            lettered = True
+        if not numbered:
+            option_lines = _trailing_run(lines, before_answer, _DASH_OPTION)
+            options = tuple(
+                Option(text, text)
+                for text in (_DASH_OPTION.match(lines[i]).group("text") for i in option_lines)
+            )
+        if not option_lines:
+            option_lines = _lettered_options(lines, before_answer)
+            lettered = bool(option_lines)
             ends = option_lines[1:] + [answer_line]
             options = tuple(
                 Option(
@@ -236,12 +296,6 @@ def _item(
                     "".join(lines[i + 1 : stop]).strip(),
                 )
                 for i, stop in zip(option_lines, ends)
-            )
-        elif not numbered:
-            option_lines = _trailing_run(lines, before_answer, _DASH_OPTION)
-            options = tuple(
-                Option(text, text)
-                for text in (_DASH_OPTION.match(lines[i]).group("text") for i in option_lines)
             )
 
     context_end = option_lines[0] if option_lines else answer_line
@@ -258,6 +312,7 @@ def _item(
         tag=(numbered.group("tag") or None) if numbered else None,
         context=context,
         options=options,
+        lettered=lettered,
         multiple=lettered and SELECT_ALL in title.casefold(),
         answer=answer,
         selected=selected,
@@ -325,14 +380,18 @@ def _selected(lettered: bool, options: tuple[Option, ...], answer: str) -> tuple
     """Which options the answer picks, and the free text that came with them."""
     if not answer or not options:
         return (), answer
-    known = {option.key for option in options}
+    texts = {option.key: option.text for option in options}
     if lettered:
         keys, note = _leading_keys(answer)
-        if keys and all(key in known for key in keys):
-            return tuple(dict.fromkeys(keys)), note
-        return (), answer
+        if not keys or any(key not in texts for key in keys):
+            return (), answer
+        keys = list(dict.fromkeys(keys))
+        if len(keys) == 1 and note.casefold() == texts[keys[0]].casefold():
+            note = ""  # "A. Accept assumptions" repeats the option's own words
+        return tuple(keys), note
+    plain = answer.rstrip(".!").strip().casefold()
     for option in options:
-        if option.key.casefold() == answer.casefold():
+        if option.key.casefold() == plain:
             return (option.key,), ""
     return (), answer
 

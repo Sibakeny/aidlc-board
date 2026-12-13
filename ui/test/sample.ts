@@ -1,0 +1,24 @@
+// The backend's own answers for the sample question file, kept equal to the
+// backend by tests/test_ui_contract.py.
+
+import answers from './backend-answers.json'
+import type { FileSummary, Item, QuestionFile } from '../src/types'
+
+export const FILES = answers.files as FileSummary[]
+export const FILE = answers.file as QuestionFile
+
+export function item(id: string, file: QuestionFile = FILE): Item {
+  const found = file.items.find((candidate) => candidate.id === id)
+  if (!found) throw new Error(`no item ${id} in the sample file`)
+  return found
+}
+
+/** The sample file after one item was answered, the way the backend would send it back. */
+export function answered(id: string, selected: string[], note: string, answer: string): QuestionFile {
+  return {
+    ...FILE,
+    version: 'version-after-saving',
+    unanswered: FILE.unanswered - (item(id).answered ? 0 : 1),
+    items: FILE.items.map((candidate) => (candidate.id === id ? { ...candidate, selected, note, answer, answered: true } : candidate)),
+  }
+}

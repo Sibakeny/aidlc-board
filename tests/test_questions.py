@@ -226,7 +226,8 @@ class OddFilesTest(unittest.TestCase):
         (item,) = questions.parse(text)
         self.assertEqual(item.kind, questions.CONFIRMATION)
         self.assertEqual([(o.key, o.text) for o in item.options], [("A", "Accept assumptions"), ("B", "Request changes")])
-        self.assertEqual((item.selected, item.note), (("A",), "Accept assumptions"))
+        self.assertTrue(item.lettered)
+        self.assertEqual((item.selected, item.note), (("A",), ""))  # the option's own words are no note
         self.assertIn("- [assumption] two", item.context)
         changed = questions.set_answer(text, item.id, "B")
         self.assertEqual(questions.parse(changed)[0].selected, ("B",))
@@ -301,6 +302,110 @@ class OddFilesTest(unittest.TestCase):
         (item,) = questions.parse(text)
         self.assertTrue(item.multiple)
         self.assertEqual(item.selected, ("A", "C"))
+
+    def test_dash_options_right_above_the_answer_win_over_lettered_lines(self):
+        text = (
+            "## Consolidated Summary Confirmation\n\nA. 朝にまとめて送る (Q1)\nB. その日は止める (Q2)\n\n"
+            "- Looks correct\n- Request changes\n\n[Answer]: Looks correct\n"
+        )
+        (item,) = questions.parse(text)
+        self.assertFalse(item.lettered)
+        self.assertEqual([option.key for option in item.options], ["Looks correct", "Request changes"])
+        self.assertEqual(item.selected, ("Looks correct",))
+        self.assertIn("B. その日は止める (Q2)", item.context)
+
+
+QUESTION = "## Q1. t\n\nA. a\nB. b\nC. c\nX. Other (please specify)\n\n[Answer]:{}\n"
+SEVERAL = "## Q1. t (select all that apply)\n\nA. a\nB. b\nC. c\nX. Other (please specify)\n\n[Answer]:{}\n"
+SUMMARY = "## Consolidated Summary Confirmation\n\n- one\n\n- Looks correct\n- Request changes\n\n[Answer]:{}\n"
+OPEN = "## Q1. Why?\n\n[Answer]:{}\n"
+
+
+def only(text):
+    (item,) = questions.parse(text)
+    return item
+
+
+class ChooseTest(unittest.TestCase):
+    def test_answers_are_written_the_way_a_person_writes_them(self):
+        cases = [
+            (QUESTION, ["C"], "", "C"),
+            (QUESTION, [], "", ""),
+            (QUESTION, ["X"], "自分の案", "X. 自分の案"),
+            (QUESTION, [], "自分の案", "X. 自分の案"),  # free text alone is the Other option
+            (QUESTION, ["B"], "ただし来月から", "B. ただし来月から"),
+            (SEVERAL, ["C", "A"], "", "A, C"),  # in the options' order
+            (SEVERAL, ["X", "A"], "それと別の案", "A, X. それと別の案"),
+            (SUMMARY, ["Looks correct"], "", "Looks correct"),
+            (SUMMARY, ["Request changes"], "", "Request changes"),
+            (SUMMARY, [], "", ""),
+            (OPEN, [], "速いから", "速いから"),
+        ]
+        for template, selected, note, expected in cases:
+            with self.subTest(selected=selected, note=note):
+                item = only(template.format(""))
+                self.assertEqual(questions.compose_answer(item, selected, note), expected)
+
+    def test_a_written_answer_reads_back_as_the_same_choice(self):
+        cases = [
+            (QUESTION, ["C"], ""),
+            (QUESTION, ["X"], "自分の案"),
+            (QUESTION, ["A"], "B is also fine"),
+            (SEVERAL, ["A", "C"], "and D maybe"),
+            (SEVERAL, ["A", "C", "X"], "別の案"),
+            (SUMMARY, ["Request changes"], ""),
+        ]
+        for template, selected, note in cases:
+            with self.subTest(selected=selected, note=note):
+                text = template.format("")
+                after = only(questions.choose(text, only(text).id, selected, note))
+                self.assertEqual((list(after.selected), after.note), (selected, note))
+
+    def test_choices_that_do_not_fit_the_item_are_refused(self):
+        cases = [
+            (QUESTION, ["Z"], ""),  # not an option
+            (QUESTION, ["A", "B"], ""),  # takes one
+            (QUESTION, ["X"], ""),  # Other needs its text
+            (QUESTION, ["A"], "two\nlines"),
+            (QUESTION, ["A"], "x" * (questions.MAX_NOTE_LENGTH + 1)),
+            (SUMMARY, ["Looks correct"], "with a note"),
+            (SUMMARY, ["Looks correct", "Request changes"], ""),
+            (SUMMARY, [], "free text"),
+            (OPEN, ["A"], ""),
+        ]
+        for template, selected, note in cases:
+            with self.subTest(selected=selected, note=note[:20]):
+                text = template.format("")
+                with self.assertRaises(questions.QuestionFileError):
+                    questions.choose(text, only(text).id, selected, note)
+
+    def test_choosing_changes_only_that_answer_line(self):
+        changed = questions.choose(FIXTURE, "Q3", ["B"])
+        before, after = FIXTURE.splitlines(keepends=True), changed.splitlines(keepends=True)
+        self.assertEqual(len(before), len(after))
+        self.assertEqual([b for a, b in zip(before, after) if a != b], ["[Answer]: B\n"])
+
+    def test_the_same_choice_leaves_the_written_answer_as_it_is(self):
+        text = QUESTION.format(" X — 自分の案")  # a person's own way of writing it
+        self.assertEqual(questions.choose(text, "Q1", ["X"], "自分の案"), text)
+        accepted = (
+            "## Assumption Confirmation\n\n- [assumption] one\n\nA. Accept assumptions\n"
+            "B. Convert to follow-up questions\n\n[Answer]: A. Accept assumptions\n"
+        )
+        item = only(accepted)
+        self.assertEqual(questions.choose(accepted, item.id, ["A"]), accepted)
+        self.assertIn("[Answer]: B\n", questions.choose(accepted, item.id, ["B"]))
+
+    def test_records_and_unknown_items_are_refused(self):
+        with self.assertRaises(questions.ReadOnlyItem):
+            questions.choose(FIXTURE, "section-6", [], "x")
+        with self.assertRaises(questions.UnknownItem):
+            questions.choose(FIXTURE, "Q99", ["A"])
+
+    def test_item_data_says_whether_options_are_lettered(self):
+        data = only(QUESTION.format(" A")).to_dict()
+        self.assertEqual((data["lettered"], data["multiple"], data["selected"]), (True, False, ("A",)))
+        self.assertFalse(only(SUMMARY.format("")).to_dict()["lettered"])
 
 
 if __name__ == "__main__":

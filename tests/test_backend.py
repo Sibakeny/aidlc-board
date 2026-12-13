@@ -1,14 +1,20 @@
 """Backend checks: start the real server on a free loopback port and call it."""
 import importlib.util
 import json
+import sys
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
+
+from project import QUESTIONS, SampleProject  # noqa: E402
+from signing import SECRET, gateway_headers  # noqa: E402
 
 
 def _load_server():
@@ -20,11 +26,13 @@ def _load_server():
     return module
 
 
-class BackendTest(unittest.TestCase):
+class BackendCase(unittest.TestCase):
+    secret = SECRET
+
     @classmethod
     def setUpClass(cls):
         cls.server_module = _load_server()
-        cls.httpd = cls.server_module.Server(("127.0.0.1", 0), cls.server_module.Handler)
+        cls.httpd = cls.server_module.Server(("127.0.0.1", 0), secret=cls.secret)
         cls.port = cls.httpd.server_address[1]
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
@@ -35,29 +43,157 @@ class BackendTest(unittest.TestCase):
         cls.httpd.server_close()
         cls.thread.join(timeout=5)
 
-    def _get(self, path):
-        url = f"http://127.0.0.1:{self.port}{path}"
+    def call(self, method, target, data=None, *, kind="owner-session", sign=True, headers=None):
+        """Send one request the way the gateway forwards it; return (status, JSON)."""
+        body = b"" if data is None else (data if isinstance(data, bytes) else json.dumps(data).encode("utf-8"))
+        sent = dict(gateway_headers(method, target, body, kind=kind) if sign else {})
+        sent.update(headers or {})
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}{target}", data=body if method == "POST" else None, method=method, headers=sent
+        )
         try:
-            with urllib.request.urlopen(url, timeout=5) as response:
+            with urllib.request.urlopen(request, timeout=5) as response:
                 return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error:
             with error:
                 return error.code, json.loads(error.read())
 
-    def test_health_check_path_answers_ok(self):
-        status, body = self._get(MANIFEST["backend"]["healthCheck"])
-        self.assertEqual(status, 200)
-        self.assertEqual(body["status"], "ok")
+
+class BasicsTest(BackendCase):
+    def test_listens_on_loopback_only(self):
+        self.assertEqual(self.httpd.server_address[0], "127.0.0.1")
+
+    def test_health_check_path_answers_ok_without_a_signature(self):
+        status, body = self.call("GET", MANIFEST["backend"]["healthCheck"], sign=False)
+        self.assertEqual((status, body["status"]), (200, "ok"))
 
     def test_status_reports_the_manifest_version(self):
-        status, body = self._get(f"/api/apps/{MANIFEST['name']}/status")
-        self.assertEqual(status, 200)
-        self.assertEqual(body["version"], MANIFEST["version"])
+        status, body = self.call("GET", "/api/status")
+        self.assertEqual((status, body["version"]), (200, MANIFEST["version"]))
 
-    def test_unknown_path_is_404(self):
-        status, body = self._get("/no-such-path")
-        self.assertEqual(status, 404)
-        self.assertIn("error", body)
+    def test_unknown_paths_are_404(self):
+        self.assertEqual(self.call("GET", "/no-such-path", sign=False)[0], 404)
+        status, body = self.call("GET", "/api/no-such-path")
+        self.assertEqual((status, body["error"]), (404, "not_found"))
+
+    def test_the_wrong_method_is_405(self):
+        self.assertEqual(self.call("POST", "/api/questions", {})[0], 405)
+        self.assertEqual(self.call("GET", "/api/questions/answer")[0], 405)
+
+
+class GatewayOnlyTest(BackendCase):
+    def test_api_requests_without_the_gateways_signature_are_refused(self):
+        with SampleProject() as project:
+            target = f"/api/questions?project={quote(str(project.path))}"
+            status, body = self.call("GET", target, sign=False)
+            self.assertEqual((status, body["error"]), (401, "not_from_gateway"))
+            other = gateway_headers("GET", target, b"", secret="another-secret")
+            self.assertEqual(self.call("GET", target, sign=False, headers=other)[0], 401)
+            self.assertEqual(self.call("GET", "/api/status", sign=False)[0], 401)
+
+    def test_a_signed_request_cannot_be_sent_twice(self):
+        headers = gateway_headers("GET", "/api/status", b"")
+        self.assertEqual(self.call("GET", "/api/status", sign=False, headers=headers)[0], 200)
+        self.assertEqual(self.call("GET", "/api/status", sign=False, headers=headers)[0], 401)
+
+    def test_a_request_that_is_too_large_is_refused(self):
+        big = b"x" * (self.server_module.MAX_BODY_BYTES + 1)
+        self.assertEqual(self.call("POST", "/api/questions/answer", big)[0], 413)
+
+
+class NoSecretTest(BackendCase):
+    secret = ""
+
+    def test_without_a_secret_every_api_request_is_refused(self):
+        self.assertEqual(self.call("GET", "/api/status", sign=False)[0], 401)
+        unsigned = gateway_headers("GET", "/api/status", b"", secret="")
+        self.assertEqual(self.call("GET", "/api/status", sign=False, headers=unsigned)[0], 401)
+        self.assertEqual(self.call("GET", "/health", sign=False)[0], 200)
+
+
+class QuestionsTest(BackendCase):
+    def files(self, project):
+        return self.call("GET", f"/api/questions?project={quote(str(project.path))}")
+
+    def file(self, project, path=QUESTIONS):
+        return self.call("GET", f"/api/questions/file?project={quote(str(project.path))}&path={quote(path)}")
+
+    def answer(self, project, version, item, selected, note="", **options):
+        data = {"project": str(project.path), "path": QUESTIONS, "version": version, "id": item, "selected": selected, "note": note}
+        return self.call("POST", "/api/questions/answer", data, **options)
+
+    def test_lists_the_projects_question_files(self):
+        with SampleProject() as project:
+            status, body = self.files(project)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["files"][0]["path"], QUESTIONS)
+        self.assertEqual((body["files"][0]["total"], body["files"][0]["unanswered"]), (4, 1))
+
+    def test_reads_one_file(self):
+        with SampleProject() as project:
+            status, body = self.file(project)
+        self.assertEqual(status, 200)
+        first = body["items"][0]
+        self.assertEqual((first["id"], first["tag"], first["selected"], first["lettered"]), ("Q1", "プロダクト", ["C"], True))
+        self.assertEqual([option["key"] for option in first["options"]], ["A", "B", "C", "X"])
+
+    def test_answering_one_question_changes_only_its_answer_line(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            version = self.file(project)[1]["version"]
+            status, body = self.answer(project, version, "Q3", ["X"], "別の形にしたい")
+            after = project.snapshot()
+        self.assertEqual(status, 200)
+        changed = [name for name in before if before[name] != after[name]]
+        self.assertEqual(changed, [f"project/aidlc/{QUESTIONS}"])
+        self.assertEqual(sorted(before), sorted(after))
+        old, new = (data[changed[0]].decode("utf-8").splitlines(keepends=True) for data in (before, after))
+        self.assertEqual([(a, b) for a, b in zip(old, new) if a != b], [("[Answer]:\n", "[Answer]: X. 別の形にしたい\n")])
+        self.assertEqual((body["unanswered"], body["items"][2]["selected"], body["items"][2]["note"]), (0, ["X"], "別の形にしたい"))
+
+    def test_only_the_person_at_the_dashboard_can_answer(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            version = self.file(project)[1]["version"]
+            for kind in ("agent-tool", "app-token", "none", None):
+                with self.subTest(caller=kind):
+                    status, body = self.answer(project, version, "Q3", ["B"], kind=kind)
+                    self.assertEqual((status, body["error"]), (403, "person_only"))
+            self.assertEqual(project.snapshot(), before)
+            self.assertEqual(self.file(project, QUESTIONS)[0], 200)  # reading needs no person
+            self.assertEqual(self.call("GET", f"/api/questions?project={quote(str(project.path))}", kind="agent-tool")[0], 200)
+
+    def test_paths_outside_the_projects_aidlc_folder_are_400(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            for path in ["../outside-questions.md", "/etc/hosts", str(project.outside), "spaces/../../outside-questions.md"]:
+                with self.subTest(path=path):
+                    self.assertEqual(self.file(project, path)[0], 400)
+            data = {"project": str(project.path), "path": "../outside-questions.md", "version": "0" * 64, "id": "Q3", "selected": ["B"]}
+            self.assertEqual(self.call("POST", "/api/questions/answer", data)[0], 400)
+            self.assertEqual(self.call("GET", "/api/questions?project=relative")[0], 400)
+            self.assertEqual(self.call("GET", "/api/questions")[0], 400)
+            self.assertEqual(project.snapshot(), before)
+
+    def test_refusals_have_their_own_status_and_write_nothing(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            version = self.file(project)[1]["version"]
+            self.assertEqual(self.answer(project, "0" * 64, "Q3", ["B"])[0], 409)  # not the version that was read
+            self.assertEqual(self.answer(project, version, "Q99", ["B"])[0], 404)
+            self.assertEqual(self.answer(project, version, "section-6", [], "Approve")[0], 409)
+            self.assertEqual(self.answer(project, version, "Q3", ["B"], "two\nlines")[0], 400)
+            self.assertEqual(self.answer(project, version, "Q3", "B")[0], 400)  # selected must be a list
+            self.assertEqual(self.call("POST", "/api/questions/answer", b"not json")[0], 400)
+            self.assertEqual(self.call("POST", "/api/questions/answer", [1])[0], 400)
+            self.assertEqual(self.file(project, QUESTIONS.replace("requirements-analysis-questions", "none-questions"))[0], 404)
+            self.assertEqual(self.files(SimpleProject(project.path / "missing"))[0], 404)
+            self.assertEqual(project.snapshot(), before)
+
+
+class SimpleProject:
+    def __init__(self, path):
+        self.path = path
 
 
 if __name__ == "__main__":

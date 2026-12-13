@@ -1,38 +1,156 @@
-"""Minimal backend for aidlc-board — a KiroCrew app.
+"""Backend for aidlc-board, a Kiro Crew app.
 
-Run with: python backend/server.py
-Or let KiroCrew manage it via the app manifest backend section.
+Kiro Crew starts this from the manifest's backend section and reaches it through
+its own proxy: a page asks for `/apps/aidlc-board/api/<path>` and the gateway
+forwards it here as `/api/<path>`, signed.
+
+    GET  /health                    for Kiro Crew's health check; no signature
+    GET  /api/status                the app and its version
+    GET  /api/questions             ?project=<folder>: the project's question files
+    GET  /api/questions/file        ?project=<folder>&path=<file>: one file's items
+    POST /api/questions/answer      {project, path, version, id, selected, note}
+
+Every `/api/` request must carry the gateway's signature. Answering also needs
+the person's own dashboard session: an agent or another app cannot answer a
+question through this backend.
 """
+from __future__ import annotations
+
 import json
 import os
 import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-PORT = int(os.environ.get("PORT", 9100))
+import proxy_auth  # noqa: E402
+import records  # noqa: E402
+
 APP_NAME = os.environ.get("KIROCREW_APP_NAME", "aidlc-board")
+VERSION = json.loads((Path(__file__).resolve().parent.parent / "app.json").read_text(encoding="utf-8"))["version"]
+MAX_BODY_BYTES = 64 * 1024
+MAX_SELECTED = 30
+
+
+class Refused(Exception):
+    """The answer to send instead of doing what was asked."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/health":
-            self._json(200, {"status": "ok", "app": APP_NAME})
-        elif self.path == "/api/apps/aidlc-board/status":
-            self._json(200, {"app": APP_NAME, "version": "0.1.0"})
-        else:
-            self._json(404, {"error": "not found"})
+    server_version = "aidlc-board"
+    timeout = 30
 
-    def _json(self, code, data):
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+    def do_GET(self):
+        self._answer("GET")
+
+    def do_POST(self):
+        self._answer("POST")
+
+    def _answer(self, method: str) -> None:
+        try:
+            self._json(200, self._handle(method))
+        except Refused as refused:
+            self._json(refused.status, {"error": refused.code, "message": refused.message})
+        except records.BadRequest as error:
+            self._json(400, {"error": "bad_request", "message": str(error)})
+        except records.NotFound as error:
+            self._json(404, {"error": "not_found", "message": str(error)})
+        except records.Conflict as error:
+            self._json(409, {"error": "conflict", "message": str(error)})
+        except OSError as error:
+            self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
+
+    def _handle(self, method: str) -> dict:
+        url = urlsplit(self.path)
+        if url.path == "/health":
+            return {"status": "ok", "app": APP_NAME}
+        if not url.path.startswith("/api/"):
+            raise Refused(404, "not_found", "not found")
+        body = self._body()
+        gateway: proxy_auth.Gateway = self.server.gateway
+        if not gateway.forwarded(method, self.path, body, self.headers):
+            raise Refused(401, "not_from_gateway", "this backend answers only requests Kiro Crew forwards")
+        query = parse_qs(url.query, keep_blank_values=True)
+        route = (method, url.path)
+        if route == ("GET", "/api/status"):
+            return {"app": APP_NAME, "version": VERSION}
+        if route == ("GET", "/api/questions"):
+            project = _one(query, "project")
+            return {"project": project, "files": records.question_files(project)}
+        if route == ("GET", "/api/questions/file"):
+            return records.question_file(_one(query, "project"), _one(query, "path"))
+        if route == ("POST", "/api/questions/answer"):
+            if gateway.caller(method, self.path, body, self.headers) != proxy_auth.OWNER_SESSION:
+                raise Refused(403, "person_only", "only the person at the dashboard can answer a question")
+            return records.answer(**_answer_request(body))
+        if url.path in ("/api/status", "/api/questions", "/api/questions/file", "/api/questions/answer"):
+            raise Refused(405, "method_not_allowed", "method not allowed")
+        raise Refused(404, "not_found", "not found")
+
+    def _body(self) -> bytes:
+        length = self.headers.get("Content-Length")
+        if length is None:
+            return b""
+        if not length.isdigit():
+            raise Refused(400, "bad_request", "bad Content-Length")
+        if int(length) > MAX_BODY_BYTES:
+            raise Refused(413, "too_large", "the request is too large")
+        return self.rfile.read(int(length))
+
+    def _json(self, status: int, data: dict) -> None:
+        payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
+        self.wfile.write(payload)
 
     def log_message(self, *args):
         pass
 
 
-class Server(HTTPServer):
+def _one(query: dict[str, list[str]], name: str) -> str:
+    values = query.get(name, [])
+    if len(values) != 1:
+        raise Refused(400, "bad_request", f"give one {name}")
+    return values[0]
+
+
+def _answer_request(body: bytes) -> dict:
+    """The fields of an answer request, each in the one shape it may have."""
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except ValueError:
+        raise Refused(400, "bad_request", "the request is not JSON") from None
+    if not isinstance(data, dict):
+        raise Refused(400, "bad_request", "the request is not a JSON object")
+    selected = data.get("selected", [])
+    note = data.get("note", "")
+    texts = {name: data.get(name) for name in ("project", "path", "version", "id")}
+    if not all(isinstance(value, str) and value for value in texts.values()) or not isinstance(note, str):
+        raise Refused(400, "bad_request", "project, path, version and id are text; note is text")
+    if not isinstance(selected, list) or len(selected) > MAX_SELECTED or not all(isinstance(key, str) for key in selected):
+        raise Refused(400, "bad_request", "selected is a short list of option keys")
+    return {
+        "project": texts["project"],
+        "relative": texts["path"],
+        "version": texts["version"],
+        "item_id": texts["id"],
+        "selected": selected,
+        "note": note,
+    }
+
+
+class Server(ThreadingHTTPServer):
     """The listener, with the address-reuse flag bound to the platform.
 
     ``HTTPServer`` hardcodes ``allow_reuse_address = 1``. On POSIX that only
@@ -44,8 +162,15 @@ class Server(HTTPServer):
     """
 
     allow_reuse_address = not sys.platform.startswith("win")
+    daemon_threads = True
+
+    def __init__(self, address, handler=Handler, *, secret: str = "", clock=time.time):
+        super().__init__(address, handler)
+        # Without a secret nothing can be signed, so every /api/ request is refused.
+        self.gateway = proxy_auth.Gateway(secret, clock)
 
 
 if __name__ == "__main__":
-    print(f"{APP_NAME} backend on port {PORT}")
-    Server(("127.0.0.1", PORT), Handler).serve_forever()
+    port = int(os.environ.get("PORT", 9100))
+    print(f"{APP_NAME} backend on port {port}")
+    Server(("127.0.0.1", port), secret=os.environ.get("KIROCREW_PROXY_SECRET", "")).serve_forever()

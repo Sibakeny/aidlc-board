@@ -2,7 +2,7 @@
   "name": "aidlc-board",
   "version": "0.1.0",
   "displayName": "Aidlc Board",
-  "description": "A Kiro Crew app: Aidlc Board",
+  "description": "AI-DLC の質問に画面で答える。",
   "author": "dev",
   "iconPath": "assets/icon.png",
   "agents": [
@@ -12,10 +12,19 @@
     "skills/sample-skill"
   ],
   "tags": [],
+  "permissions": {
+    "api": [
+      "/apps/aidlc-board/api",
+      "/api/browse-dirs",
+      "/api/recent-projects",
+      "/api/favorite-projects"
+    ]
+  },
   "backend": {
     "entryPoint": "backend/server.py",
     "port": "auto",
-    "healthCheck": "/health"
+    "healthCheck": "/health",
+    "signedPrincipal": true
   },
   "ui": {
     "entry": "dist/index.mjs",

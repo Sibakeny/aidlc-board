@@ -14,6 +14,16 @@ def _stays_inside(rel: str) -> bool:
 
 
 class ManifestTest(unittest.TestCase):
+    def test_the_page_may_call_its_own_backend_and_the_project_picker(self):
+        allowed = MANIFEST["permissions"]["api"]
+        self.assertIn(f"/apps/{NAME}/api", allowed)  # the proxy path the page calls
+        for path in ("/api/browse-dirs", "/api/recent-projects", "/api/favorite-projects"):
+            self.assertIn(path, allowed)  # every path the dashboard's project picker sends
+
+    def test_the_backend_is_told_who_is_calling(self):
+        # Answering is for the person at the dashboard; without this the backend refuses every answer.
+        self.assertIs(MANIFEST["backend"]["signedPrincipal"], True)
+
     def test_name_is_kebab_case(self):
         self.assertRegex(NAME, r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
