@@ -1,0 +1,111 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../src/App'
+import { setApi } from './host'
+import { FILE, FILES, answered } from './sample'
+
+const PROJECT = '/work/demo'
+const LIST = `/apps/aidlc-board/api/questions?project=${encodeURIComponent(PROJECT)}`
+const READ = `/apps/aidlc-board/api/questions/file?project=${encodeURIComponent(PROJECT)}&path=${encodeURIComponent(FILE.path)}`
+const ANSWER = '/apps/aidlc-board/api/questions/answer'
+
+function refusal(status: number, error: string) {
+  return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
+}
+
+function fakeBackend() {
+  const get = vi.fn(async (path: string): Promise<unknown> => {
+    if (path === LIST) return { project: PROJECT, files: FILES }
+    if (path === READ) return FILE
+    throw refusal(404, 'not_found')
+  })
+  const post = vi.fn(async (_path: string, _body?: unknown): Promise<unknown> => answered('Q3', ['B'], '', 'B'))
+  return { get, post }
+}
+
+const card = (title: string) => screen.getByRole('heading', { name: title }).closest('section') as HTMLElement
+
+beforeEach(() => window.localStorage.setItem('aidlc-board:project', PROJECT))
+afterEach(() => {
+  cleanup()
+  setApi(null)
+  window.localStorage.clear()
+})
+
+describe('answering from the page', () => {
+  it('lists the question files and how many questions wait for an answer', async () => {
+    const backend = fakeBackend()
+    setApi(backend)
+    render(<App />)
+
+    expect((await screen.findByRole('status')).textContent).toBe('未回答 2 件') // one in each of the two files
+    const files = within(screen.getByRole('navigation', { name: '質問ファイル' }))
+    expect(files.getByText('261201-sample')).toBeTruthy()
+    expect(files.getByRole('button', { name: /requirements-analysis/ }).getAttribute('aria-current')).toBe('true')
+    expect(files.getAllByText('未回答 1')).toHaveLength(2)
+    expect(await screen.findByRole('heading', { name: '通知はいつ送りますか？' })).toBeTruthy()
+    expect(backend.get.mock.calls.map(([path]) => path)).toEqual([LIST, READ])
+  })
+
+  it('sends the question number and the picked answer to the backend, for the file that was read', async () => {
+    const backend = fakeBackend()
+    setApi(backend)
+    render(<App />)
+    const question = within(await waitFor(() => card('見本の設定ファイルはこの形でよいですか？')))
+
+    fireEvent.click(question.getByRole('radio', { name: /変えたい/ }))
+    fireEvent.click(question.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(backend.post).toHaveBeenCalledTimes(1))
+    expect(backend.post).toHaveBeenCalledWith(ANSWER, {
+      project: PROJECT,
+      path: FILE.path,
+      version: FILE.version,
+      id: 'Q3',
+      selected: ['B'],
+      note: '',
+    })
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('未回答 1 件'))
+    expect(within(card('見本の設定ファイルはこの形でよいですか？')).getByText('回答済み')).toBeTruthy()
+  })
+
+  it('reads the file again when it changed under the page, and says so', async () => {
+    const backend = fakeBackend()
+    backend.post.mockRejectedValueOnce(refusal(409, 'conflict'))
+    setApi(backend)
+    render(<App />)
+    const question = within(await waitFor(() => card('見本の設定ファイルはこの形でよいですか？')))
+
+    fireEvent.click(question.getByRole('radio', { name: /変えたい/ }))
+    fireEvent.click(question.getByRole('button', { name: '保存' }))
+
+    expect((await screen.findByRole('alert')).textContent).toMatch('ファイルが変わっていました')
+    await waitFor(() => expect(backend.get.mock.calls.filter(([path]) => path === READ)).toHaveLength(2))
+  })
+
+  it('says so when the project has no AI-DLC records yet', async () => {
+    const backend = fakeBackend()
+    backend.get.mockRejectedValue(refusal(404, 'not_found'))
+    setApi(backend)
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toMatch('AI-DLC の記録')
+  })
+})
+
+describe('choosing the project', () => {
+  it('opens the dashboard picker and remembers the chosen folder', async () => {
+    window.localStorage.clear()
+    const backend = fakeBackend()
+    setApi(backend)
+    render(<App />)
+    expect(screen.getByText('プロジェクトを選んでください')).toBeTruthy()
+    expect(backend.get).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトを選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'pick /work/picked' }))
+
+    expect(screen.getByText('/work/picked')).toBeTruthy()
+    expect(window.localStorage.getItem('aidlc-board:project')).toBe('/work/picked')
+    await waitFor(() => expect(backend.get).toHaveBeenCalledWith('/apps/aidlc-board/api/questions?project=%2Fwork%2Fpicked'))
+  })
+})

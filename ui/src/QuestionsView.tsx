@@ -1,0 +1,151 @@
+import { Badge, Btn } from '@kirocrew/app-sdk/ui'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { failure, type Board } from './api'
+import { QuestionCard } from './QuestionCard'
+import type { Choice, FileSummary, QuestionFile } from './types'
+
+interface Props {
+  project: string
+  board: Board
+}
+
+/** The project's question files on the left, the chosen file's questions as cards on the right. */
+export function QuestionsView({ project, board }: Props) {
+  const [files, setFiles] = useState<FileSummary[] | null>(null)
+  const [path, setPath] = useState<string | null>(null)
+  const [file, setFile] = useState<QuestionFile | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [saving, setSaving] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null)
+  // An answer that comes back late, for a list or a file no longer asked for, is dropped.
+  const latest = useRef(0)
+  const shown = useRef<string | null>(null)
+
+  const loadFiles = useCallback(async () => {
+    const turn = ++latest.current
+    setNotice(null)
+    try {
+      const found = await board.files(project)
+      if (turn !== latest.current) return
+      setFiles(found)
+      setPath((current) =>
+        current && found.some((entry) => entry.path === current)
+          ? current
+          : (found.find((entry) => entry.unanswered > 0) ?? found[0])?.path ?? null,
+      )
+    } catch (error) {
+      if (turn !== latest.current) return
+      const problem = failure(error)
+      setFiles([])
+      setPath(null)
+      setNotice(problem.code === 'not_found' ? 'このプロジェクトには AI-DLC の記録（aidlc フォルダ）がまだありません。' : problem.message)
+    }
+  }, [board, project])
+
+  const loadFile = useCallback(
+    async (target: string) => {
+      try {
+        const loaded = await board.file(project, target)
+        if (shown.current === target) setFile(loaded)
+      } catch (error) {
+        if (shown.current === target) setNotice(failure(error).message)
+      }
+    },
+    [board, project],
+  )
+
+  useEffect(() => {
+    setFiles(null)
+    setFile(null)
+    setPath(null)
+    void loadFiles()
+  }, [loadFiles])
+
+  useEffect(() => {
+    shown.current = path
+    setFile(null)
+    setFailed(null)
+    if (path) void loadFile(path)
+  }, [path, loadFile])
+
+  const refresh = () => {
+    void loadFiles()
+    if (path) void loadFile(path)
+  }
+
+  const save = async (id: string, choice: Choice) => {
+    if (!file) return
+    setSaving(id)
+    setFailed(null)
+    try {
+      const saved = await board.answer(project, file, id, choice)
+      if (shown.current === saved.path) setFile(saved)
+      setFiles((list) => list?.map((entry) => (entry.path === saved.path ? { ...entry, total: saved.total, unanswered: saved.unanswered } : entry)) ?? list)
+    } catch (error) {
+      const problem = failure(error)
+      if (shown.current === file.path) setFailed({ id, message: problem.message })
+      if (problem.status === 409) void loadFile(file.path)
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  const waiting = (files ?? []).reduce((sum, entry) => sum + entry.unanswered, 0)
+
+  return (
+    <>
+      <div className="ab-bar">
+        <span className="ab-grow" role="status">
+          {files === null ? '読み込んでいます…' : `未回答 ${waiting} 件`}
+        </span>
+        <Btn onClick={refresh}>更新</Btn>
+      </div>
+      {notice ? (
+        <p className="ab-notice" data-tone="error" role="alert">
+          {notice}
+        </p>
+      ) : null}
+      {files !== null && files.length === 0 && !notice ? (
+        <p className="ab-notice">質問ファイルはまだありません。AI-DLC が質問を書くと、ここに並びます。</p>
+      ) : null}
+      {files && files.length > 0 ? (
+        <div className="ab-layout">
+          <nav className="ab-files" aria-label="質問ファイル">
+            {files.map((entry, index) => (
+              <FileRow key={entry.path} entry={entry} heading={index === 0 || files[index - 1].intent !== entry.intent} current={entry.path === path} onOpen={setPath} />
+            ))}
+          </nav>
+          <div className="ab-cards">
+            {file === null ? <p className="ab-muted">読み込んでいます…</p> : null}
+            {file && file.items.length === 0 ? <p className="ab-muted">このファイルに質問はありません。</p> : null}
+            {file?.items.map((item) => (
+              <QuestionCard
+                key={item.id}
+                item={item}
+                busy={saving === item.id}
+                error={failed?.id === item.id ? failed.message : null}
+                onSave={save}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function FileRow({ entry, heading, current, onOpen }: { entry: FileSummary; heading: boolean; current: boolean; onOpen: (path: string) => void }) {
+  const where = [entry.phase, entry.unit].filter(Boolean).join(' / ')
+  return (
+    <>
+      {heading ? <div className="ab-group">{entry.intent || 'その他'}</div> : null}
+      <button type="button" className="ab-file" aria-current={current} onClick={() => onOpen(entry.path)}>
+        <span className="ab-file-name">
+          {entry.stage}
+          {where ? <span className="ab-file-sub">{where}</span> : null}
+        </span>
+        {entry.unanswered > 0 ? <Badge variant="warn">未回答 {entry.unanswered}</Badge> : entry.total > 0 ? <Badge variant="ok">済</Badge> : null}
+      </button>
+    </>
+  )
+}

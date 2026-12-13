@@ -1,30 +1,77 @@
-import { useAppApi } from '@kirocrew/app-sdk'
-import { Card, CardTitle, PageHeader, StatCard } from '@kirocrew/app-sdk/ui'
-import { useState, useEffect } from 'react'
+import * as sdk from '@kirocrew/app-sdk'
+import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { board } from './api'
+import { QuestionsView } from './QuestionsView'
+import { STYLES } from './styles'
+
+const REMEMBERED = 'aidlc-board:project'
+
+// Parts a newer dashboard has and an older one lacks are read by name at run
+// time. A plain named import of a missing part would stop the whole page loading.
+function hostPart<T>(name: string): T | undefined {
+  return (sdk as unknown as Record<string, T | undefined>)[name]
+}
+
+function remembered(): string {
+  try {
+    return window.localStorage.getItem(REMEMBERED) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 export default function AidlcBoard() {
-  const api = useAppApi()
-  const [loading, setLoading] = useState(true)
+  const api = sdk.useAppApi()
+  const client = useMemo(() => board(api), [api])
+  const [project, setProject] = useState(remembered)
+  const [picking, setPicking] = useState(false)
+  const [typed, setTyped] = useState('')
+  const browse = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    // Fetch initial data here
-    setLoading(false)
-  }, [])
+  const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
+  const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
+
+  const open = (path: string) => {
+    setProject(path)
+    setPicking(false)
+    try {
+      window.localStorage.setItem(REMEMBERED, path)
+    } catch {
+      // Remembering the project is a convenience; the page works without it.
+    }
+  }
+
+  const openTyped = (event: FormEvent) => {
+    event.preventDefault()
+    if (typed.trim()) open(typed.trim())
+  }
 
   return (
     <>
-      <PageHeader title="Aidlc Board" subtitle="A Kiro Crew app: Aidlc Board" />
-      <div className="px-6 pb-8 overflow-y-auto flex-1 min-h-0">
-        <div className="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] mb-6">
-          <StatCard label="Status" value="OK" accent />
+      <style>{STYLES}</style>
+      <PageHeader title="AI-DLC ボード" subtitle="AI-DLC の質問に、画面で答えます" />
+      <div className="ab-page">
+        <div className="ab-bar">
+          <span className="ab-path ab-grow">{project || 'プロジェクトを選んでください'}</span>
+          {Picker ? (
+            <>
+              <Btn ref={browse} onClick={() => setPicking(true)}>
+                プロジェクトを選ぶ
+              </Btn>
+              <Picker open={picking} onOpenChange={setPicking} anchorRef={browse} startPath={project} onSelect={open} />
+            </>
+          ) : (
+            <form className="ab-bar" onSubmit={openTyped}>
+              <label className="ab-note">
+                プロジェクトのフォルダ（絶対パス）
+                <input type="text" value={typed} onChange={(event) => setTyped(event.target.value)} />
+              </label>
+              <Btn type="submit">開く</Btn>
+            </form>
+          )}
         </div>
-        <Card>
-          <CardTitle>Overview</CardTitle>
-          {loading
-            ? <p className="text-sm text-muted">Loading…</p>
-            : <p className="text-sm text-muted">Your app content goes here.</p>
-          }
-        </Card>
+        {project ? <QuestionsView key={project} project={project} board={client} /> : null}
       </div>
     </>
   )

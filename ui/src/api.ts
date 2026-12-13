@@ -1,0 +1,67 @@
+// Calls to this app's own backend, through the dashboard's proxy.
+
+import type { AppApi } from '@kirocrew/app-sdk'
+import type { Choice, FileSummary, QuestionFile } from './types'
+
+const BASE = '/apps/aidlc-board/api'
+
+export interface Board {
+  files(project: string): Promise<FileSummary[]>
+  file(project: string, path: string): Promise<QuestionFile>
+  answer(project: string, file: QuestionFile, id: string, choice: Choice): Promise<QuestionFile>
+}
+
+export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
+  const query = (fields: Record<string, string>) => new URLSearchParams(fields).toString()
+  return {
+    async files(project) {
+      const answer = await api.get<{ files: FileSummary[] }>(`${BASE}/questions?${query({ project })}`)
+      return answer.files
+    },
+    file(project, path) {
+      return api.get<QuestionFile>(`${BASE}/questions/file?${query({ project, path })}`)
+    },
+    answer(project, file, id, choice) {
+      return api.post<QuestionFile>(`${BASE}/questions/answer`, {
+        project,
+        path: file.path,
+        version: file.version,
+        id,
+        selected: choice.selected,
+        note: choice.note.trim(),
+      })
+    },
+  }
+}
+
+export interface Failure {
+  status: number
+  /** The backend's short name for what went wrong, such as `conflict`. */
+  code: string
+  message: string
+}
+
+const MESSAGES: Record<string, string> = {
+  conflict: 'ファイルが変わっていました。読み直したので、もう一度選んでください。',
+  person_only: '質問に答えられるのは、この画面を開いている本人だけです。',
+  not_found: '見つかりませんでした。',
+  not_from_gateway: 'Kiro Crew を通していない呼び出しは受け付けません。',
+  file_error: 'ファイルを読み書きできませんでした。',
+  too_large: '送る内容が大きすぎます。',
+}
+
+/** Turn a thrown error into something to show. The backend answers `{error, message}`. */
+export function failure(error: unknown): Failure {
+  const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 0
+  let code = ''
+  let detail = ''
+  try {
+    const body = JSON.parse(String((error as { body?: unknown })?.body ?? '')) as { error?: unknown; message?: unknown }
+    code = typeof body.error === 'string' ? body.error : ''
+    detail = typeof body.message === 'string' ? body.message : ''
+  } catch {
+    // Not a JSON answer: a network failure, or an error page from somewhere else.
+  }
+  const message = MESSAGES[code] ?? (detail ? `できませんでした（${detail}）` : '通信に失敗しました。もう一度試してください。')
+  return { status, code, message }
+}

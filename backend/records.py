@@ -1,0 +1,194 @@
+"""Find, read and answer the question files of one project.
+
+Everything here stays inside `<project>/aidlc/`. A question file is named by
+its path under that folder, in forward slashes, and must end in
+`-questions.md`. The only write is one item's `[Answer]:` line.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import stat
+import threading
+from collections.abc import Iterable
+from pathlib import Path
+
+import questions
+
+RECORD_ROOT = "aidlc"
+SUFFIX = "-questions.md"
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_FILES = 2000
+
+_write_lock = threading.Lock()
+
+
+class BadRequest(ValueError):
+    """The request names something this app does not read or write."""
+
+
+class NotFound(LookupError):
+    """The project, file or item is not there."""
+
+
+class Conflict(RuntimeError):
+    """The file is not the one the answer was chosen on, or the item takes no answer."""
+
+
+def question_files(project: str) -> list[dict]:
+    """Every question file of the project, newest piece of work first."""
+    root = _record_root(project)
+    found: list[dict] = []
+    for folder, folders, names in os.walk(root, followlinks=False):
+        folders[:] = sorted(name for name in folders if not name.startswith("."))
+        for name in sorted(names):
+            if not name.endswith(SUFFIX):
+                continue
+            path = Path(folder, name)
+            relative = path.relative_to(root).as_posix()
+            try:
+                items = _items(_read(_inside(root, relative)))
+            except (BadRequest, NotFound, OSError):
+                continue  # not a readable question file; the list simply leaves it out
+            found.append({"path": relative, **_place(relative), **_counts(items)})
+        if len(found) >= MAX_FILES:
+            break
+    return sorted(found, key=lambda file: (_newest_first(file["intent"]), file["path"]))
+
+
+def question_file(project: str, relative: str) -> dict:
+    """One question file: its items, and the version an answer must name."""
+    return _view(relative, _read(_inside(_record_root(project), relative)))
+
+
+def answer(project: str, relative: str, version: str, item_id: str, selected: Iterable[str], note: str) -> dict:
+    """Answer one item and return the file as it is afterwards.
+
+    `version` is the one `question_file` gave; when the file has changed since,
+    nothing is written, because the item may no longer be the one that was shown.
+    """
+    path = _inside(_record_root(project), relative)
+    with _write_lock:
+        raw = _read(path)
+        if _version(raw) != version:
+            raise Conflict("the file has changed since it was read")
+        text = _text(raw)
+        try:
+            changed = questions.choose(text, item_id, selected, note)
+        except questions.UnknownItem:
+            raise NotFound("no such item in this file") from None
+        except (questions.ReadOnlyItem, questions.AmbiguousItem):
+            raise Conflict("this item cannot be answered here") from None
+        except questions.QuestionFileError as error:
+            raise BadRequest(str(error)) from None
+        if changed != text:
+            raw = changed.encode("utf-8")
+            _replace(path, raw)
+    return _view(relative, raw)
+
+
+def _record_root(project: str) -> Path:
+    if not isinstance(project, str) or not project or "\x00" in project:
+        raise BadRequest("name the project folder")
+    if not os.path.isabs(project):
+        raise BadRequest("the project folder must be an absolute path")
+    root = Path(os.path.realpath(os.path.join(project, RECORD_ROOT)))
+    if not root.is_dir():
+        raise NotFound("this project has no aidlc folder")
+    return root
+
+
+def _inside(root: Path, relative: str) -> Path:
+    """The file `relative` names under `root`, refused unless it really is inside."""
+    if not isinstance(relative, str) or not relative or "\x00" in relative:
+        raise BadRequest("name the question file")
+    if relative.startswith("/") or "\\" in relative or ":" in relative:
+        raise BadRequest("the file must be a path inside the project's aidlc folder")
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise BadRequest("the file must be a path inside the project's aidlc folder")
+    if not parts[-1].endswith(SUFFIX):
+        raise BadRequest("only question files are read here")
+    path = Path(os.path.realpath(root.joinpath(*parts)))
+    if os.path.commonpath([root, path]) != str(root):
+        raise BadRequest("the file must be a path inside the project's aidlc folder")
+    if not path.name.endswith(SUFFIX):
+        raise BadRequest("only question files are read here")
+    return path
+
+
+def _read(path: Path) -> bytes:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        raise NotFound("no such question file") from None
+    if not stat.S_ISREG(info.st_mode):
+        raise NotFound("no such question file")
+    if info.st_size > MAX_FILE_BYTES:
+        raise BadRequest("the file is too large to be a question file")
+    return path.read_bytes()
+
+
+def _text(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise BadRequest("the file is not UTF-8 text") from None
+
+
+def _items(raw: bytes) -> list[questions.Item]:
+    return questions.parse(_text(raw))
+
+
+def _view(relative: str, raw: bytes) -> dict:
+    items = _items(raw)
+    return {
+        "path": relative,
+        "version": _version(raw),
+        **_place(relative),
+        **_counts(items),
+        "items": [item.to_dict() for item in items],
+    }
+
+
+def _version(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _counts(items: list[questions.Item]) -> dict:
+    open_items = [item for item in items if item.writable]
+    return {"total": len(open_items), "unanswered": sum(1 for item in open_items if not item.answered)}
+
+
+def _place(relative: str) -> dict:
+    """Where the file sits: spaces/<space>/intents/<intent>/<phase>/[<unit>/]<stage>/<file>."""
+    parts = relative.split("/")
+    place = {"space": "", "intent": "", "phase": "", "unit": "", "stage": parts[-1][: -len(SUFFIX)]}
+    if len(parts) >= 5 and parts[0] == "spaces" and parts[2] == "intents":
+        place["space"], place["intent"] = parts[1], parts[3]
+        if len(parts) >= 7:
+            place["phase"], place["unit"] = parts[4], "/".join(parts[5:-2])
+    return place
+
+
+def _newest_first(intent: str) -> tuple:
+    """Records are named <YYMMDD>-<label>; later dates sort first, unnamed ones last."""
+    date = intent[:6]
+    return (0, -int(date)) if date.isdigit() else (1, 0)
+
+
+def _replace(path: Path, raw: bytes) -> None:
+    """Put the new bytes in place in one step, so a reader never sees half a file."""
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(temporary, "xb") as file:
+            file.write(raw)
+            file.flush()
+            os.fsync(file.fileno())
+        os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass

@@ -1,0 +1,42 @@
+// The app's own look. Colors come from the dashboard theme's variables, and a
+// background is always set together with its text color, so every theme reads well.
+
+export const STYLES = `
+.ab-page { padding: 0 24px 32px; overflow-y: auto; flex: 1; min-height: 0; color: var(--text); }
+.ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ab-grow { flex: 1; min-width: 0; }
+.ab-muted { color: var(--muted); font-size: 13px; }
+.ab-notice { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; background: var(--bg-elevated); color: var(--text); }
+.ab-notice[data-tone="error"] { border-color: var(--danger); }
+.ab-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }
+.ab-files { display: flex; flex-direction: column; gap: 2px; }
+.ab-group { font-size: 11px; color: var(--muted); margin: 12px 0 4px; overflow-wrap: anywhere; }
+.ab-group:first-child { margin-top: 0; }
+.ab-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.ab-file:hover { background: var(--bg-hover); color: var(--text); }
+.ab-file[aria-current="true"] { background: var(--accent-subtle); color: var(--text-strong); border-color: var(--border); }
+.ab-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ab-file-sub { display: block; font-size: 11px; color: var(--muted); }
+.ab-cards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ab-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--card); color: var(--card-fg, var(--text)); min-width: 0; }
+.ab-card[data-open="true"] { border-color: var(--accent); }
+.ab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }
+.ab-id { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); }
+.ab-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }
+.ab-context { font-size: 13px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.ab-options { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ab-option { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }
+.ab-option:hover { background: var(--bg-hover); color: var(--text); }
+.ab-option[data-picked="true"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }
+.ab-key { font-family: var(--mono, monospace); font-size: 12px; font-weight: 600; color: var(--muted); }
+.ab-text { font-size: 14px; overflow-wrap: anywhere; }
+.ab-detail { grid-column: 3; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ab-note { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+.ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }
+.ab-warn { color: var(--danger); font-size: 13px; }
+.ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+`

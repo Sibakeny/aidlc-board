@@ -4,12 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "== UI build"
+echo "== UI: types, tests, build"
 (
   cd ui
   if [ ! -d node_modules ] || [ "${CI:-}" = "true" ]; then
     npm ci --no-audit --no-fund
   fi
+  npm run typecheck
+  npm test
   npm run build
 )
 
