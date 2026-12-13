@@ -38,8 +38,12 @@ export function SetupPanel({ project, board }: Props) {
 
 const GROUPS: Record<string, string> = { deciding: '決める', reviewing: 'レビューする', 'writing-up': 'まとめる' }
 const SOURCES: Record<string, string> = { project: 'チームの設定', local: '自分だけの設定', global: 'この機械の設定' }
+/** What each answer of the tool is for, in the page's words. */
+const FACTS: Record<string, string> = { version: 'ツールの版', flags: 'スコープ', models: 'モデルの決まり' }
+const NOT_READ = '読めませんでした'
+const NOT_CHOSEN = '決めていません'
 
-/** The setup state in words: set up or not, the default scope, the model preset. */
+/** The setup state in words: set up or not, the default scope, the model preset. What could not be read is said so. */
 export function SetupStatus({ state }: { state: SetupState | null }) {
   if (state === null) {
     return (
@@ -48,32 +52,49 @@ export function SetupStatus({ state }: { state: SetupState | null }) {
       </section>
     )
   }
+  const unread = (answer: string) => state.problems.includes(answer)
   const source = SOURCES[state.scope.source]
+  const scope = state.scope.value ? `${state.scope.value}${source ? `（${source}）` : ''}` : NOT_CHOSEN
   return (
     <section className="ab-setup" aria-label="AI-DLC のセットアップ">
       <dl className="ab-facts">
         <div className="ab-fact">
           <dt>AI-DLC</dt>
-          <dd>{state.installed ? <Badge variant="ok">導入済み</Badge> : <Badge variant="warn">未導入</Badge>}</dd>
+          <dd>
+            {state.installed === null ? (
+              <Badge variant="muted">不明</Badge>
+            ) : state.installed ? (
+              <Badge variant="ok">導入済み</Badge>
+            ) : (
+              <Badge variant="warn">未導入</Badge>
+            )}
+          </dd>
         </div>
         {state.installed ? (
           <>
             <div className="ab-fact">
               <dt>スコープ</dt>
-              <dd>{state.scope.value ? `${state.scope.value}${source ? `（${source}）` : ''}` : '決めていません'}</dd>
+              <dd>{unread('flags') ? NOT_READ : scope}</dd>
             </div>
             <div className="ab-fact">
               <dt>モデルの決まり</dt>
-              <dd>{state.models.preset ?? '決めていません'}</dd>
+              <dd>{unread('models') ? NOT_READ : (state.models.preset ?? NOT_CHOSEN)}</dd>
             </div>
           </>
         ) : null}
+        {state.cli.found ? (
+          <div className="ab-fact">
+            <dt>ツール</dt>
+            <dd>{state.cli.version ? `aidlc ${state.cli.version}` : 'aidlc'}</dd>
+          </div>
+        ) : null}
       </dl>
       {!state.cli.found ? <p>この機械に AI-DLC のツール（aidlc）がありません。</p> : null}
-      {state.cli.found && !state.installed ? <p>このプロジェクトには、まだ AI-DLC が入っていません。</p> : null}
-      {state.problems.length > 0 ? (
+      {state.cli.found && state.installed === false ? <p>このプロジェクトには、まだ AI-DLC が入っていません。</p> : null}
+      {state.installed === null || state.problems.length > 0 ? (
         <p className="ab-warn" role="alert">
-          一部の設定を読めませんでした（{state.problems.join('、')}）。
+          {state.installed === null ? 'このプロジェクトに AI-DLC が入っているかどうかを読めませんでした。' : null}
+          {state.problems.length > 0 ? `aidlc から読めなかったもの: ${state.problems.map((answer) => FACTS[answer] ?? answer).join('、')}。` : null}
         </p>
       ) : null}
       {state.models.agents.length > 0 ? (

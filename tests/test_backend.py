@@ -1,5 +1,7 @@
 """Backend checks: start the real server on a free loopback port and call it."""
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -122,10 +124,13 @@ class GatewayOnlyTest(BackendCase):
         original = self.server_module.records.question_files
         self.server_module.records.question_files = lambda project: 1 / 0
         try:
-            status, body = self.call("GET", "/api/questions?project=/anywhere")
+            with contextlib.redirect_stderr(io.StringIO()) as written:
+                status, body = self.call("GET", "/api/questions?project=/anywhere")
         finally:
             self.server_module.records.question_files = original
         self.assertEqual((status, body["error"]), (500, "server_error"))
+        self.assertNotIn("ZeroDivisionError", json.dumps(body))  # the caller is not told what broke
+        self.assertIn("ZeroDivisionError", written.getvalue())  # the backend's own output is
 
     def test_a_request_that_is_too_large_is_refused(self):
         big = b"x" * (self.server_module.MAX_BODY_BYTES + 1)
@@ -265,8 +270,8 @@ class SetupTest(BackendCase):
             self.assertEqual(self.setup(odd)[0], 200)
             made = calls_made(self.tool_calls)[before:]
         self.assertEqual(
-            [call["argv"] for call in made],
-            [["version", "--json"], ["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"]],
+            sorted(call["argv"] for call in made),
+            [["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"], ["version", "--json"]],
         )
         self.assertEqual({call["cwd"] for call in made}, {str(odd)})
 

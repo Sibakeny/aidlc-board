@@ -207,6 +207,27 @@
       },
       "problems": []
     },
+    "unread": {
+      "cli": {
+        "found": true,
+        "version": null
+      },
+      "installed": null,
+      "harness": null,
+      "scope": {
+        "value": null,
+        "source": ""
+      },
+      "models": {
+        "preset": null,
+        "agents": []
+      },
+      "problems": [
+        "version",
+        "flags",
+        "models"
+      ]
+    },
     "absent": {
       "cli": {
         "found": true,

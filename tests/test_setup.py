@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,7 +13,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
-from fake_aidlc import answers_for, calls_made, fake_aidlc  # noqa: E402
+from fake_aidlc import SLOW_SECONDS, answers_for, calls_made, fake_aidlc  # noqa: E402
+
+LISTED = [["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"], ["version", "--json"]]
 
 
 def state_of(name):
@@ -70,6 +73,29 @@ class ReadStateTest(unittest.TestCase):
                 self.assertEqual(state["problems"], ["flags"])
                 self.assertEqual(state["scope"], {"value": None, "source": ""})
                 self.assertEqual(state["models"]["preset"], "minimal")  # the readable part still counts
+                self.assertIs(state["installed"], True)  # the other answer names the harness
+
+    def test_whether_ai_dlc_is_set_up_is_unknown_when_no_answer_says(self):
+        version = answers_for("chosen")["version --json"]
+        absent, chosen = answers_for("absent"), answers_for("chosen")
+        flags, models = "config flags --show --json", "config models --show --json"
+        odd = '{"ok":true,"data":{"harness":["claude"]}}'
+        cases = [
+            # flags, models, installed, problems
+            (None, "Segmentation fault", None, ["flags", "models"]),  # neither could be read: not "not set up"
+            (odd, None, None, ["models"]),
+            (odd, odd, None, []),
+            (absent[flags], None, False, ["models"]),  # one answer that says "no harness here" is enough
+            (None, absent[models], False, ["flags"]),
+            (None, chosen[models], True, ["flags"]),
+            (chosen[flags], "x", True, ["models"]),
+        ]
+        for flags_output, models_output, installed, problems in cases:
+            with self.subTest(flags=(flags_output or "")[:30], models=(models_output or "")[:30]):
+                state = aidlc_cli.read_state({"version": version, "flags": flags_output, "models": models_output})
+                self.assertIs(state["installed"], installed)
+                self.assertEqual(state["problems"], problems)
+                self.assertTrue(state["cli"]["found"])
 
     def test_values_of_another_type_are_left_out(self):
         flags = '{"ok":true,"data":{"harness":["claude"],"effective":{"AWS_AIDLC_DEFAULT_SCOPE":7},"sources":"x"}}'
@@ -92,10 +118,7 @@ class RunTest(unittest.TestCase):
         state = aidlc_cli.Cli(program).state(str(self.project))
         self.assertEqual((state["installed"], state["scope"]["value"], state["models"]["preset"]), (True, "poc", "minimal"))
         made = calls_made(calls)
-        self.assertEqual(
-            [call["argv"] for call in made],
-            [["version", "--json"], ["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"]],
-        )
+        self.assertEqual(sorted(call["argv"] for call in made), LISTED)  # each once; they run side by side
         self.assertEqual({call["cwd"] for call in made}, {str(self.project)})
         self.assertEqual({call["stdin"] for call in made}, {""})
 
@@ -116,15 +139,32 @@ class RunTest(unittest.TestCase):
         with mock.patch.object(aidlc_cli.shutil, "which", return_value=None), mock.patch.object(aidlc_cli, "USUAL_PLACES", ()):
             self.assertIsNone(aidlc_cli.Cli().executable())
 
-    def test_a_tool_that_fails_or_hangs_is_a_named_problem(self):
-        program, _ = fake_aidlc(self.folder, "chosen", **{"config flags --show --json": "SLEEP"})
-        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 0.5):
+    def test_a_tool_that_hangs_is_stopped_and_named(self):
+        # The slow command would answer correctly in the end, so only the time limit makes it a problem.
+        program, _ = fake_aidlc(self.folder, "chosen", slow=("config flags --show --json",))
+        started = time.monotonic()
+        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 2):
             state = aidlc_cli.Cli(program).state(str(self.project))
+        self.assertLess(time.monotonic() - started, SLOW_SECONDS / 2)
         self.assertEqual(state["problems"], ["flags"])
-        self.assertEqual(state["models"]["preset"], "minimal")
+        self.assertEqual((state["installed"], state["models"]["preset"]), (True, "minimal"))
 
+    def test_every_command_hanging_costs_one_time_limit(self):
+        program, _ = fake_aidlc(self.folder, "chosen", slow=tuple(" ".join(command) for command in aidlc_cli.COMMANDS.values()))
+        started = time.monotonic()
+        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 1):
+            state = aidlc_cli.Cli(program).state(str(self.project))
+        self.assertLess(time.monotonic() - started, 2.5)  # not three limits, one after the other
+        self.assertEqual(state["problems"], ["version", "flags", "models"])
+        self.assertIsNone(state["installed"])
+
+    def test_a_tool_that_fails_or_prints_too_much_is_a_named_problem(self):
         program, _ = fake_aidlc(self.folder, "chosen", **{"config models --show --json": "x" * (aidlc_cli.MAX_OUTPUT_BYTES + 1)})
         self.assertEqual(aidlc_cli.Cli(program).state(str(self.project))["problems"], ["models"])
+
+        program, _ = fake_aidlc(self.folder, "chosen", **{"config flags --show --json": None})  # fails, printing nothing
+        state = aidlc_cli.Cli(program).state(str(self.project))
+        self.assertEqual((state["problems"], state["installed"]), (["flags"], True))
 
     def test_the_project_must_be_a_folder_that_is_there(self):
         program, calls = fake_aidlc(self.folder, "chosen")

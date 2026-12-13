@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { setApi } from './host'
@@ -26,6 +26,15 @@ function fakeBackend() {
 }
 
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('section') as HTMLElement
+
+/** An answer the test sends when it chooses to. */
+function later<T>() {
+  let send!: (value: T) => void
+  const promise = new Promise<T>((resolve) => {
+    send = resolve
+  })
+  return { promise, send }
+}
 
 beforeEach(() => window.localStorage.setItem('aidlc-board:project', PROJECT))
 afterEach(() => {
@@ -83,6 +92,29 @@ describe('answering from the page', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch('ファイルが変わっていました')
     await waitFor(() => expect(backend.get.mock.calls.filter(([path]) => path === READ)).toHaveLength(2))
+  })
+
+  it('keeps the newer read of a file when an older read of it arrives late', async () => {
+    const title = '見本の設定ファイルはこの形でよいですか？'
+    const [older, newer] = [later<unknown>(), later<unknown>()]
+    const reads = [older, newer]
+    const backend = fakeBackend()
+    backend.get.mockImplementation(async (path: string): Promise<unknown> => {
+      if (path === LIST) return { project: PROJECT, files: FILES }
+      if (path === READ) return reads.shift()?.promise
+      return SETUP.chosen
+    })
+    setApi(backend)
+    render(<App />)
+    const asked = () => backend.get.mock.calls.filter(([path]) => path === READ).length
+    await waitFor(() => expect(asked()).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: '更新' }))
+    await waitFor(() => expect(asked()).toBe(2))
+
+    newer.send(answered('Q3', ['B'], '', 'B'))
+    await waitFor(() => expect(within(card(title)).getByText('回答済み')).toBeTruthy())
+    await act(async () => older.send(FILE)) // the file as it was before the answer
+    expect(within(card(title)).getByText('回答済み')).toBeTruthy()
   })
 
   it('says so when the project has no AI-DLC records yet', async () => {

@@ -114,7 +114,7 @@ X. Other (please specify)
 
 ## セットアップの状態の読み方
 
-読むだけのコマンドを、プロジェクトのフォルダで走らせる。
+読むだけのコマンドを、プロジェクトのフォルダで走らせる。3 つを同時に走らせ、それぞれ 20 秒で止める。
 
 | 知りたいこと | コマンド | 見る所 |
 |---|---|---|
@@ -123,7 +123,13 @@ X. Other (please specify)
 | 導入済みか、スコープ | `aidlc config flags --show --json` | `data.harness` があれば導入済み。`data.effective.AWS_AIDLC_DEFAULT_SCOPE` |
 | モデルの決まり | `aidlc config models --show --json` | `data.policy.preset`、`data.effective`（エージェントごと） |
 
-読めなかった出力は「読めなかった」と出す。「決めていない」とは出さない。
+読めなかった出力は「読めなかった」と出す。「決めていない」とも「未導入」とも出さない。
+
+| `flags` と `models` の答え | 導入済みか |
+|---|---|
+| どちらかに `data.harness` がある | 導入済み |
+| 読めた答えに `data.harness` が無い | 未導入 |
+| どちらも読めない | 不明 |
 
 ## 仮定
 

@@ -6,8 +6,8 @@ import type { FileSummary, Item, QuestionFile, SetupState } from '../src/types'
 
 export const FILES = answers.files as FileSummary[]
 export const FILE = answers.file as QuestionFile
-/** The setup state for: no tool on the machine, a folder without AI-DLC, right after setup, and with choices made. */
-export const SETUP = answers.setup as Record<'missing' | 'absent' | 'fresh' | 'chosen', SetupState>
+/** The setup state for: no tool on the machine, a tool with no readable answer, a folder without AI-DLC, right after setup, and with choices made. */
+export const SETUP = answers.setup as Record<'missing' | 'unread' | 'absent' | 'fresh' | 'chosen', SetupState>
 
 export function item(id: string, file: QuestionFile = FILE): Item {
   const found = file.items.find((candidate) => candidate.id === id)

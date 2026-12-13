@@ -46,13 +46,13 @@ export interface QuestionFile extends FileSummary {
 export interface SetupState {
   /** The `aidlc` tool on this machine. */
   cli: { found: boolean; version: string | null }
-  /** AI-DLC is set up in the project. */
-  installed: boolean
+  /** AI-DLC is set up in the project; null when the tool's answers could not be read. */
+  installed: boolean | null
   harness: string | null
   /** The default scope; `value` is null while none is chosen. */
   scope: { value: string | null; source: string }
   models: { preset: string | null; agents: AgentModel[] }
-  /** Commands whose output could not be read, so their facts are unknown, not "not chosen". */
+  /** The answers (`version`, `flags`, `models`) that could not be read: their facts are unknown, not "not chosen". */
   problems: string[]
 }
 

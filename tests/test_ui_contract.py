@@ -26,7 +26,11 @@ def backend_answers() -> str:
         data = {
             "files": records.question_files(str(project.path)),
             "file": records.question_file(str(project.path), QUESTIONS),
-            "setup": {"missing": aidlc_cli.read_state({}), **{state: _setup(state) for state in ("absent", "fresh", "chosen")}},
+            "setup": {
+                "missing": aidlc_cli.read_state({}),
+                "unread": aidlc_cli.read_state({"version": None, "flags": None, "models": None}),
+                **{state: _setup(state) for state in ("absent", "fresh", "chosen")},
+            },
         }
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 

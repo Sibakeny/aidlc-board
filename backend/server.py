@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -76,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as error:
             self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
         except Exception:  # anything unforeseen still gets an answer, never a dropped connection
+            traceback.print_exc()  # and leaves a trace where Kiro Crew keeps the backend's output
             self._json(500, {"error": "server_error", "message": "the backend could not answer this request"})
 
     def _handle(self, method: str) -> dict:
