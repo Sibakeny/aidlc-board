@@ -21,6 +21,19 @@ export function useAppApi(): FakeApi {
   return api
 }
 
+export interface Launch {
+  slotKey?: string
+  message?: string
+  autoSend?: boolean
+}
+
+/** What the page asked the dashboard's chat to open, oldest first. */
+export const launches: Launch[] = []
+
+export function useChatLauncher(): { openChat: (options?: Launch) => void } {
+  return { openChat: (options = {}) => void launches.push(options) }
+}
+
 export function ProjectPicker({ open, onSelect }: { open: boolean; onSelect: (path: string) => void }) {
   return open ? (
     <button type="button" onClick={() => onSelect('/work/picked')}>

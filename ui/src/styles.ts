@@ -58,5 +58,10 @@ export const STYLES = `
 .ab-choice-about { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .ab-ok { color: var(--ok, var(--text)); font-size: 13px; }
 .ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.ab-start { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); display: flex; flex-direction: column; gap: 6px; }
+.ab-start label { font-size: 12px; color: var(--muted); }
+.ab-start textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }
+.ab-start .ab-foot { margin-top: 4px; }
+.ab-start p { margin: 4px 0 0; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

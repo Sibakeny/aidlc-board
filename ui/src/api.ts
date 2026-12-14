@@ -62,15 +62,20 @@ const MESSAGES: Record<string, string> = {
   busy: 'ほかの変更を書いているところです。少し待って、もう一度試してください。',
 }
 
-/** Turn a thrown error into something to show. The backend answers `{error, message}`. */
+/**
+ * Turn a thrown error into something to show. This app's backend answers
+ * `{error: <short name>, message}`; the dashboard's own routes answer
+ * `{error: <words>, code: <short name>}`.
+ */
 export function failure(error: unknown): Failure {
   const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 0
   let code = ''
   let detail = ''
   try {
-    const body = JSON.parse(String((error as { body?: unknown })?.body ?? '')) as { error?: unknown; message?: unknown }
-    code = typeof body.error === 'string' ? body.error : ''
-    detail = typeof body.message === 'string' ? body.message : ''
+    const body = JSON.parse(String((error as { body?: unknown })?.body ?? '')) as { error?: unknown; message?: unknown; code?: unknown }
+    const text = (value: unknown) => (typeof value === 'string' ? value : '')
+    code = text(body.code) || text(body.error)
+    detail = text(body.code) ? text(body.error) : text(body.message)
   } catch {
     // Not a JSON answer: a network failure, or an error page from somewhere else.
   }

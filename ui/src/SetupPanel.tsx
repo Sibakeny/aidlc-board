@@ -1,16 +1,20 @@
 import { Badge } from '@kirocrew/app-sdk/ui'
 import { useEffect, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
+import type { Chats } from './chats'
 import { SetupChoices } from './SetupChoices'
+import { StartPanel } from './StartPanel'
 import type { SetupState } from './types'
 
 interface Props {
   project: string
   board: Board
+  /** Absent on a dashboard that cannot open a chat for an app. */
+  chats?: Chats | null
 }
 
-/** Asks the backend how AI-DLC is set up in the project, and shows it. */
-export function SetupPanel({ project, board }: Props) {
+/** Asks the backend how AI-DLC is set up in the project, and shows it. Where it is set up, work can start. */
+export function SetupPanel({ project, board, chats }: Props) {
   const [state, setState] = useState<SetupState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
@@ -35,9 +39,12 @@ export function SetupPanel({ project, board }: Props) {
     )
   }
   return (
-    <SetupStatus state={state}>
-      {state?.installed ? <SetupChoices project={project} board={board} state={state} onChanged={setState} /> : null}
-    </SetupStatus>
+    <>
+      <SetupStatus state={state}>
+        {state?.installed ? <SetupChoices project={project} board={board} state={state} onChanged={setState} /> : null}
+      </SetupStatus>
+      {state?.installed && chats ? <StartPanel project={project} chats={chats} /> : null}
+    </>
   )
 }
 
