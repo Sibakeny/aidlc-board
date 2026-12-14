@@ -6,6 +6,11 @@ its path under that folder, in forward slashes, and must end in
 
 Progress is read from the `aidlc-state.md` of each piece of work, at
 `spaces/<space>/intents/<record>/`. Those files are never written.
+
+A document is a `.md` file under one of the phase folders of a piece of work:
+`<record>/<phase>/[<unit>/]<stage>/[<folder>/]<name>.md`. Which folders are
+phases, and which are stages, is what the work's own state file says.
+Documents are only read.
 """
 from __future__ import annotations
 
@@ -31,7 +36,14 @@ MAX_RECORDS = 200
 MAX_CURSOR_BYTES = 1024
 DEFAULT_SPACE = "default"
 REGISTRY_FILE = "intents.json"
+DOCUMENT_SUFFIX = ".md"
+MEMORY_FILE = "memory.md"  # a stage's diary, which AI-DLC keeps for itself
+REVIEWS_FOLDER = "reviews"
+MAX_DOCUMENT_FOLDERS = 6  # <phase>/<unit>/<stage>/<folder>/... : deeper files are not listed
+TITLE_BYTES = 4096
+MAX_TITLE_LENGTH = 200
 SPACE_NAME = re.compile(r"[a-z][a-z0-9-]*")  # the shape AI-DLC gives a space's name
+FOLDER_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # a phase's name, as far as it can be a folder's
 
 _write_lock = threading.Lock()
 
@@ -106,7 +118,49 @@ def progress_records(project: str) -> list[dict]:
     `active` marks the one AI-DLC works on now on this machine: the record its
     cursor files name, or the only record of the space when they name none.
     """
+    return [{key: value for key, value in record.items() if key != "folder"} for record in _records(_record_root(project))]
+
+
+def documents(project: str, space: str | None = None, intent: str | None = None) -> dict:
+    """The documents of one piece of work, and the pieces of work there are to choose from.
+
+    Without a name, the work is the one AI-DLC is on, or else the newest.
+    """
     root = _record_root(project)
+    found = _records(root)
+    if space is None and intent is None:
+        chosen = next((record for record in found if record["active"]), found[0] if found else None)
+    else:
+        chosen = next((record for record in found if (record["space"], record["intent"]) == (space, intent)), None)
+        if chosen is None:
+            raise NotFound("no such piece of work")
+    listed, cut = _documents(root, chosen) if chosen else ([], False)
+    return {
+        "space": chosen["space"] if chosen else "",
+        "intent": chosen["intent"] if chosen else "",
+        "records": [{name: record[name] for name in ("space", "intent", "active", "title")} for record in found],
+        "documents": listed,
+        "cut": cut,  # more documents than are listed
+    }
+
+
+def document(project: str, relative: str) -> dict:
+    """One document: where it sits, its title and its text."""
+    root = _record_root(project)
+    path = _inside(root, relative, DOCUMENT_SUFFIX, "document")
+    parts = relative.split("/")
+    if len(parts) < 6 or parts[0] != "spaces" or parts[2] != "intents" or any(part.startswith(".") for part in parts):
+        raise BadRequest("only the documents of a piece of work are read here")
+    record = next((one for one in _records(root) if (one["space"], one["intent"]) == (parts[1], parts[3])), None)
+    place = _document_place(record, parts[4:]) if record else None
+    if place is None:
+        raise NotFound("no such document")
+    raw = _read(path, "document")
+    return {"path": relative, "space": parts[1], "intent": parts[3], **place, "title": _title(raw), "text": _text(raw)}
+
+
+def _records(root: Path) -> list[dict]:
+    """Every piece of work that has a state file that can be read, newest first, with its folder."""
     folders = [record for space in _folders(root / "spaces") for record in _folders(space / "intents")]
     folders.sort(key=lambda record: (_newest_first(record.name), record.parent.parent.name, record.name))
     found: list[dict] = []
@@ -115,13 +169,101 @@ def progress_records(project: str) -> list[dict]:
             text = _text(_read(_under(root, record / STATE_FILE)))
         except (BadRequest, NotFound, OSError):
             continue  # no readable state file: not a piece of work to show
-        found.append({"space": record.parent.parent.name, "intent": record.name, "active": False, **progress.read(text)})
+        found.append({"space": record.parent.parent.name, "intent": record.name, "active": False, **progress.read(text), "folder": record})
         if len(found) >= MAX_RECORDS:
             break
     active = _active_record(root, found)
     for record in found:
         record["active"] = (record["space"], record["intent"]) == active
     return found
+
+
+def _documents(root: Path, record: dict) -> tuple[list[dict], bool]:
+    """The `.md` files under the work's phase folders, in the order the work goes, and whether the list was cut."""
+    found: list[dict] = []
+    for phase in _phases(record):
+        try:
+            top = _under(root, record["folder"] / phase)
+        except NotFound:
+            continue
+        for folder, folders, names in os.walk(top, followlinks=False):
+            inner = Path(folder).relative_to(top).parts
+            folders[:] = sorted(name for name in folders if not name.startswith(".")) if len(inner) + 1 < MAX_DOCUMENT_FOLDERS else []
+            for name in sorted(names):
+                if name.startswith(".") or not name.endswith(DOCUMENT_SUFFIX):
+                    continue
+                try:
+                    real = _under(root, Path(folder, name))
+                    info = real.stat()
+                    if not stat.S_ISREG(info.st_mode) or not real.name.endswith(DOCUMENT_SUFFIX):
+                        continue  # a folder, a pipe, or a link to a file that is no document
+                    with open(real, "rb") as file:
+                        title = _title(file.read(TITLE_BYTES + 1))
+                except (NotFound, OSError):
+                    continue  # a link out of the aidlc folder, or a file that cannot be read
+                if len(found) >= MAX_FILES:
+                    return _in_order(record, found), True
+                # The path is the one a reader would follow from the work's folder, whatever links it passes.
+                relative = "/".join(("spaces", record["space"], "intents", record["intent"], phase, *inner, name))
+                found.append({"path": relative, **_document_place(record, [phase, *inner, name]), "title": title, "bytes": info.st_size})
+    return _in_order(record, found), False
+
+
+def _phases(record: dict) -> list[str]:
+    """The names the work's state file gives its phases, in its order."""
+    names = [phase["name"] for phase in record["phases"]] + [stage["phase"] for stage in record["stages"]]
+    return list(dict.fromkeys(name for name in names if FOLDER_NAME.fullmatch(name)))
+
+
+def _document_place(record: dict, parts: list[str]) -> dict | None:
+    """Where a document sits in its work: <phase>/[<unit>/]<stage>/[<folder>/]<name>.md. None when it is not under a phase."""
+    phase, *folders, file = parts
+    if phase not in _phases(record) or len(folders) >= MAX_DOCUMENT_FOLDERS:
+        return None
+    stages = {stage["name"] for stage in record["stages"]}
+    # The stage is the first folder that has a stage's name; what comes before it is the unit of work.
+    at = next((index for index, name in enumerate(folders) if name in stages), None)
+    unit, stage, rest = ([], "", folders) if at is None else (folders[:at], folders[at], folders[at + 1:])
+    if file == MEMORY_FILE:
+        kind = "memory"
+    elif file.endswith(SUFFIX):
+        kind = "questions"
+    elif rest[:1] == [REVIEWS_FOLDER]:
+        kind = "review"
+    else:
+        kind = "document"
+    return {"phase": phase, "unit": "/".join(unit), "stage": stage, "folder": "/".join(rest), "name": file[: -len(DOCUMENT_SUFFIX)], "kind": kind}
+
+
+def _in_order(record: dict, found: list[dict]) -> list[dict]:
+    """Phase by phase; in a phase, unit by unit, then what belongs to no unit; in a unit, stage by stage."""
+    phases = _phases(record)
+    stages = [stage["name"] for stage in record["stages"]]
+    kinds = ("document", "review", "questions", "memory")
+
+    def place(file: dict) -> tuple:
+        stage = stages.index(file["stage"]) if file["stage"] in stages else len(stages)
+        return (phases.index(file["phase"]), file["unit"] == "", file["unit"], stage, kinds.index(file["kind"]), file["folder"], file["name"])
+
+    return sorted(found, key=place)
+
+
+def _title(raw: bytes) -> str:
+    """The document's first top heading (`# ...`), when it is within the first TITLE_BYTES. A line in a code block is not a heading."""
+    lines = raw[:TITLE_BYTES].decode("utf-8", errors="replace").split("\n")
+    if len(raw) > TITLE_BYTES:
+        lines = lines[:-1]  # the last line may be cut short
+    fenced = None
+    for line in lines:
+        line = line.rstrip("\r")
+        fence = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if fence and (fenced is None or line.strip().startswith(fenced)):
+            fenced = fence[1] if fenced is None else None
+            continue
+        heading = re.fullmatch(r"# +(.*?)(?: +#+)? *", line) if fenced is None else None
+        if heading and heading[1] and "\ufffd" not in heading[1]:
+            return heading[1][:MAX_TITLE_LENGTH]
+    return ""
 
 
 def _folders(parent: Path) -> list[Path]:
@@ -223,34 +365,34 @@ def _record_root(project: str) -> Path:
     return root
 
 
-def _inside(root: Path, relative: str) -> Path:
-    """The file `relative` names under `root`, refused unless it really is inside."""
+def _inside(root: Path, relative: str, suffix: str = SUFFIX, what: str = "question file") -> Path:
+    """The file `relative` names under `root`, refused unless it really is inside and its name ends in `suffix`."""
     if not isinstance(relative, str) or not relative or "\x00" in relative:
-        raise BadRequest("name the question file")
+        raise BadRequest(f"name the {what}")
     if relative.startswith("/") or "\\" in relative or ":" in relative:
         raise BadRequest("the file must be a path inside the project's aidlc folder")
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise BadRequest("the file must be a path inside the project's aidlc folder")
-    if not parts[-1].endswith(SUFFIX):
-        raise BadRequest("only question files are read here")
+    if not parts[-1].endswith(suffix):
+        raise BadRequest(f"only {what}s are read here")
     path = Path(os.path.realpath(root.joinpath(*parts)))
     if os.path.commonpath([root, path]) != str(root):
         raise BadRequest("the file must be a path inside the project's aidlc folder")
-    if not path.name.endswith(SUFFIX):
-        raise BadRequest("only question files are read here")
+    if not path.name.endswith(suffix):
+        raise BadRequest(f"only {what}s are read here")
     return path
 
 
-def _read(path: Path) -> bytes:
+def _read(path: Path, what: str = "question file") -> bytes:
     try:
         info = path.stat()
     except FileNotFoundError:
-        raise NotFound("no such question file") from None
+        raise NotFound(f"no such {what}") from None
     if not stat.S_ISREG(info.st_mode):
-        raise NotFound("no such question file")
+        raise NotFound(f"no such {what}")
     if info.st_size > MAX_FILE_BYTES:
-        raise BadRequest("the file is too large to be a question file")
+        raise BadRequest(f"the file is too large to be a {what}")
     return path.read_bytes()
 
 

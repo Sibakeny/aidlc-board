@@ -63,6 +63,9 @@ declare module '@kirocrew/app-sdk/ui' {
     props: { variant: 'ok' | 'err' | 'warn' | 'aim' | 'muted'; children: ReactNode } & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>,
   ): JSX.Element
   export function PageHeader(props: { title: ReactNode; subtitle?: string; actions?: ReactNode }): JSX.Element
-  /** Draws Markdown through the dashboard's own sanitizer; raw HTML in the text is not run. */
+  /**
+   * Draws Markdown through the dashboard's own sanitizer; raw HTML in the text is not run.
+   * `readOnlyCode`: a code block can be copied, and has no button that runs it on this machine.
+   */
   export const MarkdownRenderer: NamedExoticComponent<{ content: string; readOnlyCode?: boolean }>
 }

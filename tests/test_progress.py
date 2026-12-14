@@ -313,7 +313,7 @@ class RecordsTest(unittest.TestCase):
             (intents / "active-intent").unlink()
 
             # A registry that cannot be read says nothing about any record.
-            for content in ("", "{", '{"status": "archived"}', '["archived"]', '[{"dirName": "261105-older", "status": 7}]', "[" * 100000, "<<<<<<< ours\n[]\n=======\n[]\n>>>>>>> theirs\n"):
+            for content in ("", "{", "7", "null", '{"status": "archived"}', '["archived"]', '[{"dirName": "261105-older", "status": 7}]', "[" * 100000, "<<<<<<< ours\n[]\n=======\n[]\n>>>>>>> theirs\n"):
                 with self.subTest(registry=content[:24]):
                     registry.write_text(content, encoding="utf-8")
                     self.assertEqual(active(), [])
