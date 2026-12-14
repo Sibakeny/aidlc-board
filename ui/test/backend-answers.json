@@ -675,6 +675,21 @@
       "unit": null
     }
   ],
+  "approvals": {
+    "work": {
+      "space": "default",
+      "intent": "261201-sample",
+      "title": "社内の備品を予約できる小さな Web アプリ"
+    },
+    "approvals": [
+      {
+        "kind": "gate",
+        "phase": "inception",
+        "stage": "requirements-analysis",
+        "unit": ""
+      }
+    ]
+  },
   "documents": {
     "space": "default",
     "intent": "261201-sample",
@@ -1653,5 +1668,35 @@
         ]
       }
     }
+  },
+  "approvals_with_plan": {
+    "work": {
+      "space": "default",
+      "intent": "261201-sample",
+      "title": "社内の備品を予約できる小さな Web アプリ"
+    },
+    "approvals": [
+      {
+        "kind": "gate",
+        "phase": "inception",
+        "stage": "requirements-analysis",
+        "unit": ""
+      },
+      {
+        "kind": "plan",
+        "phase": "construction",
+        "stage": "code-generation",
+        "question": "u1-booking のコードの計画ができました。この計画で作ってよいですか。\n\nFull plan: construction/u1-booking/code-generation/code-generation-plan.md",
+        "choices": [
+          "Approve Plan",
+          "Request Changes",
+          "I'll edit the files"
+        ],
+        "units": [
+          "u1-booking"
+        ],
+        "asked": "2026-12-03T01:02:03.000Z"
+      }
+    ]
   }
 }

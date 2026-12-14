@@ -34,6 +34,38 @@ export function useChatLauncher(): { openChat: (options?: Launch) => void } {
   return { openChat: (options = {}) => void launches.push(options) }
 }
 
+export interface SendResult {
+  status: string
+  reason?: string
+}
+
+/** What the page sent to the person's chats through the dashboard, oldest first, with every argument it gave. */
+export const sends: unknown[][] = []
+
+/** The dashboard's side of a send, for a test to set: whether the app may send, and what a send comes to. */
+export const hostSessions: { may: boolean; answer: (key: string, message: string) => SendResult | Promise<SendResult> } = {
+  may: true,
+  answer: () => ({ status: 'dispatched' }),
+}
+
+function sessions() {
+  return {
+    sessions: null, // the app does not ask for the list's paths
+    can: { sessions: false, send: hostSessions.may, decide: false, create: false },
+    send: async (...given: unknown[]): Promise<SendResult> => {
+      sends.push(given)
+      return hostSessions.answer(given[0] as string, given[1] as string)
+    },
+  }
+}
+
+/** A dashboard that has the hook, or an older one that lacks it. */
+export let useHostSessions: typeof sessions | undefined = sessions
+
+export function setHostSessions(there: boolean): void {
+  useHostSessions = there ? sessions : undefined
+}
+
 export interface EmbedRead {
   at: number
   running: boolean

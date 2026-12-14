@@ -10,6 +10,7 @@ forwards it here as `/api/<path>`, signed.
     GET  /api/questions/file        ?project=<folder>&path=<file>: one file's items
     POST /api/questions/answer      {project, path, version, id, selected, note}
     GET  /api/progress              ?project=<folder>: how far each piece of work has come
+    GET  /api/approvals             ?project=<folder>: what the work in hand waits for a person to approve
     GET  /api/documents             ?project=<folder>[&space=<name>&intent=<record>]: one piece of work's documents
     GET  /api/documents/file        ?project=<folder>&path=<file>: one document's text
     GET  /api/setup                 ?project=<folder>: how AI-DLC is set up there
@@ -48,6 +49,7 @@ ROUTES = {
     "/api/questions/file": "GET",
     "/api/questions/answer": "POST",
     "/api/progress": "GET",
+    "/api/approvals": "GET",
     "/api/documents": "GET",
     "/api/documents/file": "GET",
     "/api/setup": "GET",
@@ -131,6 +133,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/progress":
             project = _one(query, "project")
             return {"project": project, "records": records.progress_records(project)}
+        if url.path == "/api/approvals":
+            project = _one(query, "project")
+            return {"project": project, **records.approvals(project)}
         if url.path == "/api/documents":
             project = _one(query, "project")
             if "space" in query or "intent" in query:  # a piece of work is named by both, or by neither

@@ -1,4 +1,6 @@
 """A throwaway project folder with AI-DLC question files, state files and documents, for tests."""
+import hashlib
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -12,6 +14,41 @@ STAGE = f"{RECORD}/inception/requirements-analysis"
 QUESTIONS = f"{STAGE}/requirements-analysis-questions.md"
 UNIT_QUESTIONS = "spaces/default/intents/261105-older/construction/u1-first/functional-design/functional-design-questions.md"
 REQUIREMENTS = f"{STAGE}/requirements.md"
+# A made-up id for the newer piece of work, and the question AI-DLC asks before it builds from a code plan.
+WORK_ID = "0f1e2d3c-4b5a-4678-8a9b-c0d1e2f3a4b5"
+PLAN_QUESTION = "u1-booking のコードの計画ができました。この計画で作ってよいですか。\n\nFull plan: construction/u1-booking/code-generation/code-generation-plan.md"
+PLAN_CHOICES = ["Approve Plan", "Request Changes", "I'll edit the files"]
+
+
+def plan_step(**changes):
+    """The step file AI-DLC leaves in a record while its code plan question is the step. `changes` replace fields; None removes one."""
+    step = {"version": 2, "revision": 7, "intent_uuid": WORK_ID, "state_sha256": "0" * 64, "kind": "ask", "ask_type": "plan-approval", "stage": "code-generation", "unit": "u1-booking"}
+    return _changed(step, changes)
+
+
+def plan_ask(**changes):
+    """The file AI-DLC keeps its code plan question in. `changes` replace fields; None removes one."""
+    ask = {
+        "version": 1,
+        "askId": "a" * 32,
+        "intentId": WORK_ID,
+        "targets": [{"unit": "u1-booking", "targetId": "construction/u1-booking/code-generation", "fingerprint": "f" * 64}],
+        "question": PLAN_QUESTION,
+        "choices": list(PLAN_CHOICES),
+        "mode": "ask",
+        "bound": True,
+        "issuedAt": "2026-12-03T01:02:03.000Z",
+        "shownIn": {"made-up-session": "2026-12-03T01:02:03.000Z"},
+        "replies": [{"session": "made-up-session", "text": "この文は画面に出さない"}],
+    }
+    return _changed(ask, changes)
+
+
+def _changed(fields, changes):
+    fields.update(changes)
+    return {name: value for name, value in fields.items() if value is not None}
+
+
 # Made-up documents of the newer piece of work, in the folders AI-DLC puts them in.
 DOCUMENTS = {
     f"{RECORD}/ideation/intent-capture/intent-statement.md": "# やりたいこと\n\n社内の備品を、空いている時間に予約したい。\n",
@@ -68,6 +105,20 @@ class SampleProject:
 
     def file(self, relative=QUESTIONS):
         return self.records / relative
+
+    def step_file(self, record=RECORD):
+        return self.records / record / ".aidlc-engine" / "active-directive.json"
+
+    def ask_file(self, work=WORK_ID):
+        return self.records / ".aidlc-sessions" / "plan-approval" / f"ask-{hashlib.sha256(work.encode('utf-8')).hexdigest()[:24]}.json"
+
+    def ask_about_the_plan(self, step=None, ask=None, record=RECORD):
+        """Leave the two files AI-DLC keeps while its code plan question is open. Text is written as it is; anything else as JSON."""
+        step = plan_step() if step is None else step
+        ask = plan_ask() if ask is None else ask
+        for target, content in ((self.step_file(record), step), (self.ask_file(), ask)):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def snapshot(self):
         """Every file under the folder and its bytes, to show what a call changed."""

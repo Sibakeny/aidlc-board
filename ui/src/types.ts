@@ -105,6 +105,37 @@ export interface DocumentList {
   cut: boolean
 }
 
+/** A stage of the work in hand whose documents are ready: AI-DLC waits for the person to approve them or ask for changes. */
+export interface GateApproval {
+  kind: 'gate'
+  phase: string
+  stage: string
+  /** The unit of work the stage is being run for, or '' when it is run for the whole work. */
+  unit: string
+}
+
+/** AI-DLC's question before it builds from a code plan. The words are AI-DLC's own: they are shown, never run. */
+export interface PlanApproval {
+  kind: 'plan'
+  phase: string
+  stage: string
+  /** The units whose plans the question asks about; none when the plan is the whole work's. */
+  units: string[]
+  question: string
+  /** The answers AI-DLC offers, in its own words. */
+  choices: string[]
+  /** When AI-DLC last showed the question, as it wrote the time; '' when it did not. */
+  asked: string
+}
+
+export type Approval = GateApproval | PlanApproval
+
+/** What the piece of work AI-DLC is on waits for a person to approve. `work` is null when AI-DLC is on none. */
+export interface Approvals {
+  work: { space: string; intent: string; title: string } | null
+  approvals: Approval[]
+}
+
 /** One document with its text. The text is Markdown someone else wrote: it is drawn, never run. */
 export interface DocumentText extends Omit<DocumentFile, 'bytes'> {
   space: string

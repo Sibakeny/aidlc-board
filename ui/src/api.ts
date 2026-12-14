@@ -1,7 +1,7 @@
 // Calls to this app's own backend, through the dashboard's proxy.
 
 import type { AppApi } from '@kirocrew/app-sdk'
-import type { Changed, Choice, DocumentList, DocumentText, FileSummary, Installed, Plan, Progress, QuestionFile, Setting, SetupState } from './types'
+import type { Approvals, Changed, Choice, DocumentList, DocumentText, FileSummary, Installed, Plan, Progress, QuestionFile, Setting, SetupState } from './types'
 
 const BASE = '/apps/aidlc-board/api'
 
@@ -11,6 +11,8 @@ export interface Board {
   answer(project: string, file: QuestionFile, id: string, choice: Choice): Promise<QuestionFile>
   /** How far each piece of work in the project has come, newest first. */
   progress(project: string): Promise<Progress[]>
+  /** What the work AI-DLC is on waits for a person to approve. Only read: the answer goes to a chat. */
+  approvals(project: string): Promise<Approvals>
   /** The documents of one piece of work: the named one, or else the one AI-DLC is on. */
   documents(project: string, work?: { space: string; intent: string }): Promise<DocumentList>
   document(project: string, path: string): Promise<DocumentText>
@@ -46,6 +48,10 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
     async progress(project) {
       const answer = await api.get<{ records: Progress[] }>(`${BASE}/progress?${query({ project })}`)
       return answer.records
+    },
+    async approvals(project) {
+      const answer = await api.get<Approvals>(`${BASE}/approvals?${query({ project })}`)
+      return { work: answer.work, approvals: answer.approvals }
     },
     documents(project, work) {
       return api.get<DocumentList>(`${BASE}/documents?${query(work ? { project, space: work.space, intent: work.intent } : { project })}`)
