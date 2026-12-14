@@ -63,7 +63,11 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   )
 }
 
-/** The real one draws Markdown through the dashboard's sanitizer. Here the text is shown as it is. */
-export function MarkdownRenderer({ content }: { content: string; readOnlyCode?: boolean }) {
-  return <div data-markdown>{content}</div>
+/** The real one draws Markdown through the dashboard's sanitizer, and gives a code block a Run button unless `readOnlyCode`. Here the text is shown as it is. */
+export function MarkdownRenderer({ content, readOnlyCode }: { content: string; readOnlyCode?: boolean }) {
+  return (
+    <div data-markdown data-code={readOnlyCode ? 'copy-only' : 'runnable'}>
+      {content}
+    </div>
+  )
 }

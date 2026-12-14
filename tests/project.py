@@ -1,4 +1,4 @@
-"""A throwaway project folder with AI-DLC question files and state files, for tests."""
+"""A throwaway project folder with AI-DLC question files, state files and documents, for tests."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -11,6 +11,28 @@ OLDER_RECORD = "spaces/default/intents/261105-older"
 STAGE = f"{RECORD}/inception/requirements-analysis"
 QUESTIONS = f"{STAGE}/requirements-analysis-questions.md"
 UNIT_QUESTIONS = "spaces/default/intents/261105-older/construction/u1-first/functional-design/functional-design-questions.md"
+REQUIREMENTS = f"{STAGE}/requirements.md"
+# Made-up documents of the newer piece of work, in the folders AI-DLC puts them in.
+DOCUMENTS = {
+    f"{RECORD}/ideation/intent-capture/intent-statement.md": "# やりたいこと\n\n社内の備品を、空いている時間に予約したい。\n",
+    f"{RECORD}/ideation/intent-capture/memory.md": "# Memory\n\n- 聞いたことの控え\n",
+    f"{RECORD}/ideation/feasibility/constraint-register.md": "制約の一覧（見出しなし）\n\n| 番号 | 制約 |\n|---|---|\n| C1 | 社内だけで使う |\n",
+    REQUIREMENTS: "# 要件\n\n## 機能\n\n1. 備品を **予約** できる。\n2. 予約を取り消せる。\n\n<script>alert(1)</script>\n",
+    f"{STAGE}/reviews/review-01.md": "# レビュー 1 ##\n\n- 取り消しの期限が書かれていない。\n",
+    f"{RECORD}/construction/u2-admin/functional-design/functional-spec.md": "# 管理の機能\n",
+    f"{RECORD}/construction/u1-booking/functional-design/functional-spec.md": "```\n# コードの中の行\n```\n\n# 予約の機能\n",
+    f"{RECORD}/construction/u1-booking/code-generation/code-summary.md": "# コードのまとめ\n",
+    f"{RECORD}/construction/build-and-test/test-results.md": "# テストの結果\n",
+}
+# Files of that work that are not documents of a stage.
+NOT_DOCUMENTS = {
+    f"{RECORD}/audit/machine-1.md": "# Audit\n",
+    f"{RECORD}/verification/phase-check-inception.md": "# Phase check\n",
+    f"{RECORD}/ideation/intent-capture/notes.txt": "not Markdown\n",
+    f"{RECORD}/ideation/.hidden/secret.md": "# Hidden\n",
+    f"{RECORD}/ideation/intent-capture/.draft.md": "# Draft\n",
+    "spaces/default/memory/org.md": "# Org\n",
+}
 
 
 class SampleProject:
@@ -24,7 +46,10 @@ class SampleProject:
             target = self.records / relative
             target.parent.mkdir(parents=True)
             shutil.copyfile(SAMPLE, target)
-        (self.records / STAGE / "requirements.md").write_text("# Requirements\n", encoding="utf-8")
+        for relative, text in {**DOCUMENTS, **NOT_DOCUMENTS}.items():
+            target = self.records / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
         hidden = self.records / ".aidlc-sessions" / "hidden-questions.md"
         hidden.parent.mkdir()
         shutil.copyfile(SAMPLE, hidden)

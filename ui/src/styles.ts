@@ -86,5 +86,15 @@ export const STYLES = `
 .ab-stage-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ab-stage[data-kind="left"] .ab-stage-name, .ab-stage[data-kind="skipped"] .ab-stage-name { color: var(--muted); }
 .ab-stage-slug { font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }
+.ab-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.ab-tab { padding: 8px 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.ab-tab:hover { color: var(--text); }
+.ab-tab[aria-selected="true"] { color: var(--text-strong, var(--text)); border-bottom-color: var(--accent); }
+.ab-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.ab-bar select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.ab-subgroup { font-size: 12px; font-weight: 600; color: var(--text); margin: 8px 0 2px; overflow-wrap: anywhere; }
+.ab-doc { min-height: 96px; overflow-wrap: anywhere; }
+.ab-doc-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.ab-doc-head p { margin: 0 0 4px; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

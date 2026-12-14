@@ -10,6 +10,8 @@ forwards it here as `/api/<path>`, signed.
     GET  /api/questions/file        ?project=<folder>&path=<file>: one file's items
     POST /api/questions/answer      {project, path, version, id, selected, note}
     GET  /api/progress              ?project=<folder>: how far each piece of work has come
+    GET  /api/documents             ?project=<folder>[&space=<name>&intent=<record>]: one piece of work's documents
+    GET  /api/documents/file        ?project=<folder>&path=<file>: one document's text
     GET  /api/setup                 ?project=<folder>: how AI-DLC is set up there
     POST /api/setup/choices         {project, scope?, preset?}: record the default scope, the model preset
     GET  /api/setup/plan            ?project=<folder>&harness=<name>: what setting AI-DLC up would write
@@ -46,6 +48,8 @@ ROUTES = {
     "/api/questions/file": "GET",
     "/api/questions/answer": "POST",
     "/api/progress": "GET",
+    "/api/documents": "GET",
+    "/api/documents/file": "GET",
     "/api/setup": "GET",
     "/api/setup/choices": "POST",
     "/api/setup/plan": "GET",
@@ -127,6 +131,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/progress":
             project = _one(query, "project")
             return {"project": project, "records": records.progress_records(project)}
+        if url.path == "/api/documents":
+            project = _one(query, "project")
+            if "space" in query or "intent" in query:  # a piece of work is named by both, or by neither
+                return {"project": project, **records.documents(project, _one(query, "space"), _one(query, "intent"))}
+            return {"project": project, **records.documents(project)}
+        if url.path == "/api/documents/file":
+            return records.document(_one(query, "project"), _one(query, "path"))
         if url.path == "/api/setup":
             person_only()  # this runs the aidlc tool
             return self.server.cli.state(_one(query, "project"))

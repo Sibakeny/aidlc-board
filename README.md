@@ -14,6 +14,10 @@ next, is in [docs/spec.md](docs/spec.md).
 - The page shows how far the project's AI-DLC work has come: the stages this
   work runs, the ones its plan leaves out, how many are done, and the stage it
   is on now (or waits for approval on). With several pieces of work, pick one.
+- Read what AI-DLC wrote for each stage: the documents of a piece of work are
+  listed by phase, unit and stage under their titles, and the one you pick is
+  drawn as formatted text. Reviews are listed with them; question files and
+  AI-DLC's own notes are listed when you ask for them.
 - The page says how AI-DLC is set up in the project: set up or not, the default
   scope, the model preset, and each agent's model and effort.
 - Where AI-DLC is not set up yet, set it up from the page: pick the AI tool it
@@ -32,7 +36,7 @@ next, is in [docs/spec.md](docs/spec.md).
 | Page | `ui/src/` | React. Built to `ui/dist/index.mjs`, which is committed: Kiro Crew loads that file. |
 | Backend | `backend/server.py` | Listens on `127.0.0.1` only. Kiro Crew forwards `/apps/aidlc-board/api/<path>` to it as `/api/<path>`. |
 | Question files | `backend/questions.py` | Reads a question file and changes one answer line. No file or network access of its own. |
-| Project files | `backend/records.py` | Finds, reads and writes question files, and reads each piece of work's `aidlc-state.md`, only inside `<project>/aidlc/`. |
+| Project files | `backend/records.py` | Finds, reads and writes question files, and reads each piece of work's `aidlc-state.md` and its documents (the `.md` files under its phase folders), only inside `<project>/aidlc/`. |
 | Progress | `backend/progress.py` | Reads the text of an `aidlc-state.md`: each stage's box and plan, the phases, the current stage. No file or network access of its own. |
 | Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder is refused. |
 | Start | `ui/src/chats.ts` | Opens a chat on the project (`POST /api/chat/slots`, the one dashboard chat path the app may call) and hands your words to the dashboard's chat. The words never reach this app's backend. |

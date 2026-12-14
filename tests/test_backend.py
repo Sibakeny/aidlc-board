@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
 from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded  # noqa: E402
-from project import QUESTIONS, SampleProject  # noqa: E402
+from project import DOCUMENTS, QUESTIONS, RECORD, REQUIREMENTS, SampleProject  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
 
@@ -269,6 +269,80 @@ class ProgressTest(BackendCase):
             self.assertEqual(self.progress(project.path / "missing")[0], 404)
             status, body = self.progress(project.path.parent)
             self.assertEqual((status, body["error"]), (404, "not_found"))  # a folder without AI-DLC's records
+
+
+class DocumentsTest(BackendCase):
+    def documents(self, project, work="", **options):
+        return self.call("GET", f"/api/documents?project={quote(str(project))}{work}", **options)
+
+    def document(self, project, path, **options):
+        return self.call("GET", f"/api/documents/file?project={quote(str(project))}&path={quote(path, safe='')}", **options)
+
+    def test_lists_the_documents_of_the_work_in_hand(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            status, body = self.documents(project.path)
+            self.assertEqual(project.snapshot(), before)
+        self.assertEqual((status, body["project"], body["space"], body["intent"], body["cut"]), (200, str(project.path), "default", "261201-sample", False))
+        self.assertEqual([(record["intent"], record["active"]) for record in body["records"]], [("261201-sample", True), ("261105-older", False)])
+        self.assertEqual(sorted(file["path"] for file in body["documents"]), sorted([*DOCUMENTS, QUESTIONS]))
+        self.assertEqual(body["documents"][0]["title"], "やりたいこと")
+
+    def test_lists_the_documents_of_a_named_piece_of_work(self):
+        with SampleProject() as project:
+            status, body = self.documents(project.path, "&space=default&intent=261105-older")
+            self.assertEqual((status, body["intent"], [file["kind"] for file in body["documents"]]), (200, "261105-older", ["questions"]))
+            self.assertEqual(self.documents(project.path, "&space=default&intent=no-such-work")[0], 404)
+            # A piece of work is named by its space and its folder, both, once each.
+            for work in ("&space=default", "&intent=261105-older", "&space=default&space=default&intent=261105-older", "&space=default&intent=a&intent=b"):
+                with self.subTest(work=work):
+                    self.assertEqual(self.documents(project.path, work)[0], 400)
+
+    def test_reads_one_document(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            status, body = self.document(project.path, REQUIREMENTS)
+            self.assertEqual(project.snapshot(), before)
+        self.assertEqual((status, body["path"], body["title"], body["stage"], body["text"]), (200, REQUIREMENTS, "要件", "requirements-analysis", DOCUMENTS[REQUIREMENTS]))
+
+    def test_paths_outside_the_project_are_400(self):
+        with SampleProject() as project:
+            outside = project.path.parent / "outside.md"
+            outside.write_text("# Outside\n", encoding="utf-8")
+            for path in ("../outside.md", f"{RECORD}/../../../../../outside.md", str(outside), "/etc/passwd", "/etc/hosts.md", f"{RECORD}/ideation/intent-capture/notes.txt"):
+                with self.subTest(path=path):
+                    status, body = self.document(project.path, path)
+                    self.assertEqual((status, body["error"]), (400, "bad_request"))
+                    self.assertNotIn("Outside", json.dumps(body))
+            self.assertEqual(self.call("GET", f"/api/documents/file?project={quote(str(project.path))}")[0], 400)
+            self.assertEqual(self.document("relative/project", REQUIREMENTS)[0], 400)
+
+    def test_what_is_not_a_document_of_the_work_is_404(self):
+        with SampleProject() as project:
+            for path in (f"{RECORD}/audit/machine-1.md", f"{RECORD}/ideation/intent-capture/gone.md", "spaces/default/intents/no-such-work/ideation/a/b.md"):
+                with self.subTest(path=path):
+                    status, body = self.document(project.path, path)
+                    self.assertEqual((status, body["error"]), (404, "not_found"))
+            self.assertEqual(self.documents(project.path.parent)[0], 404)  # a folder without AI-DLC's records
+            self.assertEqual(self.document(project.path / "missing", REQUIREMENTS)[0], 404)
+
+    def test_reading_needs_the_gateway_but_not_the_person(self):
+        with SampleProject() as project:
+            for kind in ("owner-session", "agent-tool", "app-token"):
+                with self.subTest(caller=kind):  # they only read files, as the question list does
+                    self.assertEqual(self.documents(project.path, kind=kind)[0], 200)
+                    self.assertEqual(self.document(project.path, REQUIREMENTS, kind=kind)[0], 200)
+            self.assertEqual(self.documents(project.path, sign=False)[0], 401)
+            self.assertEqual(self.document(project.path, REQUIREMENTS, sign=False)[0], 401)
+
+    def test_runs_no_tool_and_takes_no_post(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            self.assertEqual(self.documents(project.path)[0], 200)
+            self.assertEqual(self.document(project.path, REQUIREMENTS)[0], 200)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+            self.assertEqual(self.call("POST", "/api/documents", {"project": str(project.path)})[0], 405)
+            self.assertEqual(self.call("POST", "/api/documents/file", {"project": str(project.path), "path": REQUIREMENTS})[0], 405)
 
 
 class SimpleProject:

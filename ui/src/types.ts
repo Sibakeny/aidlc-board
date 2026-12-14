@@ -73,6 +73,45 @@ export interface Progress {
   unit: { name: string; stage: string; state: string } | null
 }
 
+/** One `.md` file under a phase folder of a piece of work. See `documents` in backend/records.py. */
+export interface DocumentFile {
+  /** The file's path under the project's `aidlc/` folder, in forward slashes. */
+  path: string
+  phase: string
+  /** The unit of work the file belongs to; empty when it belongs to none. */
+  unit: string
+  /** The stage whose folder the file is in; empty when no folder above it has a stage's name. */
+  stage: string
+  /** The folders between the stage and the file, such as `reviews`. */
+  folder: string
+  /** The file's name without `.md`. */
+  name: string
+  /** A stage's output, a review of it, a question file, or the stage's own diary. */
+  kind: 'document' | 'review' | 'questions' | 'memory'
+  /** The file's first top heading; empty when it has none near its start. */
+  title: string
+  bytes: number
+}
+
+/** The documents of one piece of work, and the pieces of work there are to choose from. */
+export interface DocumentList {
+  project: string
+  /** The piece of work the documents are of; both empty when the project has none. */
+  space: string
+  intent: string
+  records: Array<{ space: string; intent: string; active: boolean; title: string }>
+  documents: DocumentFile[]
+  /** There are more documents than are listed. */
+  cut: boolean
+}
+
+/** One document with its text. The text is Markdown someone else wrote: it is drawn, never run. */
+export interface DocumentText extends Omit<DocumentFile, 'bytes'> {
+  space: string
+  intent: string
+  text: string
+}
+
 /** How AI-DLC is set up in a project, as the `aidlc` tool reports it. See backend/aidlc_cli.py. */
 export interface SetupState {
   /** The `aidlc` tool on this machine. */

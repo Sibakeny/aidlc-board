@@ -117,7 +117,8 @@ def _phases(lines: list[str]) -> list[dict]:
 
 
 def _stages(lines: list[str]) -> list[dict]:
-    stages: list[dict] = []
+    """The stage lines of the section. The first line of a name is the one that counts."""
+    stages: dict[str, dict] = {}
     phase = ""
     for line in lines:
         heading = _PHASE.fullmatch(line)
@@ -125,10 +126,10 @@ def _stages(lines: list[str]) -> list[dict]:
             phase = _cut(heading[1]).lower()
             continue
         stage = _STAGE.fullmatch(line)
-        if stage and len(stages) < MAX_STAGES:
+        if stage and len(stages) < MAX_STAGES and _cut(stage[2]) not in stages:
             plan = _PLAN.match(stage[3])
-            stages.append({"phase": phase, "name": _cut(stage[2]), "state": BOXES[stage[1]], "plan": PLANS[plan[1]] if plan else ""})
-    return stages
+            stages[_cut(stage[2])] = {"phase": phase, "name": _cut(stage[2]), "state": BOXES[stage[1]], "plan": PLANS[plan[1]] if plan else ""}
+    return list(stages.values())
 
 
 def _counted(stage: dict) -> bool:

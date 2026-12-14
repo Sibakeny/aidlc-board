@@ -675,6 +675,182 @@
       "unit": null
     }
   ],
+  "documents": {
+    "space": "default",
+    "intent": "261201-sample",
+    "records": [
+      {
+        "space": "default",
+        "intent": "261201-sample",
+        "active": true,
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      {
+        "space": "default",
+        "intent": "261105-older",
+        "active": false,
+        "title": "古い作業"
+      }
+    ],
+    "documents": [
+      {
+        "path": "spaces/default/intents/261201-sample/ideation/intent-capture/intent-statement.md",
+        "phase": "ideation",
+        "unit": "",
+        "stage": "intent-capture",
+        "folder": "",
+        "name": "intent-statement",
+        "kind": "document",
+        "title": "やりたいこと",
+        "bytes": 86
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/ideation/intent-capture/memory.md",
+        "phase": "ideation",
+        "unit": "",
+        "stage": "intent-capture",
+        "folder": "",
+        "name": "memory",
+        "kind": "memory",
+        "title": "Memory",
+        "bytes": 37
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/ideation/feasibility/constraint-register.md",
+        "phase": "ideation",
+        "unit": "",
+        "stage": "feasibility",
+        "folder": "",
+        "name": "constraint-register",
+        "kind": "document",
+        "title": "",
+        "bytes": 99
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements.md",
+        "phase": "inception",
+        "unit": "",
+        "stage": "requirements-analysis",
+        "folder": "",
+        "name": "requirements",
+        "kind": "document",
+        "title": "要件",
+        "bytes": 116
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/reviews/review-01.md",
+        "phase": "inception",
+        "unit": "",
+        "stage": "requirements-analysis",
+        "folder": "reviews",
+        "name": "review-01",
+        "kind": "review",
+        "title": "レビュー 1",
+        "bytes": 72
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+        "phase": "inception",
+        "unit": "",
+        "stage": "requirements-analysis",
+        "folder": "",
+        "name": "requirements-analysis-questions",
+        "kind": "questions",
+        "title": "Sample Stage — 質問",
+        "bytes": 1582
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/construction/u1-booking/functional-design/functional-spec.md",
+        "phase": "construction",
+        "unit": "u1-booking",
+        "stage": "functional-design",
+        "folder": "",
+        "name": "functional-spec",
+        "kind": "document",
+        "title": "予約の機能",
+        "bytes": 51
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/construction/u1-booking/code-generation/code-summary.md",
+        "phase": "construction",
+        "unit": "u1-booking",
+        "stage": "code-generation",
+        "folder": "",
+        "name": "code-summary",
+        "kind": "document",
+        "title": "コードのまとめ",
+        "bytes": 24
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/construction/u2-admin/functional-design/functional-spec.md",
+        "phase": "construction",
+        "unit": "u2-admin",
+        "stage": "functional-design",
+        "folder": "",
+        "name": "functional-spec",
+        "kind": "document",
+        "title": "管理の機能",
+        "bytes": 18
+      },
+      {
+        "path": "spaces/default/intents/261201-sample/construction/build-and-test/test-results.md",
+        "phase": "construction",
+        "unit": "",
+        "stage": "build-and-test",
+        "folder": "",
+        "name": "test-results",
+        "kind": "document",
+        "title": "テストの結果",
+        "bytes": 21
+      }
+    ],
+    "cut": false
+  },
+  "older_documents": {
+    "space": "default",
+    "intent": "261105-older",
+    "records": [
+      {
+        "space": "default",
+        "intent": "261201-sample",
+        "active": true,
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      {
+        "space": "default",
+        "intent": "261105-older",
+        "active": false,
+        "title": "古い作業"
+      }
+    ],
+    "documents": [
+      {
+        "path": "spaces/default/intents/261105-older/construction/u1-first/functional-design/functional-design-questions.md",
+        "phase": "construction",
+        "unit": "u1-first",
+        "stage": "functional-design",
+        "folder": "",
+        "name": "functional-design-questions",
+        "kind": "questions",
+        "title": "Sample Stage — 質問",
+        "bytes": 1582
+      }
+    ],
+    "cut": false
+  },
+  "document": {
+    "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements.md",
+    "space": "default",
+    "intent": "261201-sample",
+    "phase": "inception",
+    "unit": "",
+    "stage": "requirements-analysis",
+    "folder": "",
+    "name": "requirements",
+    "kind": "document",
+    "title": "要件",
+    "text": "# 要件\n\n## 機能\n\n1. 備品を **予約** できる。\n2. 予約を取り消せる。\n\n<script>alert(1)</script>\n"
+  },
   "setup": {
     "missing": {
       "cli": {

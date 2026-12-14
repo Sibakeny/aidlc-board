@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
 from fake_aidlc import APPLY, PLAN, answers_for, installing_aidlc, plan_token, recorded  # noqa: E402
-from project import QUESTIONS, SampleProject  # noqa: E402
+from project import QUESTIONS, REQUIREMENTS, SampleProject  # noqa: E402
 
 SHARED = ROOT / "ui" / "test" / "backend-answers.json"
 
@@ -28,6 +28,9 @@ def backend_answers() -> str:
             "files": records.question_files(str(project.path)),
             "file": records.question_file(str(project.path), QUESTIONS),
             "progress": records.progress_records(str(project.path)),
+            "documents": records.documents(str(project.path)),
+            "older_documents": records.documents(str(project.path), "default", "261105-older"),
+            "document": records.document(str(project.path), REQUIREMENTS),
             "setup": {
                 "missing": aidlc_cli.read_state({}),
                 "unread": aidlc_cli.read_state({"version": None, "flags": None, "models": None}),
