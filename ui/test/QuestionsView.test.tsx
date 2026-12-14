@@ -9,6 +9,7 @@ const LIST = `/apps/aidlc-board/api/questions?project=${encodeURIComponent(PROJE
 const READ = `/apps/aidlc-board/api/questions/file?project=${encodeURIComponent(PROJECT)}&path=${encodeURIComponent(FILE.path)}`
 const ANSWER = '/apps/aidlc-board/api/questions/answer'
 const SETUP_STATE = `/apps/aidlc-board/api/setup?project=${encodeURIComponent(PROJECT)}`
+const PROGRESS_READ = `/apps/aidlc-board/api/progress?project=${encodeURIComponent(PROJECT)}`
 
 function refusal(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
@@ -55,7 +56,7 @@ describe('answering from the page', () => {
     expect(files.getByRole('button', { name: /requirements-analysis/ }).getAttribute('aria-current')).toBe('true')
     expect(files.getAllByText('未回答 1')).toHaveLength(2)
     expect(await screen.findByRole('heading', { name: '通知はいつ送りますか？' })).toBeTruthy()
-    expect(backend.get.mock.calls.map(([path]) => path).sort()).toEqual([LIST, READ, SETUP_STATE].sort())
+    expect(backend.get.mock.calls.map(([path]) => path).sort()).toEqual([LIST, READ, SETUP_STATE, PROGRESS_READ].sort())
   })
 
   it('sends the question number and the picked answer to the backend, for the file that was read', async () => {

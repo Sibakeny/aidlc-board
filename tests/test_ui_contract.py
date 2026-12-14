@@ -27,6 +27,7 @@ def backend_answers() -> str:
         data = {
             "files": records.question_files(str(project.path)),
             "file": records.question_file(str(project.path), QUESTIONS),
+            "progress": records.progress_records(str(project.path)),
             "setup": {
                 "missing": aidlc_cli.read_state({}),
                 "unread": aidlc_cli.read_state({"version": None, "flags": None, "models": None}),

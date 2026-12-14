@@ -53,12 +53,12 @@ MAX_MESSAGE_LENGTH = 500
 
 # The tools AI-DLC can be set up for, by the name `--harness` takes.
 HARNESSES = ("claude", "codex", "copilot", "cursor", "kiro", "kiro-ide", "opencode")
-# `kiro` is not one tool in every release. Up to 2.11.3 it is Kiro CLI on its v2
-# engine; after that it is Kiro (the IDE, and Kiro CLI on v3), which `kiro-ide`
-# names in every release. So `kiro` is offered only where it is known to mean
-# Kiro CLI, and the page can name what a person gets.
-KIRO_MEANS_KIRO_CLI = "kiro"
-KIRO_CLI_UP_TO = (2, 11, 3)
+# Two of the names are not one tool in every release, so each is offered only
+# by a release where the name the page shows for it is true:
+#   `kiro`      Kiro CLI on its v2 engine, up to 2.11.3. Later it is Kiro.
+#   `kiro-ide`  Kiro (the IDE, and Kiro CLI on v3), from 2.11.0. Before, the IDE alone.
+OFFERED_UP_TO = {"kiro": (2, 11, 3)}
+OFFERED_FROM = {"kiro-ide": (2, 11, 0)}
 VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)")
 # `--yes` says the folder is meant: the person picked it as the project. It chooses nothing else.
 PLAN = (("config", "--harness"), ("--dry-run", "--yes", "--json"))
@@ -304,7 +304,7 @@ def read_plan(printed: str | None) -> dict:
         counts = None
     actions = [action for action in (data.get("actions") if isinstance(data.get("actions"), list) else []) if isinstance(action, dict)]
     paths = [(action.get("action"), _text(action.get("path"))) for action in actions]
-    places = sorted({path.split("/")[0][:MAX_NAME_LENGTH] for action, path in paths if path and action in ("create", "update", "merge", "remove")})
+    places = sorted({_top(path)[:MAX_NAME_LENGTH] for action, path in paths if path and action in ("create", "update", "merge", "remove")})
     conflicts = [path[:MAX_NAME_LENGTH] for action, path in paths if path and action == "conflict"]
     return {
         "ok": answer["ok"],
@@ -314,6 +314,12 @@ def read_plan(printed: str | None) -> dict:
         "conflicts": conflicts[:MAX_LISTED],
         "ready": answer["ok"] is True and counts is not None and counts["conflict"] == 0 and _plan_token(printed) is not None,
     }
+
+
+def _top(path: str) -> str:
+    """The top name a path sits under. A path from the root keeps its slash, so it is not taken for one in the project."""
+    head, _, rest = path.partition("/")
+    return head or "/" + rest.lstrip("/").split("/")[0]
 
 
 def read_notes(printed: str | None) -> list[str]:
@@ -327,8 +333,16 @@ def read_notes(printed: str | None) -> list[str]:
 def offered_harnesses(version: str | None) -> list[str]:
     """The harnesses the page may offer for the tool of that version."""
     numbers = VERSION.fullmatch(version or "")
-    kiro_cli = numbers is not None and tuple(int(number) for number in numbers.groups()) <= KIRO_CLI_UP_TO
-    return [harness for harness in HARNESSES if kiro_cli or harness != KIRO_MEANS_KIRO_CLI]
+    release = tuple(int(number) for number in numbers.groups()) if numbers else None
+
+    def known(harness: str) -> bool:
+        first, last = OFFERED_FROM.get(harness), OFFERED_UP_TO.get(harness)
+        if first is None and last is None:
+            return True
+        # A version that cannot be read is not guessed at.
+        return release is not None and (first is None or release >= first) and (last is None or release <= last)
+
+    return [harness for harness in HARNESSES if known(harness)]
 
 
 def _plan_token(printed: str | None) -> str | None:

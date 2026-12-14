@@ -14,8 +14,9 @@ interface Props {
   onStale: () => void
 }
 
-// The tools by the names people know them by. The backend offers `kiro` only
-// where it means Kiro CLI. One it offers that is not named here is shown by its own name.
+// The tools by the names people know them by. The backend offers `kiro` and
+// `kiro-ide` only for an `aidlc` where these names are true. One it offers
+// that is not named here is shown by its own name.
 const NAMES: Record<string, string> = {
   claude: 'Claude Code',
   codex: 'Codex CLI',

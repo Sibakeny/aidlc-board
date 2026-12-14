@@ -17,6 +17,12 @@ are rewritten to `/work/demo`.
 | `plan-conflict.json` | A folder that holds a person's own `.claude/agents/aidlc-developer-agent.md` | `aidlc config --harness claude --dry-run --yes --json` (exit code 4) |
 | `plan-changed.json` | A `.gitignore` written between the dry run and this | `aidlc config --harness claude --plan-token <token> --yes --json` (exit code 4) |
 
+| `state.md` | A piece of work made with `aidlc engine intent create --scope mvp --arguments '<what to build>' --label room-booking`, then four boxes set with `aidlc engine state checkbox feasibility=skipped intent-capture=awaiting-approval scope-definition=revising rough-mockups=completed` | none: it is the `aidlc-state.md` the tool wrote for that work |
+| `status.txt` | The same work | `aidlc engine status` |
+
+`status.txt` is how the tool itself counts the stages of `state.md`
+("Completion: 1/18 stages"); the app's count has to agree with it.
+
 `set-scope.json` and `set-preset.json` leave the folder in the `chosen-*.json` state.
 `install.json` leaves it in the `fresh-*.json` state. The dry runs and the two
 refusals write nothing.

@@ -151,12 +151,12 @@ X. Other (please specify)
 | `codex` | Codex CLI |
 | `copilot` | GitHub Copilot |
 | `cursor` | Cursor |
-| `kiro-ide` | Kiro（Kiro IDE、Kiro CLI v3） |
+| `kiro-ide` | Kiro（Kiro IDE、Kiro CLI v3）。`aidlc` が 2.11.0 からのときだけ出す |
 | `opencode` | opencode |
 | `kiro` | Kiro CLI（v2）。`aidlc` が 2.11.3 までのときだけ出す |
 
 - 一覧に無いツールは 400 で断る。余分な項目も断る。何も走らせない。
-- `kiro` の意味は版で変わる。2.11.3 までは Kiro CLI（v2）、そのあとは Kiro。意味が確かな版でだけ出す。それ以外の版では 400 で断る。
+- `kiro` と `kiro-ide` の意味は版で変わる。`kiro` は 2.11.3 までは Kiro CLI（v2）、そのあとは Kiro。`kiro-ide` は 2.11.0 より前は Kiro IDE だけ。画面の名前が正しい版でだけ出す。それ以外の版と、版が読めないときは 400 で断る。
 - 合い言葉（plan token）は、2 で `aidlc` が出した値。バックエンドが 10 分だけ覚え、1 回だけ使う。画面には渡さない。要求からも受け取らない。
 - 2 のあとでフォルダの中身が変わっていたら、`aidlc` が 3 を断る。何も書かれない。もう一度 2 から。
 - 人が作った同じ名前のファイルがあれば、`aidlc` が断る。画面は導入のボタンを出さず、そのファイルの名前を出す。
@@ -197,6 +197,42 @@ X. Other (please specify)
 - 出すのは、AI-DLC が導入済みと読めたプロジェクトだけ。
 - 返ったチャットのフォルダが、頼んだフォルダと同じときだけ送る。違うとき・無いときは送らず、文を下書きとしてチャットに置く。
 - 画面が持つチャットの権限は `=/api/chat/slots` だけ。個々のチャットの中身には届かない。
+
+## 進みぐあいの読み方
+
+`GET /api/progress?project=<フォルダ>`。読むだけ。`aidlc` は走らせない。何も書かない。
+
+読むのは作業（record）ごとの `<record>/aidlc-state.md`。作業は新しい順に並べる（フォルダ名の頭の日付）。
+
+| 節 | 読む行 | 取るもの |
+|---|---|---|
+| `## Project Information` | `- **Project**:`、`- **Scope**:`、`- **Start Date**:` | 作るもの、スコープ、始めた日 |
+| `## Phase Progress` | `- **<フェーズ>**: <状態>` | フェーズごとの状態（`Pending` / `Active` / `Verified` / `Skipped`） |
+| `## Stage Progress` | `### <フェーズ> PHASE`、`- [<箱>] <段階> — <計画>` | 段階ごとの状態と計画 |
+| `## Current Status` | `Lifecycle Phase`、`Current Stage`、`Next Stage`、`Status`、`Last Updated` | 今の段階 |
+| `## Runtime State` | `Active Unit`、`Unit Stage`、`Unit State` | 今のユニット（あるとき） |
+
+段階の行は、AI-DLC 自身が読むのと同じ形で読む。箱が状態、長い線（—）の後ろが計画。
+
+| 箱 | 計画 | 画面の言葉 | やる段階に数えるか |
+|---|---|---|---|
+| `[x]` | どちらでも | 済み | 数える（済みにも数える） |
+| `[-]` | `EXECUTE` | 進行中 | 数える |
+| `[?]` | `EXECUTE` | 承認待ち | 数える |
+| `[R]` | `EXECUTE` | 直し中 | 数える |
+| `[ ]` | `EXECUTE` | これから | 数える |
+| `[ ]` | `SKIP` | やらない（計画が外した） | 数えない |
+| `[S]` | どちらでも | 飛ばした（進める途中で） | 数えない |
+
+- 準備（`INITIALIZATION`）の段階は一覧に出すが、数えない。作業を作ったときに済むものだから。
+- 「やる段階 N のうち M が済み」は、`aidlc` 自身の状態表示（`Completion: M/N stages`）と同じ数え方。N は上の表で「数える」段階の数。M は、そのうち箱が `[x]` の数。
+- ファイルの `Total Stages` の行とは違う数になる。あの行は、準備と `[S]` も入れた `EXECUTE` の行の数。
+- 計画が変わって通りすぎた段階を、`aidlc` は数から外す。画面は外さない（それを決める記録を読まないから）。
+- 「今の作業」は AI-DLC の目印のファイルで決める。`aidlc/active-space`（無ければ `default`）と `aidlc/spaces/<space>/intents/active-intent`。
+- 目印が、読める作業を指していないとき: その space の作業が 1 つだけならそれ。ほかは「今の作業」なし（画面は一番新しい作業を出す）。
+- 同じ名前の節や行が 2 つあれば、最初のものだけ読む。形に合わない行は読まない。推測で埋めない。
+- 画面が言葉を持たない段階やフェーズの名前は、ファイルに書いてあるまま出す。
+- リンクをたどった先が `aidlc/` の外なら読まない。
 
 ## 仮定
 

@@ -1,0 +1,142 @@
+"""Read how far a piece of AI-DLC work has come, from its `aidlc-state.md`.
+
+AI-DLC writes that file; this module only reads its text, and has no file or
+network access of its own. Four parts are read:
+
+    ## Project Information
+    - **Project**: what is being built
+    - **Scope**: mvp
+
+    ## Phase Progress
+    - **Ideation**: Active            <- Pending, Active, Verified or Skipped
+
+    ## Stage Progress
+    ### IDEATION PHASE
+    - [x] intent-capture — EXECUTE    <- the box says how far the stage is,
+    - [ ] market-research — SKIP         the word after the long dash is the plan
+
+    ## Current Status
+    - **Current Stage**: feasibility
+
+A stage line is read the way AI-DLC itself reads it: `- [<box>] <name> — <plan>`.
+
+    box  [ ] pending   [-] in-progress   [?] awaiting-approval
+         [R] revising  [x] completed     [S] skipped (while the work ran)
+    plan EXECUTE: the stage is part of this work.  SKIP: the plan leaves it out.
+
+A stage the plan leaves out keeps its `[ ]` box, so "left out" is the plan
+and "skipped" is the box. What is not there, or not in this shape, is left
+out of the answer; nothing is guessed.
+
+The count is the one `aidlc`'s own status gives ("Completion: 4/18 stages"):
+the stages after Initialization that are done, or that the plan runs and
+nobody skipped. Initialization is setup, done when the work was created, and
+stays out of the count.
+"""
+from __future__ import annotations
+
+import re
+
+BOXES = {" ": "pending", "-": "in-progress", "?": "awaiting-approval", "R": "revising", "x": "completed", "S": "skipped"}
+PLANS = {"EXECUTE": "execute", "SKIP": "skip"}
+PHASE_STATUSES = ("pending", "active", "verified", "skipped")
+SETUP_PHASE = "initialization"
+
+MAX_STAGES = 200
+MAX_PHASES = 20
+MAX_TITLE_LENGTH = 300
+MAX_WORD_LENGTH = 100
+
+_LINE_END = re.compile(r"\r\n|\n|\r")
+_SECTION = re.compile(r"## +(.*?)\s*")
+_PHASE = re.compile(r"### +(.*?)\s+PHASE\s*")
+_STAGE = re.compile(r"- \[([ xSR?-])\] (\S+)\s*—\s*(.*)")
+_FIELD = re.compile(r"- \*\*(.+?)\*\*:[ \t]*(.*?)\s*")
+_PLAN = re.compile(r"(EXECUTE|SKIP)\b")
+
+
+def read(text: str) -> dict:
+    """The progress a state file records, in the shape the page shows."""
+    sections = _sections(text)
+    about = _fields(sections.get("Project Information", []))
+    now = _fields(sections.get("Current Status", []))
+    run = _fields(sections.get("Runtime State", []))
+    stages = _stages(sections.get("Stage Progress", []))
+    to_do = [stage for stage in stages if _counted(stage)]
+    unit = _cut(run.get("Active Unit"))
+    return {
+        "title": _cut(about.get("Project"), MAX_TITLE_LENGTH),
+        "scope": _cut(about.get("Scope")),
+        "started": _cut(about.get("Start Date")),
+        "phases": _phases(sections.get("Phase Progress", [])),
+        "stages": stages,
+        "counts": {"planned": len(to_do), "completed": sum(1 for stage in to_do if stage["state"] == "completed")},
+        "current": {
+            "phase": _cut(now.get("Lifecycle Phase")).lower(),
+            "stage": _cut(now.get("Current Stage")),
+            "next": _cut(now.get("Next Stage")),
+            "status": _cut(now.get("Status")),
+            "updated": _cut(now.get("Last Updated")),
+        },
+        # The unit of work Construction is on, when the work is split into units.
+        "unit": {"name": unit, "stage": _cut(run.get("Unit Stage")), "state": _cut(run.get("Unit State"))} if unit else None,
+    }
+
+
+def _sections(text: str) -> dict[str, list[str]]:
+    """The lines under each `## ` heading. The first section of a name is the one that counts."""
+    sections: dict[str, list[str]] = {}
+    lines: list[str] | None = None
+    for line in _LINE_END.split(text):
+        heading = _SECTION.fullmatch(line)
+        if heading:
+            lines = [] if heading[1] not in sections else None
+            if lines is not None:
+                sections[heading[1]] = lines
+        elif lines is not None:
+            lines.append(line)
+    return sections
+
+
+def _fields(lines: list[str]) -> dict[str, str]:
+    """The `- **Name**: value` lines of a section. The first line of a name is the one that counts."""
+    fields: dict[str, str] = {}
+    for line in lines:
+        field = _FIELD.fullmatch(line)
+        if field:
+            fields.setdefault(field[1], field[2])
+    return fields
+
+
+def _phases(lines: list[str]) -> list[dict]:
+    phases = []
+    for name, status in _fields(lines).items():
+        status = status.lower()
+        phases.append({"name": _cut(name).lower(), "status": status if status in PHASE_STATUSES else ""})
+    return phases[:MAX_PHASES]
+
+
+def _stages(lines: list[str]) -> list[dict]:
+    stages: list[dict] = []
+    phase = ""
+    for line in lines:
+        heading = _PHASE.fullmatch(line)
+        if heading:
+            phase = _cut(heading[1]).lower()
+            continue
+        stage = _STAGE.fullmatch(line)
+        if stage and len(stages) < MAX_STAGES:
+            plan = _PLAN.match(stage[3])
+            stages.append({"phase": phase, "name": _cut(stage[2]), "state": BOXES[stage[1]], "plan": PLANS[plan[1]] if plan else ""})
+    return stages
+
+
+def _counted(stage: dict) -> bool:
+    """A stage of the work itself: after the setup, and done or still to be run."""
+    if stage["phase"] == SETUP_PHASE:
+        return False
+    return stage["state"] == "completed" or (stage["plan"] == "execute" and stage["state"] != "skipped")
+
+
+def _cut(value: str | None, length: int = MAX_WORD_LENGTH) -> str:
+    return (value or "")[:length]

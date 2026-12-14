@@ -68,5 +68,23 @@ export const STYLES = `
 .ab-start textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }
 .ab-start .ab-foot { margin-top: 4px; }
 .ab-start p { margin: 4px 0 0; }
+.ab-progress { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }
+.ab-progress p { margin: 8px 0 0; font-size: 13px; }
+.ab-progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ab-progress-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }
+.ab-progress select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.ab-progress progress { width: 160px; max-width: 100%; height: 8px; vertical-align: middle; accent-color: var(--accent); }
+.ab-phases { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0; margin: 10px 0 0; font-size: 13px; }
+.ab-phases li { display: flex; align-items: center; gap: 6px; }
+.ab-phases li[aria-current="step"] { font-weight: 600; }
+.ab-progress details { margin-top: 10px; font-size: 13px; }
+.ab-progress summary { cursor: pointer; color: var(--muted); }
+.ab-stages h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.ab-stages ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 12px; }
+.ab-stage { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; }
+.ab-stage[aria-current="step"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }
+.ab-stage-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ab-stage[data-kind="left"] .ab-stage-name, .ab-stage[data-kind="skipped"] .ab-stage-name { color: var(--muted); }
+.ab-stage-slug { font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

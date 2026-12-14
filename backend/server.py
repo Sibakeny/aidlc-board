@@ -9,6 +9,7 @@ forwards it here as `/api/<path>`, signed.
     GET  /api/questions             ?project=<folder>: the project's question files
     GET  /api/questions/file        ?project=<folder>&path=<file>: one file's items
     POST /api/questions/answer      {project, path, version, id, selected, note}
+    GET  /api/progress              ?project=<folder>: how far each piece of work has come
     GET  /api/setup                 ?project=<folder>: how AI-DLC is set up there
     POST /api/setup/choices         {project, scope?, preset?}: record the default scope, the model preset
     GET  /api/setup/plan            ?project=<folder>&harness=<name>: what setting AI-DLC up would write
@@ -44,6 +45,7 @@ ROUTES = {
     "/api/questions": "GET",
     "/api/questions/file": "GET",
     "/api/questions/answer": "POST",
+    "/api/progress": "GET",
     "/api/setup": "GET",
     "/api/setup/choices": "POST",
     "/api/setup/plan": "GET",
@@ -122,6 +124,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/questions/answer":
             person_only()
             return records.answer(**_answer_request(body))
+        if url.path == "/api/progress":
+            project = _one(query, "project")
+            return {"project": project, "records": records.progress_records(project)}
         if url.path == "/api/setup":
             person_only()  # this runs the aidlc tool
             return self.server.cli.state(_one(query, "project"))

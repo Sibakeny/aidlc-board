@@ -42,6 +42,37 @@ export interface QuestionFile extends FileSummary {
   items: Item[]
 }
 
+/** How far one stage is: AI-DLC's own words for the six boxes of `aidlc-state.md`. */
+export type StageState = 'pending' | 'in-progress' | 'awaiting-approval' | 'revising' | 'completed' | 'skipped'
+
+export interface Stage {
+  /** The phase the stage belongs to, in lower case; empty when the file names none. */
+  phase: string
+  name: string
+  state: StageState
+  /** The plan for the stage: run it, leave it out, or (empty) not readable. */
+  plan: 'execute' | 'skip' | ''
+}
+
+/** One piece of work and how far it has come, read from its `aidlc-state.md`. See backend/progress.py. */
+export interface Progress {
+  space: string
+  /** The folder of the piece of work: `<YYMMDD>-<label>`. */
+  intent: string
+  /** The piece of work AI-DLC is on now, on this machine. */
+  active: boolean
+  title: string
+  scope: string
+  started: string
+  phases: Array<{ name: string; status: 'pending' | 'active' | 'verified' | 'skipped' | '' }>
+  stages: Stage[]
+  /** Of the stages this work runs: how many there are, and how many are done. */
+  counts: { planned: number; completed: number }
+  current: { phase: string; stage: string; next: string; status: string; updated: string }
+  /** The unit of work Construction is on, when the work is split into units. */
+  unit: { name: string; stage: string; state: string } | null
+}
+
 /** How AI-DLC is set up in a project, as the `aidlc` tool reports it. See backend/aidlc_cli.py. */
 export interface SetupState {
   /** The `aidlc` tool on this machine. */
