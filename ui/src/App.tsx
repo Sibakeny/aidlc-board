@@ -81,6 +81,8 @@ export default function AidlcBoard() {
   const open = (path: string) => {
     setProject(path)
     setPicking(false)
+    // An answer went to a chat of the project left behind: the next project's chat tab is not led by it.
+    setSent(null)
     try {
       window.localStorage.setItem(REMEMBERED, path)
     } catch {
