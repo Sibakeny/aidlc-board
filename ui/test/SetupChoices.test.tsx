@@ -133,7 +133,9 @@ describe('choosing the scope and the model preset', () => {
       render(<SetupPanel project={PROJECT} board={{ setup: async () => state } as unknown as Board} />)
       await screen.findByText('AI-DLC')
       expect(screen.queryByText('設定を変える')).toBeNull()
-      expect(screen.queryByRole('radio')).toBeNull()
+      expect(screen.queryByRole('group', { name: 'スコープ' })).toBeNull()
+      expect(screen.queryByRole('radio', { name: /^poc/ })).toBeNull()
+      expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
       cleanup()
     }
   })

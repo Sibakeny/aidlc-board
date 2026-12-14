@@ -225,7 +225,15 @@
           "balanced",
           "minimal"
         ]
-      }
+      },
+      "harnesses": [
+        "claude",
+        "codex",
+        "copilot",
+        "cursor",
+        "kiro-ide",
+        "opencode"
+      ]
     },
     "unread": {
       "cli": {
@@ -266,7 +274,15 @@
           "balanced",
           "minimal"
         ]
-      }
+      },
+      "harnesses": [
+        "claude",
+        "codex",
+        "copilot",
+        "cursor",
+        "kiro-ide",
+        "opencode"
+      ]
     },
     "absent": {
       "cli": {
@@ -303,7 +319,16 @@
           "balanced",
           "minimal"
         ]
-      }
+      },
+      "harnesses": [
+        "claude",
+        "codex",
+        "copilot",
+        "cursor",
+        "kiro",
+        "kiro-ide",
+        "opencode"
+      ]
     },
     "fresh": {
       "cli": {
@@ -425,7 +450,16 @@
           "balanced",
           "minimal"
         ]
-      }
+      },
+      "harnesses": [
+        "claude",
+        "codex",
+        "copilot",
+        "cursor",
+        "kiro",
+        "kiro-ide",
+        "opencode"
+      ]
     },
     "chosen": {
       "cli": {
@@ -547,7 +581,16 @@
           "balanced",
           "minimal"
         ]
-      }
+      },
+      "harnesses": [
+        "claude",
+        "codex",
+        "copilot",
+        "cursor",
+        "kiro",
+        "kiro-ide",
+        "opencode"
+      ]
     }
   },
   "results": {
@@ -562,6 +605,393 @@
     "unread": {
       "ok": null,
       "message": ""
+    }
+  },
+  "plans": {
+    "ready": {
+      "harness": "claude",
+      "ok": true,
+      "message": "config plan for /work/demo: create=360 update=0 merge=0 preserve=1 remove=0 conflict=0",
+      "counts": {
+        "create": 360,
+        "update": 0,
+        "merge": 0,
+        "preserve": 1,
+        "remove": 0,
+        "conflict": 0
+      },
+      "places": [
+        ".claude",
+        ".gitignore",
+        "aidlc"
+      ],
+      "conflicts": [],
+      "ready": true
+    },
+    "conflict": {
+      "harness": "claude",
+      "ok": false,
+      "message": "1 config conflict(s): .claude/agents/aidlc-developer-agent.md (locally modified or unowned)",
+      "counts": {
+        "create": 358,
+        "update": 0,
+        "merge": 0,
+        "preserve": 1,
+        "remove": 0,
+        "conflict": 1
+      },
+      "places": [
+        ".claude",
+        ".gitignore",
+        "aidlc"
+      ],
+      "conflicts": [
+        ".claude/agents/aidlc-developer-agent.md"
+      ],
+      "ready": false
+    },
+    "unread": {
+      "harness": "claude",
+      "ok": null,
+      "message": "",
+      "counts": null,
+      "places": [],
+      "conflicts": [],
+      "ready": false
+    }
+  },
+  "installs": {
+    "done": {
+      "result": {
+        "harness": "claude",
+        "ok": true,
+        "message": "configured /work/demo for Claude Code 2.11.3; next: open Claude Code in this project (if it is already open in this folder, exit it and start it again) and run `/aidlc --doctor`",
+        "notes": []
+      },
+      "state": {
+        "cli": {
+          "found": true,
+          "version": "2.11.3"
+        },
+        "installed": true,
+        "harness": "claude",
+        "scope": {
+          "value": null,
+          "source": "shipped default"
+        },
+        "models": {
+          "preset": null,
+          "agents": [
+            {
+              "agent": "architect",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "architecture-reviewer",
+              "group": "reviewing",
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "agent": "aws-platform",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "compliance",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "composer",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "delivery",
+              "group": "writing-up",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "design",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "developer",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "devsecops",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "operations",
+              "group": "writing-up",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "pipeline-deploy",
+              "group": "writing-up",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "product",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "product-lead",
+              "group": "reviewing",
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "agent": "quality",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            }
+          ]
+        },
+        "problems": [],
+        "choices": {
+          "scope": [
+            "express",
+            "poc",
+            "bugfix",
+            "refactor",
+            "security-patch",
+            "mvp",
+            "feature",
+            "infra",
+            "classic",
+            "workshop",
+            "enterprise"
+          ],
+          "preset": [
+            "thorough",
+            "balanced",
+            "minimal"
+          ]
+        },
+        "harnesses": [
+          "claude",
+          "codex",
+          "copilot",
+          "cursor",
+          "kiro",
+          "kiro-ide",
+          "opencode"
+        ]
+      }
+    },
+    "changed": {
+      "result": {
+        "harness": "claude",
+        "ok": false,
+        "message": "config plan changed after approval; run aidlc config --dry-run again",
+        "notes": []
+      },
+      "state": {
+        "cli": {
+          "found": true,
+          "version": "2.11.3"
+        },
+        "installed": false,
+        "harness": null,
+        "scope": {
+          "value": null,
+          "source": ""
+        },
+        "models": {
+          "preset": null,
+          "agents": []
+        },
+        "problems": [],
+        "choices": {
+          "scope": [
+            "express",
+            "poc",
+            "bugfix",
+            "refactor",
+            "security-patch",
+            "mvp",
+            "feature",
+            "infra",
+            "classic",
+            "workshop",
+            "enterprise"
+          ],
+          "preset": [
+            "thorough",
+            "balanced",
+            "minimal"
+          ]
+        },
+        "harnesses": [
+          "claude",
+          "codex",
+          "copilot",
+          "cursor",
+          "kiro",
+          "kiro-ide",
+          "opencode"
+        ]
+      }
+    },
+    "unread": {
+      "result": {
+        "harness": "claude",
+        "ok": null,
+        "message": "",
+        "notes": []
+      },
+      "state": {
+        "cli": {
+          "found": true,
+          "version": "2.11.3"
+        },
+        "installed": true,
+        "harness": "claude",
+        "scope": {
+          "value": null,
+          "source": "shipped default"
+        },
+        "models": {
+          "preset": null,
+          "agents": [
+            {
+              "agent": "architect",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "architecture-reviewer",
+              "group": "reviewing",
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "agent": "aws-platform",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "compliance",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "composer",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "delivery",
+              "group": "writing-up",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "design",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "developer",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "devsecops",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "operations",
+              "group": "writing-up",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "pipeline-deploy",
+              "group": "writing-up",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "product",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            },
+            {
+              "agent": "product-lead",
+              "group": "reviewing",
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "agent": "quality",
+              "group": "deciding",
+              "model": "inherit",
+              "effort": ""
+            }
+          ]
+        },
+        "problems": [],
+        "choices": {
+          "scope": [
+            "express",
+            "poc",
+            "bugfix",
+            "refactor",
+            "security-patch",
+            "mvp",
+            "feature",
+            "infra",
+            "classic",
+            "workshop",
+            "enterprise"
+          ],
+          "preset": [
+            "thorough",
+            "balanced",
+            "minimal"
+          ]
+        },
+        "harnesses": [
+          "claude",
+          "codex",
+          "copilot",
+          "cursor",
+          "kiro",
+          "kiro-ide",
+          "opencode"
+        ]
+      }
     }
   }
 }

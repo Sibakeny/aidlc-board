@@ -30,9 +30,9 @@ export function StartPanel({ project, chats }: Props) {
     setProblem(null)
     setDraft(false)
     try {
-      const how = await chats.begin(project, wish)
-      if (how === 'draft') setDraft(true)
-      else setWish('')
+      // The words stay in the box. When the dashboard opens the chat this page
+      // goes away; when it does not (a hidden page), nothing is lost.
+      if ((await chats.begin(project, wish)) === 'draft') setDraft(true)
     } catch (error) {
       const refused = failure(error)
       setProblem(REFUSALS[refused.code] ?? refused.message)
@@ -65,7 +65,7 @@ export function StartPanel({ project, chats }: Props) {
       ) : null}
       {draft ? (
         <p className="ab-warn" role="alert">
-          チャットにプロジェクトが付きませんでした。文は送っていません。チャットでプロジェクトを選んでから、送ってください。
+          チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。
         </p>
       ) : null}
     </form>

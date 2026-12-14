@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
-from fake_aidlc import calls_made, changing, choosing_aidlc, fake_aidlc  # noqa: E402
+from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded  # noqa: E402
 from project import QUESTIONS, SampleProject  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
@@ -91,6 +91,8 @@ class BasicsTest(BackendCase):
         self.assertEqual(self.call("GET", "/api/questions/answer")[0], 405)
         self.assertEqual(self.call("POST", "/api/setup", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/setup/choices")[0], 405)
+        self.assertEqual(self.call("POST", "/api/setup/plan", {})[0], 405)
+        self.assertEqual(self.call("GET", "/api/setup/install")[0], 405)
 
 
 class GatewayOnlyTest(BackendCase):
@@ -377,6 +379,161 @@ class ChoicesTest(BackendCase):
         self.assertIn("installed scopes", body["results"][0]["message"])
 
 
+class InstallTest(BackendCase):
+    """Setting AI-DLC up from the page. Each test has its own stand-in, in a folder without AI-DLC."""
+
+    def setUp(self):
+        tools = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
+        self.addCleanup(tools.cleanup)
+        self.tools = Path(tools.name).resolve()
+        self.addCleanup(setattr, self.httpd, "cli", self.httpd.cli)
+        self.project = str(self.enterContext(SampleProject()).path)
+        self.stand_in()
+        self.dry_run = ["config", "--harness", "claude", "--dry-run", "--yes", "--json"]
+        self.apply = ["config", "--harness", "claude", "--plan-token", plan_token(), "--yes", "--json"]
+
+    def stand_in(self, state="absent", home=None, **changes):
+        program, self.tool_calls = installing_aidlc(self.tools, state, **changes)
+        self.httpd.cli = self.server_module.aidlc_cli.Cli(program, home=home or self.tools / "home")
+
+    def plan(self, harness="claude", project=None, **options):
+        return self.call("GET", f"/api/setup/plan?project={quote(project or self.project)}&harness={quote(harness)}", **options)
+
+    def install(self, data=None, **options):
+        return self.call("POST", "/api/setup/install", {"project": self.project, "harness": "claude"} if data is None else data, **options)
+
+    def test_shows_the_plan_then_sets_up_as_planned(self):
+        status, plan = self.plan()
+        self.assertEqual(status, 200)
+        self.assertEqual((plan["harness"], plan["ready"], plan["counts"]["create"], plan["conflicts"]), ("claude", True, 360, []))
+        self.assertEqual(plan["places"], [".claude", ".gitignore", "aidlc"])
+        self.assertEqual(changing(self.tool_calls), [self.dry_run])  # nothing is written yet
+
+        status, body = self.install()
+        self.assertEqual(status, 200)
+        self.assertEqual((body["result"]["harness"], body["result"]["ok"]), ("claude", True))
+        self.assertEqual((body["state"]["installed"], body["state"]["harness"]), (True, "claude"))
+        self.assertEqual(changing(self.tool_calls), [self.dry_run, self.apply])
+        self.assertEqual({call["cwd"] for call in calls_made(self.tool_calls)}, {self.project})
+
+    def test_the_state_lists_the_harnesses_the_page_may_offer(self):
+        status, body = self.call("GET", f"/api/setup?project={quote(self.project)}")
+        self.assertEqual((status, body["installed"]), (200, False))
+        self.assertEqual(body["harnesses"], ["claude", "codex", "copilot", "cursor", "kiro", "kiro-ide", "opencode"])
+
+    def test_only_the_person_at_the_dashboard_plans_or_sets_up(self):
+        self.assertEqual(self.plan()[0], 200)  # so a plan is there to apply
+        before = len(calls_made(self.tool_calls))
+        for kind in ("agent-tool", "app-token", "none", None):
+            for ask in (self.plan, self.install):
+                with self.subTest(caller=kind, ask=ask.__name__):
+                    status, body = ask(kind=kind)
+                    self.assertEqual((status, body["error"]), (403, "person_only"))
+        self.assertEqual((self.plan(sign=False)[0], self.install(sign=False)[0]), (401, 401))
+        self.assertEqual(len(calls_made(self.tool_calls)), before)  # nothing was run
+
+    def test_a_harness_that_is_not_listed_is_400_and_nothing_runs(self):
+        for harness in ("nonesuch", "", "claude; touch pwned", "claude --force", "--force", "Claude", " claude", "kiro-v2", "$(id)"):
+            with self.subTest(harness=harness):
+                status, body = self.plan(harness)
+                self.assertEqual((status, body["error"]), (400, "bad_request"))
+                status, body = self.install({"project": self.project, "harness": harness})
+                self.assertEqual((status, body["error"]), (400, "bad_request"))
+        self.assertEqual(calls_made(self.tool_calls), [])
+
+    def test_a_request_of_another_shape_is_400_and_nothing_runs(self):
+        token = plan_token()
+        requests = [
+            {"project": self.project},
+            {"harness": "claude"},
+            {"project": self.project, "harness": ["claude"]},
+            {"project": self.project, "harness": None},
+            {"project": self.project, "harness": 7},
+            {"project": 7, "harness": "claude"},
+            {"project": self.project, "harness": "claude", "force": True},
+            {"project": self.project, "harness": "claude", "planToken": token},
+            {"project": self.project, "harness": "claude", "token": token},
+            {"project": self.project, "harness": "claude", "scope": "poc"},
+            ["claude"],
+            b"not json",
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                status, body = self.install(request)
+                self.assertEqual((status, body["error"]), (400, "bad_request"))
+        self.assertEqual(self.install({"project": "relative", "harness": "claude"})[0], 400)
+        self.assertEqual(self.install({"project": self.project + "/missing", "harness": "claude"})[0], 404)
+        target = "/api/setup/plan"
+        self.assertEqual(self.call("GET", target)[0], 400)
+        self.assertEqual(self.call("GET", f"{target}?project={quote(self.project)}")[0], 400)
+        self.assertEqual(self.call("GET", f"{target}?harness=claude")[0], 400)
+        self.assertEqual(self.call("GET", f"{target}?project={quote(self.project)}&harness=claude&harness=codex")[0], 400)
+        self.assertEqual(self.plan(project="relative")[0], 400)
+        self.assertEqual(self.plan(project=self.project + "/missing")[0], 404)
+        self.assertEqual(calls_made(self.tool_calls), [])
+
+    def test_the_token_is_the_tools_own_never_the_requests(self):
+        forged = "sha256:" + "0" * 64
+        target = f"/api/setup/plan?project={quote(self.project)}&harness=claude&planToken={quote(forged)}&token={quote(forged)}&force=1"
+        self.assertEqual(self.call("GET", target)[0], 200)
+        self.assertEqual(self.install({"project": self.project, "harness": "claude", "planToken": forged})[0], 400)
+        self.assertEqual(self.install()[0], 200)
+        made = changing(self.tool_calls)
+        self.assertEqual(made, [self.dry_run, self.apply])
+        self.assertNotIn(forged, json.dumps(calls_made(self.tool_calls)))
+
+    def test_setting_up_without_a_plan_is_409(self):
+        status, body = self.install()
+        self.assertEqual((status, body["error"]), (409, "no_plan"))
+        self.assertEqual(changing(self.tool_calls), [])
+
+    def test_a_project_that_is_set_up_already_is_409(self):
+        self.stand_in("fresh")
+        for ask in (self.plan, self.install):
+            with self.subTest(ask=ask.__name__):
+                status, body = ask()
+                self.assertEqual((status, body["error"]), (409, "already_set_up"))
+        self.assertEqual(changing(self.tool_calls), [])
+
+    def test_a_state_that_cannot_be_read_is_409(self):
+        self.stand_in(**{"config flags --show --json": "x", "config models --show --json": None})
+        for ask in (self.plan, self.install):
+            with self.subTest(ask=ask.__name__):
+                status, body = ask()
+                self.assertEqual((status, body["error"]), (409, "state_unread"))
+        self.assertEqual(changing(self.tool_calls), [])
+
+    def test_the_home_folder_is_409_and_nothing_runs(self):
+        self.stand_in(home=self.project)
+        for ask in (self.plan, self.install):
+            with self.subTest(ask=ask.__name__):
+                status, body = ask()
+                self.assertEqual((status, body["error"]), (409, "home_folder"))
+        self.assertEqual(calls_made(self.tool_calls), [])
+
+    def test_a_change_in_progress_makes_setting_up_409(self):
+        self.assertEqual(self.plan()[0], 200)
+        with self.httpd.cli._changing, mock.patch.object(self.server_module.aidlc_cli, "CHANGE_WAIT_SECONDS", 0.2):
+            status, body = self.install()
+        self.assertEqual((status, body["error"]), (409, "busy"))
+        self.assertEqual(changing(self.tool_calls), [self.dry_run])
+
+    def test_a_plan_with_a_conflict_is_shown_and_cannot_be_applied(self):
+        self.stand_in(**{"config --harness claude --dry-run --yes --json": recorded("plan-conflict.json")})
+        status, plan = self.plan()
+        self.assertEqual((status, plan["ok"], plan["ready"]), (200, False, False))
+        self.assertEqual(plan["conflicts"], [".claude/agents/aidlc-developer-agent.md"])
+        self.assertEqual(self.install()[1]["error"], "no_plan")
+        self.assertEqual(changing(self.tool_calls), [self.dry_run])
+
+    def test_the_tools_refusal_comes_back_as_a_result(self):
+        self.stand_in(**{APPLY.format("claude", plan_token()): recorded("plan-changed.json")})
+        self.assertEqual(self.plan()[0], 200)
+        status, body = self.install()
+        self.assertEqual((status, body["result"]["ok"], body["state"]["installed"]), (200, False, False))
+        self.assertIn("config plan changed after approval", body["result"]["message"])
+
+
 class NoToolTest(BackendCase):
     tool_state = None
 
@@ -390,6 +547,14 @@ class NoToolTest(BackendCase):
         with SampleProject() as project:
             status, body = self.call("POST", "/api/setup/choices", {"project": str(project.path), "scope": "poc"})
         self.assertEqual((status, body["error"]), (409, "not_set_up"))
+
+    def test_ai_dlc_cannot_be_set_up_without_the_tool(self):
+        with SampleProject() as project:
+            path = str(project.path)
+            status, body = self.call("GET", f"/api/setup/plan?project={quote(path)}&harness=claude")
+            self.assertEqual((status, body["error"]), (409, "no_tool"))
+            status, body = self.call("POST", "/api/setup/install", {"project": path, "harness": "claude"})
+            self.assertEqual((status, body["error"]), (409, "no_tool"))
 
 
 if __name__ == "__main__":

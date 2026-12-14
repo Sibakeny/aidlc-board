@@ -13,6 +13,9 @@ next, is in [docs/spec.md](docs/spec.md).
 - Saving rewrites that question's `[Answer]:` line and nothing else.
 - The page says how AI-DLC is set up in the project: set up or not, the default
   scope, the model preset, and each agent's model and effort.
+- Where AI-DLC is not set up yet, set it up from the page: pick the AI tool it
+  is for, look at what would be written, then press install. Only what you
+  looked at is written, and none of your own files is replaced.
 - Pick the default scope and the model preset from a list and save: the `aidlc`
   tool records them in the project's settings.
 - Write what you want to build and press start: the page opens a new chat on
@@ -27,7 +30,7 @@ next, is in [docs/spec.md](docs/spec.md).
 | Backend | `backend/server.py` | Listens on `127.0.0.1` only. Kiro Crew forwards `/apps/aidlc-board/api/<path>` to it as `/api/<path>`. |
 | Question files | `backend/questions.py` | Reads a question file and changes one answer line. No file or network access of its own. |
 | Project files | `backend/records.py` | Finds, reads and writes question files, only inside `<project>/aidlc/`. |
-| Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, and two that record a choice. The one word a request adds to a command is a value from that command's list. |
+| Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder is refused. |
 | Start | `ui/src/chats.ts` | Opens a chat on the project (`POST /api/chat/slots`, the one dashboard chat path the app may call) and hands your words to the dashboard's chat. The words never reach this app's backend. |
 | Caller check | `backend/proxy_auth.py` | Accepts only requests Kiro Crew signed. Answering a question and running `aidlc` also need the person's own dashboard session, so an agent cannot do either through the app. |
 

@@ -55,7 +55,8 @@ describe('starting from what you want to build', () => {
     await waitFor(() => expect(launches).toHaveLength(1))
     expect(api.post.mock.calls).toEqual([[CHAT, { project: PROJECT }]]) // the folder only
     expect(launches[0]).toEqual({ slotKey: 'chat-1', message: `AI-DLC を始めてください。作りたいもの:\n\n${WISH}` })
-    await waitFor(() => expect(box().value).toBe(''))
+    await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
+    expect(box().value).toBe(`  ${WISH}\n`) // kept: a hidden page's launcher does nothing, and then nothing is lost
   })
 
   it('keeps the wish away from this app\'s backend, so it can reach no command', async () => {
@@ -95,7 +96,8 @@ describe('starting from what you want to build', () => {
     expect(begin).toHaveBeenCalledTimes(1)
     expect(begin).toHaveBeenCalledWith(PROJECT, WISH)
     done('sent')
-    await waitFor(() => expect(box().value).toBe(''))
+    await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
+    expect(begin).toHaveBeenCalledTimes(1)
   })
 
   it('says so and keeps the words when the dashboard refuses the folder', async () => {
@@ -133,14 +135,16 @@ describe('handing the wish to a chat', () => {
 
   it('asks the dashboard for a chat on the folder, then sends the wish as the person\'s message', async () => {
     const { opened, openChat } = launcher()
-    const post = vi.fn(async () => ({ key: 'chat-7', project: '/private/work/demo' })) // the dashboard resolves the folder
+    const post = vi.fn(async () => ({ key: 'chat-7', project: `${PROJECT}/` }))
     await expect(chats({ post } as never, openChat).begin(PROJECT, WISH)).resolves.toBe('sent')
     expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }]])
     expect(opened).toEqual([{ slotKey: 'chat-7', message: opening(WISH) }])
   })
 
-  it('leaves the wish unsent when the chat did not get the project', async () => {
-    for (const chat of [{ key: 'chat-8' }, { key: 'chat-8', project: '' }, { key: 'chat-8', project: null }]) {
+  it('leaves the wish unsent unless the chat is on the folder that was asked for', async () => {
+    // No folder, or another one: a dashboard that does not read `project` gives the chat its own default.
+    const others = [{ key: 'chat-8' }, { key: 'chat-8', project: '' }, { key: 'chat-8', project: null }, { key: 'chat-8', project: '/work/other' }, { key: 'chat-8', project: '/private/work/demo' }]
+    for (const chat of others) {
       const { opened, openChat } = launcher()
       await expect(chats({ post: async () => chat } as never, openChat).begin(PROJECT, WISH)).resolves.toBe('draft')
       expect(opened).toEqual([{ slotKey: 'chat-8', message: opening(WISH), autoSend: false }])
@@ -159,7 +163,7 @@ describe('handing the wish to a chat', () => {
     expect(opened).toEqual([])
   })
 
-  it('says a draft is waiting when the chat did not get the project', async () => {
+  it('says a draft is waiting when the chat may be on another folder', async () => {
     const begin = vi.fn(async (): Promise<'sent' | 'draft'> => 'draft')
     render(<StartPanel project={PROJECT} chats={{ begin }} />)
     fireEvent.change(box(), { target: { value: WISH } })

@@ -57,6 +57,11 @@ export const STYLES = `
 .ab-choice-name { font-family: var(--mono, monospace); font-size: 13px; }
 .ab-choice-about { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .ab-ok { color: var(--ok, var(--text)); font-size: 13px; }
+.ab-install { margin-top: 4px; }
+.ab-plan { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 12px; background: var(--bg-elevated); color: var(--text); }
+.ab-plan > :first-child { margin-top: 0; }
+.ab-plan .ab-facts { margin-top: 8px; }
+.ab-paths { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .ab-start { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); display: flex; flex-direction: column; gap: 6px; }
 .ab-start label { font-size: 12px; color: var(--muted); }

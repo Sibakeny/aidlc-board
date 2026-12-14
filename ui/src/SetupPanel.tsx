@@ -2,9 +2,10 @@ import { Badge } from '@kirocrew/app-sdk/ui'
 import { useEffect, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
 import type { Chats } from './chats'
+import { InstallOutcome, InstallPanel } from './InstallPanel'
 import { SetupChoices } from './SetupChoices'
 import { StartPanel } from './StartPanel'
-import type { SetupState } from './types'
+import type { Installed, SetupState } from './types'
 
 interface Props {
   project: string
@@ -13,10 +14,17 @@ interface Props {
   chats?: Chats | null
 }
 
-/** Asks the backend how AI-DLC is set up in the project, and shows it. Where it is set up, work can start. */
+/**
+ * Asks the backend how AI-DLC is set up in the project, and shows it. Where it
+ * is not set up, it can be; where it is, work can start.
+ */
 export function SetupPanel({ project, board, chats }: Props) {
   const [state, setState] = useState<SetupState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  /** How the set-up asked for from this page went. */
+  const [done, setDone] = useState<Installed | null>(null)
+  /** Counts the times the state was asked for again. */
+  const [turn, setTurn] = useState(0)
 
   useEffect(() => {
     let current = true
@@ -29,7 +37,12 @@ export function SetupPanel({ project, board, chats }: Props) {
     return () => {
       current = false
     }
-  }, [board, project])
+  }, [board, project, turn])
+
+  const installed = (answer: Installed | null) => {
+    setDone(answer)
+    if (answer) setState(answer.state)
+  }
 
   if (problem) {
     return (
@@ -41,7 +54,11 @@ export function SetupPanel({ project, board, chats }: Props) {
   return (
     <>
       <SetupStatus state={state}>
+        {state && done ? <InstallOutcome done={done} /> : null}
         {state?.installed ? <SetupChoices project={project} board={board} state={state} onChanged={setState} /> : null}
+        {state?.installed === false && state.cli.found ? (
+          <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
+        ) : null}
       </SetupStatus>
       {state?.installed && chats ? <StartPanel project={project} chats={chats} /> : null}
     </>

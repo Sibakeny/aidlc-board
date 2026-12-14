@@ -6,6 +6,7 @@ Write the file again after a change to the backend's answers:
 """
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
-from fake_aidlc import answers_for, recorded  # noqa: E402
+from fake_aidlc import APPLY, PLAN, answers_for, installing_aidlc, plan_token, recorded  # noqa: E402
 from project import QUESTIONS, SampleProject  # noqa: E402
 
 SHARED = ROOT / "ui" / "test" / "backend-answers.json"
@@ -36,8 +37,31 @@ def backend_answers() -> str:
                 "refused": aidlc_cli.read_result(recorded("refused-scope.json")),
                 "unread": aidlc_cli.read_result(None),
             },
+            # What the backend answers when a person looks at a set-up and then asks for it.
+            "plans": {
+                "ready": _set_up()[0],
+                "conflict": _set_up(**{PLAN.format("claude"): recorded("plan-conflict.json")})[0],
+                "unread": _set_up(**{PLAN.format("claude"): None})[0],
+            },
+            "installs": {
+                "done": _set_up(apply=True)[1],
+                "changed": _set_up(apply=True, **{APPLY.format("claude", plan_token()): recorded("plan-changed.json")})[1],
+                "unread": _set_up(apply=True, **{APPLY.format("claude", plan_token()): "Segmentation fault"})[1],
+            },
         }
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _set_up(apply: bool = False, **changes: str | None) -> tuple[dict, dict | None]:
+    """The backend's plan for `claude` in a folder without AI-DLC and, when asked, its answer to applying it."""
+    with tempfile.TemporaryDirectory(prefix="aidlc-board-test-") as made:
+        folder = Path(made).resolve()
+        project = folder / "project"
+        project.mkdir()
+        program, _ = installing_aidlc(folder, **changes)
+        cli = aidlc_cli.Cli(program, home=folder / "home")
+        plan = cli.plan(str(project), "claude")
+        return plan, cli.install(str(project), "claude") if apply else None
 
 
 def _setup(state: str) -> dict:

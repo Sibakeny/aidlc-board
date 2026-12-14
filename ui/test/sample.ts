@@ -2,7 +2,7 @@
 // backend by tests/test_ui_contract.py.
 
 import answers from './backend-answers.json'
-import type { ChangeResult, FileSummary, Item, QuestionFile, SetupState } from '../src/types'
+import type { ChangeResult, FileSummary, Installed, Item, Plan, QuestionFile, SetupState } from '../src/types'
 
 export const FILES = answers.files as FileSummary[]
 export const FILE = answers.file as QuestionFile
@@ -11,6 +11,12 @@ export const SETUP = answers.setup as Record<'missing' | 'unread' | 'absent' | '
 
 /** How one change went, as the backend reads the tool's answer: recorded, refused, and not readable. */
 export const RESULTS = answers.results as Record<'saved' | 'refused' | 'unread', Pick<ChangeResult, 'ok' | 'message'>>
+
+/** What a set-up for `claude` would write: in an empty folder, over a file of the person's own, and when the tool's answer could not be read. */
+export const PLANS = answers.plans as Record<'ready' | 'conflict' | 'unread', Plan>
+
+/** How applying that plan went: set up, refused because the folder changed, and not readable (with the folder set up all the same). */
+export const INSTALLS = answers.installs as Record<'done' | 'changed' | 'unread', Installed>
 
 export function item(id: string, file: QuestionFile = FILE): Item {
   const found = file.items.find((candidate) => candidate.id === id)
