@@ -133,42 +133,68 @@ function S(e) {
 	return e === "dispatched" || e === "queued" ? "sent" : e === "refused" ? "refused" : e === "transport-error" ? "failed" : "unsure";
 }
 // src/chats.ts
-var C = 4e3, w = "aidlc-board:chat:", T = (e) => e.title || "無題のチャット";
-function E(e) {
-	return `AI-DLC を始めてください。作りたいもの:\n\n${e.trim()}`;
-}
+var C = 4e3, w = "aidlc-board:chat:", T = (e) => e.title || "無題のチャット", E = "質問には、質問ファイルに直接書いて答えます（I'll edit the file）。";
 function D(e) {
-	return e.replace(/[\\/]+$/, "") || e;
+	return `AI-DLC を始めてください。${E}\n\n作りたいもの:\n\n${e.trim()}`;
 }
 function O(e) {
+	return e.replace(/[\\/]+$/, "") || e;
+}
+function k(e) {
 	for (let t of [e.last_activity_ts, e.created]) {
 		let e = typeof t == "number" ? t : typeof t == "string" && t ? Number(t) || Date.parse(t) : 0;
 		if (Number.isFinite(e) && e > 0) return e < 1e11 ? e * 1e3 : e;
 	}
 	return 0;
 }
-function k(e, t) {
+function A(e, t, n) {
+	let r = /* @__PURE__ */ new Map();
 	return {
-		async begin(n, r) {
-			let i = await e.post("/api/chat/slots", { project: n });
-			if (typeof i?.key != "string" || !i.key) throw Error("the dashboard did not open a chat");
-			let a = typeof i.project == "string" && D(i.project) === D(n);
-			try {
-				a && window.localStorage.setItem(w + D(n), i.key);
-			} catch {}
-			return t({
-				slotKey: i.key,
-				message: E(r),
-				...a ? {} : { autoSend: !1 }
-			}), a ? "sent" : "draft";
+		async begin(i, a) {
+			let o = n ? r.get(O(i)) : void 0;
+			r.delete(O(i));
+			let s = o;
+			if (s === void 0) {
+				let n = await e.post("/api/chat/slots", { project: i });
+				if (typeof n?.key != "string" || !n.key) throw Error("the dashboard did not open a chat");
+				if (s = n.key, typeof n.project != "string" || O(n.project) !== O(i)) return t({
+					slotKey: s,
+					message: D(a),
+					autoSend: !1
+				}), {
+					key: s,
+					how: "draft"
+				};
+			}
+			let c = () => {
+				try {
+					window.localStorage.setItem(w + O(i), s);
+				} catch {}
+			};
+			if (!n) return c(), t({
+				slotKey: s,
+				message: D(a)
+			}), {
+				key: s,
+				how: "opened"
+			};
+			let l = await n(s, D(a)), u = S(l.status);
+			return u === "sent" || u === "unsure" ? (c(), {
+				key: s,
+				how: u
+			}) : (o === void 0 && r.set(O(i), s), {
+				key: s,
+				how: "unsent",
+				...l.reason ? { reason: l.reason } : {}
+			});
 		},
 		async list(t) {
 			let n = await e.get("/api/chat/slots");
 			if (!Array.isArray(n)) throw Error("the dashboard gave no list of chats");
-			return n.filter((e) => typeof e == "object" && !!e && typeof e.key == "string" && e.key !== "" && typeof e.project == "string" && D(e.project) === D(t)).map((e, t) => ({
+			return n.filter((e) => typeof e == "object" && !!e && typeof e.key == "string" && e.key !== "" && typeof e.project == "string" && O(e.project) === O(t)).map((e, t) => ({
 				row: e,
 				index: t,
-				time: O(e)
+				time: k(e)
 			})).sort((e, t) => t.time - e.time || e.index - t.index).map(({ row: e }) => ({
 				key: e.key,
 				title: typeof e.title == "string" ? e.title : "",
@@ -178,14 +204,14 @@ function k(e, t) {
 		},
 		begun(e) {
 			try {
-				return window.localStorage.getItem(w + D(e));
+				return window.localStorage.getItem(w + O(e));
 			} catch {
 				return null;
 			}
 		},
 		answered(e, t) {
 			try {
-				window.localStorage.setItem(w + D(e), t);
+				window.localStorage.setItem(w + O(e), t);
 			} catch {}
 		},
 		open(e) {
@@ -194,13 +220,13 @@ function k(e, t) {
 	};
 }
 // src/words.ts
-var A = {
+var j = {
 	initialization: "準備",
 	ideation: "構想",
 	inception: "要件と設計",
 	construction: "作る",
 	operation: "運用"
-}, j = {
+}, M = {
 	"workspace-scaffold": "作業場所の用意",
 	"workspace-detection": "今あるものの確認",
 	"state-init": "記録の用意",
@@ -234,47 +260,47 @@ var A = {
 	"incident-response": "障害対応の用意",
 	"performance-validation": "性能の確認",
 	"feedback-optimization": "ふり返りと改善"
-}, M = (e) => j[e] ?? e, N = (e) => A[e] ?? e;
+}, N = (e) => M[e] ?? e, P = (e) => j[e] ?? e;
 // src/ApprovalsView.tsx
-function P(e, t, n) {
+function F(e, t, n) {
 	let r = (t) => t !== null && e.some((e) => e.key === t) ? t : null;
 	return r(t) ?? r(n) ?? e[0]?.key ?? null;
 }
-function F(e) {
+function I(e) {
 	let t = new Date(e);
 	return e && !Number.isNaN(t.getTime()) ? t.toLocaleString("ja-JP") : null;
 }
-function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswered: c }) {
-	let [m, h] = u(null), [g, y] = u(""), [C, w] = u(null), [E, D] = u(null), [O, k] = u(null), [A, j] = u(!1), N = l(!1), I = l(!0);
+function L({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswered: c }) {
+	let [m, h] = u(null), [g, y] = u(""), [C, w] = u(null), [E, D] = u(null), [O, k] = u(null), [A, j] = u(!1), M = l(!1), P = l(!0);
 	o(() => () => {
-		I.current = !1;
+		P.current = !1;
 	}, []);
-	let L = e.kind === "gate", R = L ? `「${M(e.stage)}」の承認` : "コードの計画の承認", z = L ? null : F(e.asked), B = async (e) => {
-		if (h(e), y(e.words), k(null), i && !N.current) {
-			N.current = !0, j(!0);
+	let L = e.kind === "gate", R = L ? `「${N(e.stage)}」の承認` : "コードの計画の承認", z = L ? null : I(e.asked), B = async (e) => {
+		if (h(e), y(e.words), k(null), i && !M.current) {
+			M.current = !0, j(!0);
 			try {
 				let e = await i.list(r);
-				if (!I.current) return;
-				w(e), D((t) => P(e, t, i.begun(r)));
+				if (!P.current) return;
+				w(e), D((t) => F(e, t, i.begun(r)));
 			} catch (e) {
-				I.current && k({
+				P.current && k({
 					tone: "error",
 					text: `チャットの一覧を読めませんでした。${_(e).message}`
 				});
 			} finally {
-				N.current = !1, I.current && j(!1);
+				M.current = !1, P.current && j(!1);
 			}
 		}
 	}, V = m !== null && g.trim() !== "" && (!m.wordsNeeded || x(g, m)), H = async (e) => {
-		if (e.preventDefault(), i && a && V && !N.current) {
-			N.current = !0, j(!0), k(null);
+		if (e.preventDefault(), i && a && V && !M.current) {
+			M.current = !0, j(!0), k(null);
 			try {
 				let e = await i.list(r);
-				if (!I.current) return;
+				if (!P.current) return;
 				w(e);
 				let t = e.find((e) => e.key === E);
 				if (!t) {
-					D(P(e, null, i.begun(r))), k({
+					D(F(e, null, i.begun(r))), k({
 						tone: "error",
 						text: "選んだチャットは、もうありません。送り先を確かめて、もう一度送ってください。"
 					});
@@ -288,7 +314,7 @@ function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswe
 					return;
 				}
 				let n = await a(t.key, g.trim());
-				if (!I.current) return;
+				if (!P.current) return;
 				let o = S(n.status);
 				o === "refused" ? k({
 					tone: "error",
@@ -304,12 +330,12 @@ function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswe
 					text: "送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。"
 				}), c(t.key));
 			} catch (e) {
-				I.current && k({
+				P.current && k({
 					tone: "error",
 					text: `送れませんでした。${_(e).message}`
 				});
 			} finally {
-				N.current = !1, I.current && j(!1);
+				M.current = !1, P.current && j(!1);
 			}
 		}
 	};
@@ -342,7 +368,7 @@ function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswe
 				className: "ab-title",
 				children: [
 					"「",
-					M(e.stage),
+					N(e.stage),
 					"」ができました。読んで、承認するか、直しを頼んでください。"
 				]
 			}) : /* @__PURE__ */ p(d, { children: [
@@ -440,7 +466,7 @@ function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswe
 		]
 	});
 }
-function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, onAnswered: d }) {
+function R({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, onAnswered: d }) {
 	let [m, h] = u(null), [g, v] = u(null), [b, x] = u(!1), S = l(0), C = a(async () => {
 		let n = ++S.current;
 		x(!0), v(null);
@@ -482,7 +508,7 @@ function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, 
 			}) : null,
 			w.length ? /* @__PURE__ */ f("div", {
 				className: "ab-cards",
-				children: w.map((t) => /* @__PURE__ */ f(I, {
+				children: w.map((t) => /* @__PURE__ */ f(L, {
 					approval: t,
 					project: e,
 					chats: r,
@@ -495,12 +521,12 @@ function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, 
 	});
 }
 // src/ChatView.tsx
-var R = ["attach"];
-function z(e, t, n, r, i = null) {
+var z = ["attach"];
+function B(e, t, n, r, i = null) {
 	let a = (t) => t !== null && e.some((e) => e.key === t) ? t : null;
 	return a(i) ?? (n === r ? null : a(n)) ?? a(t) ?? a(n) ?? e[0]?.key ?? null;
 }
-function B({ project: e, chats: t, Embed: r, shown: i, sent: s = null, onTurnEnd: c }) {
+function V({ project: e, chats: t, Embed: r, shown: i, sent: s = null, onTurnEnd: c }) {
 	let [m, h] = u(null), [g, v] = u(null), [y, b] = u(!1), [x, S] = u(null), C = l(0), w = l(void 0), E = l(null), D = l(/* @__PURE__ */ new Set()), O = l(t);
 	O.current = t;
 	let k = t !== null && r !== void 0, A = a(async () => {
@@ -514,7 +540,7 @@ function B({ project: e, chats: t, Embed: r, shown: i, sent: s = null, onTurnEnd
 			let i = t.begun(e), a = w.current;
 			w.current = i;
 			let o = E.current;
-			E.current = null, h(r), S((e) => z(r, e, i, a, o));
+			E.current = null, h(r), S((e) => B(r, e, i, a, o));
 		} catch (e) {
 			if (n !== C.current) return;
 			v(_(e).message);
@@ -584,7 +610,7 @@ function B({ project: e, chats: t, Embed: r, shown: i, sent: s = null, onTurnEnd
 			children: /* @__PURE__ */ f(r, {
 				slotKey: j.key,
 				startAtBottom: !0,
-				hide: R,
+				hide: z,
 				composerMaxHeight: 160,
 				onRead: ({ running: e }) => {
 					if (!j) return;
@@ -602,17 +628,17 @@ function B({ project: e, chats: t, Embed: r, shown: i, sent: s = null, onTurnEnd
 	] });
 }
 // src/DocumentsView.tsx
-var V = {
+var H = {
 	document: "",
 	review: "レビュー",
 	questions: "質問",
 	memory: "メモ"
-}, H = (e) => `${e.space}/${e.intent}`;
+}, U = (e) => `${e.space}/${e.intent}`;
 function ee(e) {
 	return [
-		N(e.phase),
+		P(e.phase),
 		e.unit,
-		e.stage ? M(e.stage) : "",
+		e.stage ? N(e.stage) : "",
 		e.folder
 	].filter(Boolean).join(" › ");
 }
@@ -661,7 +687,7 @@ function te({ project: e, board: t }) {
 	} : void 0, N = () => {
 		j(M), w((e) => e + 1);
 	}, P = (e) => {
-		let t = i?.records.find((t) => H(t) === e);
+		let t = i?.records.find((t) => U(t) === e);
 		t && j({
 			space: t.space,
 			intent: t.intent
@@ -678,12 +704,12 @@ function te({ project: e, board: t }) {
 				}),
 				i && i.records.length > 1 && M ? /* @__PURE__ */ f("select", {
 					"aria-label": "文書を見る作業",
-					value: H(M),
+					value: U(M),
 					onChange: (e) => P(e.target.value),
 					children: i.records.map((e) => /* @__PURE__ */ p("option", {
-						value: H(e),
+						value: U(e),
 						children: [e.intent, e.active ? "（今の作業）" : ""]
-					}, H(e)))
+					}, U(e)))
 				}) : null,
 				/* @__PURE__ */ p("label", {
 					className: "ab-check",
@@ -772,11 +798,11 @@ function te({ project: e, board: t }) {
 	] });
 }
 function ne({ file: e, before: n, current: r, onOpen: i }) {
-	let a = [e.unit, e.stage ? M(e.stage) : ""].filter(Boolean).join(" / ") || "そのほか", o = !n || n.phase !== e.phase, s = o || n.unit !== e.unit || n.stage !== e.stage;
+	let a = [e.unit, e.stage ? N(e.stage) : ""].filter(Boolean).join(" / ") || "そのほか", o = !n || n.phase !== e.phase, s = o || n.unit !== e.unit || n.stage !== e.stage;
 	return /* @__PURE__ */ p(d, { children: [
 		o ? /* @__PURE__ */ f("div", {
 			className: "ab-group",
-			children: N(e.phase)
+			children: P(e.phase)
 		}) : null,
 		s ? /* @__PURE__ */ f("div", {
 			className: "ab-subgroup",
@@ -793,21 +819,21 @@ function ne({ file: e, before: n, current: r, onOpen: i }) {
 					className: "ab-file-sub",
 					children: [e.folder, `${e.name}.md`].filter(Boolean).join("/")
 				})]
-			}), V[e.kind] ? /* @__PURE__ */ f(t, {
+			}), H[e.kind] ? /* @__PURE__ */ f(t, {
 				variant: "muted",
-				children: V[e.kind]
+				children: H[e.kind]
 			}) : null]
 		})
 	] });
 }
 // src/ProgressView.tsx
-var U = {
+var W = {
 	verified: ["ok", "済み"],
 	active: ["aim", "進行中"],
 	pending: ["muted", "これから"],
 	skipped: ["muted", "やらない"]
 };
-function W(e) {
+function G(e) {
 	return e.phase === "initialization" ? "setup" : e.state === "completed" ? "run" : e.state === "skipped" ? "skipped" : e.plan === "execute" ? "run" : e.plan === "skip" ? "left" : "unread";
 }
 function re(e) {
@@ -825,7 +851,7 @@ function ie(e) {
 	if (e.current.status === "Archived") return "この作業は、しまってあります。";
 	let t = e.stages.find((t) => t.name === e.current.stage);
 	if (!e.current.stage) return null;
-	let n = `「${M(e.current.stage)}」`;
+	let n = `「${N(e.current.stage)}」`;
 	switch (t?.state) {
 		case "awaiting-approval": return `今は${n}の承認を待っています。`;
 		case "revising": return `今は${n}を直しています。`;
@@ -868,7 +894,7 @@ function ae({ project: e, board: r, again: i = 0 }) {
 		}) })]
 	});
 	if (!s || s.length === 0) return null;
-	let C = (e) => `${e.space}/${e.intent}`, w = s.find((e) => C(e) === d) ?? s.find((e) => e.active) ?? s[0], T = ie(w), E = [...new Set(w.stages.map((e) => e.phase))], D = (e) => w.stages.filter((t) => W(t) === e).length, O = [`やる ${w.counts.planned}`, `やらない ${D("left")}`];
+	let C = (e) => `${e.space}/${e.intent}`, w = s.find((e) => C(e) === d) ?? s.find((e) => e.active) ?? s[0], T = ie(w), E = [...new Set(w.stages.map((e) => e.phase))], D = (e) => w.stages.filter((t) => G(t) === e).length, O = [`やる ${w.counts.planned}`, `やらない ${D("left")}`];
 	return D("skipped") > 0 && O.push(`飛ばした ${D("skipped")}`), D("setup") > 0 && O.push(`準備 ${D("setup")}`), /* @__PURE__ */ p("section", {
 		className: "ab-progress",
 		"aria-label": "進みぐあい",
@@ -930,9 +956,9 @@ function ae({ project: e, board: r, again: i = 0 }) {
 				"aria-label": "フェーズ",
 				children: w.phases.map((e, n) => /* @__PURE__ */ p("li", {
 					"aria-current": e.name === w.current.phase ? "step" : void 0,
-					children: [N(e.name), U[e.status] ? /* @__PURE__ */ f(t, {
-						variant: U[e.status][0],
-						children: U[e.status][1]
+					children: [P(e.name), W[e.status] ? /* @__PURE__ */ f(t, {
+						variant: W[e.status][0],
+						children: W[e.status][1]
 					}) : null]
 				}, `${n}:${e.name}`))
 			}) : null,
@@ -944,19 +970,19 @@ function ae({ project: e, board: r, again: i = 0 }) {
 					"）"
 				] }), E.map((e) => /* @__PURE__ */ p("div", {
 					role: "group",
-					"aria-label": N(e) || "そのほか",
-					children: [/* @__PURE__ */ f("h4", { children: N(e) || "そのほか" }), /* @__PURE__ */ f("ul", { children: w.stages.filter((t) => t.phase === e).map((e, n) => {
+					"aria-label": P(e) || "そのほか",
+					children: [/* @__PURE__ */ f("h4", { children: P(e) || "そのほか" }), /* @__PURE__ */ f("ul", { children: w.stages.filter((t) => t.phase === e).map((e, n) => {
 						let [r, i] = re(e);
 						return /* @__PURE__ */ p("li", {
 							className: "ab-stage",
-							"data-kind": W(e),
+							"data-kind": G(e),
 							"aria-current": e.name === w.current.stage ? "step" : void 0,
 							children: [
 								/* @__PURE__ */ f("span", {
 									className: "ab-stage-name",
-									children: M(e.name)
+									children: N(e.name)
 								}),
-								j[e.name] ? /* @__PURE__ */ f("span", {
+								M[e.name] ? /* @__PURE__ */ f("span", {
 									className: "ab-stage-slug",
 									children: e.name
 								}) : null,
@@ -990,7 +1016,7 @@ var se = {
 	selected: [],
 	note: ""
 };
-function G(e) {
+function K(e) {
 	return {
 		selected: [...e.selected],
 		note: e.note
@@ -1025,8 +1051,8 @@ function fe(e, t) {
 }
 // src/QuestionCard.tsx
 function pe({ item: e, busy: i = !1, error: a = null, onSave: c }) {
-	let l = s(), [m, h] = u(() => G(e));
-	o(() => h(G(e)), [e.id, e.answer]);
+	let l = s(), [m, h] = u(() => K(e));
+	o(() => h(K(e)), [e.id, e.answer]);
 	let g = e.kind === "question" ? e.id : e.kind === "record" ? "記録" : "確認", _ = de(e, m), v = fe(e, m), y = m.selected.length === 0 && !m.note.trim();
 	return /* @__PURE__ */ p("section", {
 		className: "ab-card",
@@ -1153,105 +1179,109 @@ function pe({ item: e, busy: i = !1, error: a = null, onSave: c }) {
 	});
 }
 // src/QuestionsView.tsx
-function me({ project: e, board: t }) {
-	let [r, i] = u(null), [s, c] = u(null), [m, h] = u(null), [g, v] = u(null), [y, b] = u(null), [x, S] = u(null), C = l(0), w = l(0), T = l(null), E = a(async () => {
-		let n = ++C.current;
-		v(null);
+function me({ project: e, board: t, again: r = 0 }) {
+	let [i, s] = u(null), [c, m] = u(null), [h, g] = u(null), [v, y] = u(null), [b, x] = u(null), [S, C] = u(null), w = l(0), T = l(0), E = l(null), D = a(async () => {
+		let n = ++w.current;
+		y(null);
 		try {
 			let r = await t.files(e);
-			if (n !== C.current) return;
-			i(r), c((e) => e && r.some((t) => t.path === e) ? e : (r.find((e) => e.unanswered > 0) ?? r[0])?.path ?? null);
+			if (n !== w.current) return;
+			s(r), m((e) => e && r.some((t) => t.path === e) ? e : (r.find((e) => e.unanswered > 0) ?? r[0])?.path ?? null);
 		} catch (e) {
-			if (n !== C.current) return;
+			if (n !== w.current) return;
 			let t = _(e);
-			i([]), c(null), v(t.code === "not_found" ? "このプロジェクトには AI-DLC の記録（aidlc フォルダ）がまだありません。" : t.message);
+			s([]), m(null), y(t.code === "not_found" ? "このプロジェクトには AI-DLC の記録（aidlc フォルダ）がまだありません。" : t.message);
 		}
-	}, [t, e]), D = a(async (n) => {
-		let r = ++w.current;
+	}, [t, e]), O = a(async (n) => {
+		let r = ++T.current;
 		try {
 			let i = await t.file(e, n);
-			r === w.current && T.current === n && h(i);
+			r === T.current && E.current === n && g(i);
 		} catch (e) {
-			r === w.current && T.current === n && v(_(e).message);
+			r === T.current && E.current === n && y(_(e).message);
 		}
 	}, [t, e]);
 	o(() => {
-		i(null), h(null), c(null), E();
-	}, [E]), o(() => {
-		T.current = s, h(null), S(null), s && D(s);
-	}, [s, D]);
-	let O = () => {
-		E(), s && D(s);
-	}, k = async (n, r) => {
-		if (m) {
-			b(n), S(null);
+		s(null), g(null), m(null), D();
+	}, [D]), o(() => {
+		E.current = c, g(null), C(null), c && O(c);
+	}, [c, O]);
+	let k = () => {
+		D(), c && O(c);
+	}, A = l(!0);
+	o(() => {
+		A.current ? A.current = !1 : k();
+	}, [r]);
+	let j = async (n, r) => {
+		if (h) {
+			x(n), C(null);
 			try {
-				let a = await t.answer(e, m, n, r);
-				T.current === a.path && (w.current += 1, h(a)), i((e) => e?.map((e) => e.path === a.path ? {
+				let i = await t.answer(e, h, n, r);
+				E.current === i.path && (T.current += 1, g(i)), s((e) => e?.map((e) => e.path === i.path ? {
 					...e,
-					total: a.total,
-					unanswered: a.unanswered
+					total: i.total,
+					unanswered: i.unanswered
 				} : e) ?? e);
 			} catch (e) {
 				let t = _(e);
-				T.current === m.path && S({
+				E.current === h.path && C({
 					id: n,
 					message: t.message
-				}), t.status === 409 && D(m.path);
+				}), t.status === 409 && O(h.path);
 			} finally {
-				b(null);
+				x(null);
 			}
 		}
-	}, A = (r ?? []).reduce((e, t) => e + t.unanswered, 0);
+	}, M = (i ?? []).reduce((e, t) => e + t.unanswered, 0);
 	return /* @__PURE__ */ p(d, { children: [
 		/* @__PURE__ */ p("div", {
 			className: "ab-bar",
 			children: [/* @__PURE__ */ f("span", {
 				className: "ab-grow",
 				role: "status",
-				children: r === null ? "読み込んでいます…" : `未回答 ${A} 件`
+				children: i === null ? "読み込んでいます…" : `未回答 ${M} 件`
 			}), /* @__PURE__ */ f(n, {
-				onClick: O,
+				onClick: k,
 				children: "更新"
 			})]
 		}),
-		g ? /* @__PURE__ */ f("p", {
+		v ? /* @__PURE__ */ f("p", {
 			className: "ab-notice",
 			"data-tone": "error",
 			role: "alert",
-			children: g
+			children: v
 		}) : null,
-		r !== null && r.length === 0 && !g ? /* @__PURE__ */ f("p", {
+		i !== null && i.length === 0 && !v ? /* @__PURE__ */ f("p", {
 			className: "ab-notice",
 			children: "質問ファイルはまだありません。AI-DLC が質問を書くと、ここに並びます。"
 		}) : null,
-		r && r.length > 0 ? /* @__PURE__ */ p("div", {
+		i && i.length > 0 ? /* @__PURE__ */ p("div", {
 			className: "ab-layout",
 			children: [/* @__PURE__ */ f("nav", {
 				className: "ab-files",
 				"aria-label": "質問ファイル",
-				children: r.map((e, t) => /* @__PURE__ */ f(he, {
+				children: i.map((e, t) => /* @__PURE__ */ f(he, {
 					entry: e,
-					heading: t === 0 || r[t - 1].intent !== e.intent,
-					current: e.path === s,
-					onOpen: c
+					heading: t === 0 || i[t - 1].intent !== e.intent,
+					current: e.path === c,
+					onOpen: m
 				}, e.path))
 			}), /* @__PURE__ */ p("div", {
 				className: "ab-cards",
 				children: [
-					m === null ? /* @__PURE__ */ f("p", {
+					h === null ? /* @__PURE__ */ f("p", {
 						className: "ab-muted",
 						children: "読み込んでいます…"
 					}) : null,
-					m && m.items.length === 0 ? /* @__PURE__ */ f("p", {
+					h && h.items.length === 0 ? /* @__PURE__ */ f("p", {
 						className: "ab-muted",
 						children: "このファイルに質問はありません。"
 					}) : null,
-					m?.items.map((e) => /* @__PURE__ */ f(pe, {
+					h?.items.map((e) => /* @__PURE__ */ f(pe, {
 						item: e,
-						busy: y === e.id,
-						error: x?.id === e.id ? x.message : null,
-						onSave: k
+						busy: b === e.id,
+						error: S?.id === e.id ? S.message : null,
+						onSave: j
 					}, e.id))
 				]
 			})]
@@ -1293,7 +1323,7 @@ var ge = {
 	"kiro-ide": "Kiro（Kiro IDE、Kiro CLI v3）",
 	opencode: "opencode"
 };
-function K(e) {
+function q(e) {
 	return ge[e] ?? e;
 }
 var _e = [
@@ -1336,7 +1366,7 @@ function ve({ project: e, board: t, state: r, onDone: i, onStale: a }) {
 					onChange: () => b(e)
 				}), /* @__PURE__ */ f("span", {
 					className: "ab-choice-name",
-					children: K(e)
+					children: q(e)
 				})]
 			}, e))] }),
 			/* @__PURE__ */ f("p", {
@@ -1417,7 +1447,7 @@ function ye({ plan: e }) {
 		className: "ab-plan",
 		role: "status",
 		children: [
-			/* @__PURE__ */ p("p", { children: [K(e.harness), " 用の AI-DLC を、このプロジェクトのフォルダに入れます。まだ何も書いていません。"] }),
+			/* @__PURE__ */ p("p", { children: [q(e.harness), " 用の AI-DLC を、このプロジェクトのフォルダに入れます。まだ何も書いていません。"] }),
 			t ? /* @__PURE__ */ f("dl", {
 				className: "ab-facts",
 				children: _e.filter(([e]) => t[e] > 0).map(([e, n]) => /* @__PURE__ */ p("div", {
@@ -1441,7 +1471,7 @@ function be({ done: e }) {
 		className: "ab-ok",
 		role: "status",
 		children: [
-			K(t.harness),
+			q(t.harness),
 			" 用の AI-DLC を入れました。次にすることは、aidlc の答えにあります。",
 			r
 		]
@@ -1459,13 +1489,13 @@ function be({ done: e }) {
 	});
 }
 // src/SetupChoices.tsx
-var q = {
+var J = {
 	scope: "スコープ",
 	preset: "モデルの決まり"
 }, xe = {
 	scope: "flags",
 	preset: "models"
-}, J = {
+}, Y = {
 	scope: {
 		express: "いちばん軽い。設計とレビューを省いて、要件から公開まで",
 		poc: "軽い。できるかどうかを早く確かめる（試作）",
@@ -1489,13 +1519,13 @@ function Se({ project: e, board: t, state: r, onChanged: i }) {
 	let a = s(), o = {
 		scope: r.scope.value ?? "",
 		preset: r.models.preset ?? ""
-	}, [c, l] = u(o), [d, m] = u(!1), [h, g] = u(null), [v, y] = u(null), [b] = u(() => !o.scope && !o.preset), x = Object.keys(q), S = Object.fromEntries(x.filter((e) => c[e] && c[e] !== o[e]).map((e) => [e, c[e]])), C = Object.keys(S).length > 0;
+	}, [c, l] = u(o), [d, m] = u(!1), [h, g] = u(null), [v, y] = u(null), [b] = u(() => !o.scope && !o.preset), x = Object.keys(J), S = Object.fromEntries(x.filter((e) => c[e] && c[e] !== o[e]).map((e) => [e, c[e]])), C = Object.keys(S).length > 0;
 	return /* @__PURE__ */ p("details", {
 		className: "ab-choices",
 		open: b,
 		children: [
 			/* @__PURE__ */ f("summary", { children: "設定を変える" }),
-			x.map((e) => /* @__PURE__ */ p("fieldset", { children: [/* @__PURE__ */ f("legend", { children: q[e] }), r.choices[e].map((t) => /* @__PURE__ */ p("label", {
+			x.map((e) => /* @__PURE__ */ p("fieldset", { children: [/* @__PURE__ */ f("legend", { children: J[e] }), r.choices[e].map((t) => /* @__PURE__ */ p("label", {
 				className: "ab-choice",
 				"data-picked": c[e] === t,
 				children: [
@@ -1513,9 +1543,9 @@ function Se({ project: e, board: t, state: r, onChanged: i }) {
 						className: "ab-choice-name",
 						children: t
 					}),
-					J[e][t] ? /* @__PURE__ */ f("span", {
+					Y[e][t] ? /* @__PURE__ */ f("span", {
 						className: "ab-choice-about",
-						children: J[e][t]
+						children: Y[e][t]
 					}) : null
 				]
 			}, t))] }, e)),
@@ -1557,7 +1587,7 @@ function Se({ project: e, board: t, state: r, onChanged: i }) {
 	});
 }
 function Ce({ result: e, now: t, unread: n }) {
-	let r = q[e.setting];
+	let r = J[e.setting];
 	if (e.ok === !0) {
 		let i = n ? "変えたあとの状態は読めませんでした。上の表示を確かめてください。" : t === e.value ? null : `ただし、別の設定が先に効いています（今は ${t || "未設定"}）。`;
 		return /* @__PURE__ */ p("p", {
@@ -1587,56 +1617,76 @@ var we = {
 	sensitive_path: "このフォルダではチャットを開けません。",
 	workspace_overlaps_data_home: "このフォルダではチャットを開けません。"
 };
-function Te({ project: e, chats: t }) {
-	let r = s(), [i, a] = u(""), [o, c] = u(!1), [l, d] = u(null), [m, h] = u(!1), g = i.trim() !== "" && !o;
+function Te({ project: e, chats: t, onBegun: r }) {
+	let i = s(), [a, o] = u(""), [c, l] = u(!1), [d, m] = u(null), [h, g] = u(null), v = a.trim() !== "" && !c;
 	return /* @__PURE__ */ p("form", {
 		className: "ab-start",
 		"aria-label": "作りたいものから始める",
 		onSubmit: async (n) => {
-			if (n.preventDefault(), g) {
-				c(!0), d(null), h(!1);
+			if (n.preventDefault(), v) {
+				l(!0), m(null), g(null);
 				try {
-					await t.begin(e, i) === "draft" && h(!0);
+					let n = await t.begin(e, a);
+					g(n), n.how === "sent" && o(""), (n.how === "sent" || n.how === "unsure") && r?.(n.key);
 				} catch (e) {
 					let t = _(e);
-					d(we[t.code] ?? t.message);
+					m(we[t.code] ?? t.message);
 				} finally {
-					c(!1);
+					l(!1);
 				}
 			}
 		},
 		children: [
 			/* @__PURE__ */ f("label", {
-				htmlFor: r,
+				htmlFor: i,
 				children: "作りたいもの"
 			}),
 			/* @__PURE__ */ f("textarea", {
-				id: r,
+				id: i,
 				rows: 3,
 				maxLength: C,
-				value: i,
+				value: a,
 				placeholder: "例: 社内の備品を予約できる小さな Web アプリ",
-				onChange: (e) => a(e.target.value)
+				onChange: (e) => o(e.target.value)
 			}),
 			/* @__PURE__ */ p("div", {
 				className: "ab-foot",
 				children: [/* @__PURE__ */ f(n, {
 					primary: !0,
 					type: "submit",
-					busy: o,
-					disabled: i.trim() === "",
-					children: "チャットで始める"
+					busy: c,
+					disabled: a.trim() === "",
+					children: "AI-DLC を始める"
 				}), /* @__PURE__ */ f("span", {
 					className: "ab-muted",
-					children: "このプロジェクトの新しいチャットに送ります。続きは AI-DLC が質問します。"
+					children: "このプロジェクトの新しいチャットに送ります。「質問には、質問ファイルに書いて答える」と添えます。質問には、この画面の「質問」で答えます。"
 				})]
 			}),
-			l ? /* @__PURE__ */ p("p", {
+			d ? /* @__PURE__ */ p("p", {
 				className: "ab-warn",
 				role: "alert",
-				children: ["チャットを開けませんでした。", l]
+				children: ["チャットを開けませんでした。", d]
 			}) : null,
-			m ? /* @__PURE__ */ f("p", {
+			h?.how === "sent" ? /* @__PURE__ */ f("p", {
+				className: "ab-notice",
+				role: "status",
+				children: "始めました。AI-DLC の動きは「対話」に出ます。質問ができたら「質問」で答えます。"
+			}) : null,
+			h?.how === "unsure" ? /* @__PURE__ */ f("p", {
+				className: "ab-warn",
+				role: "alert",
+				children: "文が届いたか確かめられませんでした。「対話」で確かめてください。届いていれば、もう一度送らないでください。"
+			}) : null,
+			h?.how === "unsent" ? /* @__PURE__ */ p("p", {
+				className: "ab-warn",
+				role: "alert",
+				children: [
+					"チャットに文を送れませんでした。",
+					h.reason ? `${h.reason} ` : "",
+					"もう一度押すと、同じチャットに送ります。"
+				]
+			}) : null,
+			h?.how === "draft" ? /* @__PURE__ */ f("p", {
 				className: "ab-warn",
 				role: "alert",
 				children: "チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。"
@@ -1645,47 +1695,48 @@ function Te({ project: e, chats: t }) {
 	});
 }
 // src/SetupPanel.tsx
-function Ee({ project: e, board: t, chats: n }) {
-	let [r, i] = u(null), [a, s] = u(null), [c, l] = u(null), [m, h] = u(0);
+function Ee({ project: e, board: t, chats: n, onBegun: r }) {
+	let [i, a] = u(null), [s, c] = u(null), [l, m] = u(null), [h, g] = u(0);
 	return o(() => {
 		let n = !0;
-		return i(null), s(null), t.setup(e).then((e) => n && i(e), (e) => n && s(_(e).message)), () => {
+		return a(null), c(null), t.setup(e).then((e) => n && a(e), (e) => n && c(_(e).message)), () => {
 			n = !1;
 		};
 	}, [
 		t,
 		e,
-		m
-	]), a ? /* @__PURE__ */ f("section", {
+		h
+	]), s ? /* @__PURE__ */ f("section", {
 		className: "ab-setup",
 		"aria-label": "AI-DLC のセットアップ",
 		children: /* @__PURE__ */ p("p", {
 			role: "alert",
-			children: ["セットアップの状態を読めませんでした。", a]
+			children: ["セットアップの状態を読めませんでした。", s]
 		})
 	}) : /* @__PURE__ */ p(d, { children: [/* @__PURE__ */ p(Ae, {
-		state: r,
+		state: i,
 		children: [
-			r && c ? /* @__PURE__ */ f(be, { done: c }) : null,
-			r?.installed ? /* @__PURE__ */ f(Se, {
+			i && l ? /* @__PURE__ */ f(be, { done: l }) : null,
+			i?.installed ? /* @__PURE__ */ f(Se, {
 				project: e,
 				board: t,
-				state: r,
-				onChanged: i
+				state: i,
+				onChanged: a
 			}) : null,
-			r?.installed === !1 && r.cli.found ? /* @__PURE__ */ f(ve, {
+			i?.installed === !1 && i.cli.found ? /* @__PURE__ */ f(ve, {
 				project: e,
 				board: t,
-				state: r,
+				state: i,
 				onDone: (e) => {
-					l(e), e && i(e.state);
+					m(e), e && a(e.state);
 				},
-				onStale: () => h((e) => e + 1)
+				onStale: () => g((e) => e + 1)
 			}) : null
 		]
-	}), r?.installed && n ? /* @__PURE__ */ f(Te, {
+	}), i?.installed && n ? /* @__PURE__ */ f(Te, {
 		project: e,
-		chats: n
+		chats: n,
+		onBegun: r
 	}) : null] });
 }
 var De = {
@@ -1700,7 +1751,7 @@ var De = {
 	version: "ツールの版",
 	flags: "スコープ",
 	models: "モデルの決まり"
-}, Y = "読めませんでした", X = "決めていません";
+}, X = "読めませんでした", Z = "決めていません";
 function Ae({ state: e, children: n }) {
 	if (e === null) return /* @__PURE__ */ f("section", {
 		className: "ab-setup",
@@ -1710,7 +1761,7 @@ function Ae({ state: e, children: n }) {
 			children: "セットアップの状態を読んでいます…"
 		})
 	});
-	let r = (t) => e.problems.includes(t), i = Oe[e.scope.source], a = e.scope.value ? `${e.scope.value}${i ? `（${i}）` : ""}` : X;
+	let r = (t) => e.problems.includes(t), i = Oe[e.scope.source], a = e.scope.value ? `${e.scope.value}${i ? `（${i}）` : ""}` : Z;
 	return /* @__PURE__ */ p("section", {
 		className: "ab-setup",
 		"aria-label": "AI-DLC のセットアップ",
@@ -1733,10 +1784,10 @@ function Ae({ state: e, children: n }) {
 					}),
 					e.installed ? /* @__PURE__ */ p(d, { children: [/* @__PURE__ */ p("div", {
 						className: "ab-fact",
-						children: [/* @__PURE__ */ f("dt", { children: "スコープ" }), /* @__PURE__ */ f("dd", { children: r("flags") ? Y : a })]
+						children: [/* @__PURE__ */ f("dt", { children: "スコープ" }), /* @__PURE__ */ f("dd", { children: r("flags") ? X : a })]
 					}), /* @__PURE__ */ p("div", {
 						className: "ab-fact",
-						children: [/* @__PURE__ */ f("dt", { children: "モデルの決まり" }), /* @__PURE__ */ f("dd", { children: r("models") ? Y : e.models.preset ?? X })]
+						children: [/* @__PURE__ */ f("dt", { children: "モデルの決まり" }), /* @__PURE__ */ f("dd", { children: r("models") ? X : e.models.preset ?? Z })]
 					})] }) : null,
 					e.cli.found ? /* @__PURE__ */ p("div", {
 						className: "ab-fact",
@@ -1786,7 +1837,7 @@ function Ae({ state: e, children: n }) {
 	});
 }
 // src/styles.ts
-var je = "\n.ab-page { padding: 0 24px 32px; overflow-y: auto; flex: 1; min-height: 0; color: var(--text); }\n.ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }\n.ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-grow { flex: 1; min-width: 0; }\n.ab-muted { color: var(--muted); font-size: 13px; }\n.ab-notice { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; background: var(--bg-elevated); color: var(--text); }\n.ab-notice[data-tone=\"error\"] { border-color: var(--danger); }\n.ab-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }\n@media (max-width: 760px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }\n.ab-files { display: flex; flex-direction: column; gap: 2px; }\n.ab-group { font-size: 11px; color: var(--muted); margin: 12px 0 4px; overflow-wrap: anywhere; }\n.ab-group:first-child { margin-top: 0; }\n.ab-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }\n.ab-file:hover { background: var(--bg-hover); color: var(--text); }\n.ab-file[aria-current=\"true\"] { background: var(--accent-subtle); color: var(--text-strong); border-color: var(--border); }\n.ab-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.ab-file-sub { display: block; font-size: 11px; color: var(--muted); }\n.ab-cards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }\n.ab-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--card); color: var(--card-fg, var(--text)); min-width: 0; }\n.ab-card[data-open=\"true\"] { border-color: var(--accent); }\n.ab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }\n.ab-id { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); }\n.ab-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }\n.ab-context { font-size: 13px; margin-bottom: 10px; overflow-wrap: anywhere; }\n.ab-options { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }\n.ab-option { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }\n.ab-option:hover { background: var(--bg-hover); color: var(--text); }\n.ab-option[data-picked=\"true\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-key { font-family: var(--mono, monospace); font-size: 12px; font-weight: 600; color: var(--muted); }\n.ab-text { font-size: 14px; overflow-wrap: anywhere; }\n.ab-detail { grid-column: 3; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-note { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }\n.ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }\n.ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }\n.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }\n.ab-warn { color: var(--danger); font-size: 13px; }\n.ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }\n.ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }\n.ab-fact { display: flex; align-items: baseline; gap: 8px; margin: 0; }\n.ab-fact dt { font-size: 12px; color: var(--muted); }\n.ab-fact dd { margin: 0; font-size: 14px; }\n.ab-setup p { margin: 8px 0 0; font-size: 13px; }\n.ab-setup details { margin-top: 8px; font-size: 13px; }\n.ab-setup summary { cursor: pointer; color: var(--muted); }\n.ab-table { border-collapse: collapse; margin-top: 8px; font-size: 13px; }\n.ab-table th, .ab-table td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); }\n.ab-table th { font-weight: 500; color: var(--muted); font-size: 12px; }\n.ab-choices fieldset { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }\n.ab-choices legend { padding: 0; margin-bottom: 6px; font-size: 12px; color: var(--muted); }\n.ab-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }\n.ab-choice:hover { background: var(--bg-hover); color: var(--text); }\n.ab-choice[data-picked=\"true\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-choice-name { font-family: var(--mono, monospace); font-size: 13px; }\n.ab-choice-about { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-ok { color: var(--ok, var(--text)); font-size: 13px; }\n.ab-install { margin-top: 4px; }\n.ab-plan { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 12px; background: var(--bg-elevated); color: var(--text); }\n.ab-plan > :first-child { margin-top: 0; }\n.ab-plan .ab-facts { margin-top: 8px; }\n.ab-paths { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }\n.ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }\n.ab-start { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); display: flex; flex-direction: column; gap: 6px; }\n.ab-start label { font-size: 12px; color: var(--muted); }\n.ab-start textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }\n.ab-start .ab-foot { margin-top: 4px; }\n.ab-start p { margin: 4px 0 0; }\n.ab-progress { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }\n.ab-progress p { margin: 8px 0 0; font-size: 13px; }\n.ab-progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }\n.ab-progress-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }\n.ab-progress select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }\n.ab-progress progress { width: 160px; max-width: 100%; height: 8px; vertical-align: middle; accent-color: var(--accent); }\n.ab-phases { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0; margin: 10px 0 0; font-size: 13px; }\n.ab-phases li { display: flex; align-items: center; gap: 6px; }\n.ab-phases li[aria-current=\"step\"] { font-weight: 600; }\n.ab-progress details { margin-top: 10px; font-size: 13px; }\n.ab-progress summary { cursor: pointer; color: var(--muted); }\n.ab-stages h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }\n.ab-stages ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 12px; }\n.ab-stage { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; }\n.ab-stage[aria-current=\"step\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-stage-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.ab-stage[data-kind=\"left\"] .ab-stage-name, .ab-stage[data-kind=\"skipped\"] .ab-stage-name { color: var(--muted); }\n.ab-stage-slug { font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }\n.ab-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }\n.ab-tab { padding: 8px 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }\n.ab-tab:hover { color: var(--text); }\n.ab-tab[aria-selected=\"true\"] { color: var(--text-strong, var(--text)); border-bottom-color: var(--accent); }\n.ab-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }\n.ab-bar select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }\n.ab-subgroup { font-size: 12px; font-weight: 600; color: var(--text); margin: 8px 0 2px; overflow-wrap: anywhere; }\n.ab-doc { min-height: 96px; overflow-wrap: anywhere; }\n.ab-doc-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }\n.ab-doc-head p { margin: 0 0 4px; }\n.ab-chat { height: min(70vh, 640px); min-height: 360px; display: flex; flex-direction: column; }\n.ab-chat > * { flex: 1 1 auto; min-height: 0; }\n.ab-approvals { margin-bottom: 16px; }\n.ab-approvals .ab-progress-head { margin-bottom: 10px; }\n.ab-reply { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }\n.ab-reply > :first-child { margin-top: 0; }\n.ab-reply select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }\n.ab-reply textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }\n.ab-card > .ab-ok, .ab-card > .ab-warn, .ab-card > .ab-muted { margin: 10px 0 0; }\n.ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n", Z = "aidlc-board:project", Q = [
+var je = "\n.ab-page { padding: 0 24px 32px; overflow-y: auto; flex: 1; min-height: 0; color: var(--text); }\n.ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }\n.ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-grow { flex: 1; min-width: 0; }\n.ab-muted { color: var(--muted); font-size: 13px; }\n.ab-notice { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; background: var(--bg-elevated); color: var(--text); }\n.ab-notice[data-tone=\"error\"] { border-color: var(--danger); }\n.ab-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }\n@media (max-width: 760px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }\n.ab-files { display: flex; flex-direction: column; gap: 2px; }\n.ab-group { font-size: 11px; color: var(--muted); margin: 12px 0 4px; overflow-wrap: anywhere; }\n.ab-group:first-child { margin-top: 0; }\n.ab-file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }\n.ab-file:hover { background: var(--bg-hover); color: var(--text); }\n.ab-file[aria-current=\"true\"] { background: var(--accent-subtle); color: var(--text-strong); border-color: var(--border); }\n.ab-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.ab-file-sub { display: block; font-size: 11px; color: var(--muted); }\n.ab-cards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }\n.ab-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--card); color: var(--card-fg, var(--text)); min-width: 0; }\n.ab-card[data-open=\"true\"] { border-color: var(--accent); }\n.ab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }\n.ab-id { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); }\n.ab-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }\n.ab-context { font-size: 13px; margin-bottom: 10px; overflow-wrap: anywhere; }\n.ab-options { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }\n.ab-option { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }\n.ab-option:hover { background: var(--bg-hover); color: var(--text); }\n.ab-option[data-picked=\"true\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-key { font-family: var(--mono, monospace); font-size: 12px; font-weight: 600; color: var(--muted); }\n.ab-text { font-size: 14px; overflow-wrap: anywhere; }\n.ab-detail { grid-column: 3; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-note { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }\n.ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }\n.ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }\n.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }\n.ab-warn { color: var(--danger); font-size: 13px; }\n.ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }\n.ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }\n.ab-fact { display: flex; align-items: baseline; gap: 8px; margin: 0; }\n.ab-fact dt { font-size: 12px; color: var(--muted); }\n.ab-fact dd { margin: 0; font-size: 14px; }\n.ab-setup p { margin: 8px 0 0; font-size: 13px; }\n.ab-setup details { margin-top: 8px; font-size: 13px; }\n.ab-setup summary { cursor: pointer; color: var(--muted); }\n.ab-table { border-collapse: collapse; margin-top: 8px; font-size: 13px; }\n.ab-table th, .ab-table td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); }\n.ab-table th { font-weight: 500; color: var(--muted); font-size: 12px; }\n.ab-choices fieldset { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }\n.ab-choices legend { padding: 0; margin-bottom: 6px; font-size: 12px; color: var(--muted); }\n.ab-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--bg-elevated); color: var(--text); }\n.ab-choice:hover { background: var(--bg-hover); color: var(--text); }\n.ab-choice[data-picked=\"true\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-choice-name { font-family: var(--mono, monospace); font-size: 13px; }\n.ab-choice-about { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }\n.ab-ok { color: var(--ok, var(--text)); font-size: 13px; }\n.ab-install { margin-top: 4px; }\n.ab-plan { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 12px; background: var(--bg-elevated); color: var(--text); }\n.ab-plan > :first-child { margin-top: 0; }\n.ab-plan .ab-facts { margin-top: 8px; }\n.ab-paths { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }\n.ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }\n.ab-start { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); display: flex; flex-direction: column; gap: 6px; }\n.ab-start label { font-size: 12px; color: var(--muted); }\n.ab-start textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }\n.ab-start .ab-foot { margin-top: 4px; }\n.ab-start p { margin: 4px 0 0; }\n.ab-progress { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }\n.ab-progress p { margin: 8px 0 0; font-size: 13px; }\n.ab-progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }\n.ab-progress-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; color: var(--text-strong, var(--text)); overflow-wrap: anywhere; }\n.ab-progress select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }\n.ab-progress progress { width: 160px; max-width: 100%; height: 8px; vertical-align: middle; accent-color: var(--accent); }\n.ab-phases { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0; margin: 10px 0 0; font-size: 13px; }\n.ab-phases li { display: flex; align-items: center; gap: 6px; }\n.ab-phases li[aria-current=\"step\"] { font-weight: 600; }\n.ab-progress details { margin-top: 10px; font-size: 13px; }\n.ab-progress summary { cursor: pointer; color: var(--muted); }\n.ab-stages h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }\n.ab-stages ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 12px; }\n.ab-stage { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; }\n.ab-stage[aria-current=\"step\"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }\n.ab-stage-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.ab-stage[data-kind=\"left\"] .ab-stage-name, .ab-stage[data-kind=\"skipped\"] .ab-stage-name { color: var(--muted); }\n.ab-stage-slug { font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }\n.ab-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }\n.ab-tab { padding: 8px 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }\n.ab-tab:hover { color: var(--text); }\n.ab-tab[aria-selected=\"true\"] { color: var(--text-strong, var(--text)); border-bottom-color: var(--accent); }\n.ab-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }\n.ab-bar select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }\n.ab-subgroup { font-size: 12px; font-weight: 600; color: var(--text); margin: 8px 0 2px; overflow-wrap: anywhere; }\n.ab-doc { min-height: 96px; overflow-wrap: anywhere; }\n.ab-doc-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }\n.ab-doc-head p { margin: 0 0 4px; }\n.ab-chat { height: min(70vh, 640px); min-height: 360px; display: flex; flex-direction: column; }\n.ab-chat > * { flex: 1 1 auto; min-height: 0; }\n.ab-approvals { margin-bottom: 16px; }\n.ab-approvals .ab-progress-head { margin-bottom: 10px; }\n.ab-reply { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }\n.ab-reply > :first-child { margin-top: 0; }\n.ab-reply select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }\n.ab-reply textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }\n.ab-card > .ab-ok, .ab-card > .ab-warn, .ab-card > .ab-muted { margin: 10px 0 0; }\n.ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n", Me = "aidlc-board:project", Q = [
 	["questions", "質問"],
 	["documents", "文書"],
 	["chat", "対話"]
@@ -1794,15 +1845,15 @@ var je = "\n.ab-page { padding: 0 24px 32px; overflow-y: auto; flex: 1; min-heig
 function $(t) {
 	return e[t];
 }
-function Me() {
+function Ne() {
 	try {
-		return window.localStorage.getItem(Z) ?? "";
+		return window.localStorage.getItem(Me) ?? "";
 	} catch {
 		return "";
 	}
 }
-function Ne() {
-	let t = e.useAppApi(), r = c(() => h(t), [t]), [a, o] = u(Me), [s, m] = u(!1), [g, _] = u(""), v = l(null), [y, b] = u("questions"), [x, S] = u(["questions"]), C = l(null), w = (e) => {
+function Pe() {
+	let t = e.useAppApi(), r = c(() => h(t), [t]), [a, o] = u(Ne), [s, m] = u(!1), [g, _] = u(""), v = l(null), [y, b] = u("questions"), [x, S] = u(["questions"]), C = l(null), w = (e) => {
 		b(e), S((t) => t.includes(e) ? t : [...t, e]);
 	}, T = (e) => {
 		let t = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -1810,10 +1861,18 @@ function Ne() {
 		e.preventDefault();
 		let n = Q[(Q.findIndex(([e]) => e === y) + t + Q.length) % Q.length][0];
 		w(n), C.current?.querySelector(`#ab-tab-${n}`)?.focus();
-	}, E = $("useChatLauncher")?.().openChat, D = c(() => E ? k(t, E) : null, [t, E]), O = $("useHostSessions")?.(), A = O?.can.send ? (e, t) => O.send(e, t) : void 0, [j, M] = u(0), [N, P] = u(null), F = ($("APP_SDK_LEVEL") ?? 0) >= 7 ? $("ProjectPicker") : void 0, I = $("ChatEmbed"), R = (e) => {
-		o(e), m(!1), P(null);
+	}, E = $("useChatLauncher")?.().openChat, D = $("useHostSessions")?.(), O = l(D);
+	O.current = D;
+	let k = D?.can.send === !0, j = c(() => k ? (e, t) => O.current.send(e, t) : void 0, [k]), M = c(() => E ? A(t, E, j) : null, [
+		t,
+		E,
+		j
+	]), [N, P] = u(0), [F, I] = u(null), L = (e) => {
+		I({ key: e }), w("chat");
+	}, z = ($("APP_SDK_LEVEL") ?? 0) >= 7 ? $("ProjectPicker") : void 0, B = $("ChatEmbed"), H = (e) => {
+		o(e), m(!1), I(null);
 		try {
-			window.localStorage.setItem(Z, e);
+			window.localStorage.setItem(Me, e);
 		} catch {}
 	};
 	return /* @__PURE__ */ p(d, { children: [
@@ -1829,20 +1888,20 @@ function Ne() {
 				children: [/* @__PURE__ */ f("span", {
 					className: "ab-path ab-grow",
 					children: a || "プロジェクトを選んでください"
-				}), F ? /* @__PURE__ */ p(d, { children: [/* @__PURE__ */ f(n, {
+				}), z ? /* @__PURE__ */ p(d, { children: [/* @__PURE__ */ f(n, {
 					ref: v,
 					onClick: () => m(!0),
 					children: "プロジェクトを選ぶ"
-				}), /* @__PURE__ */ f(F, {
+				}), /* @__PURE__ */ f(z, {
 					open: s,
 					onOpenChange: m,
 					anchorRef: v,
 					startPath: a,
-					onSelect: R
+					onSelect: H
 				})] }) : /* @__PURE__ */ p("form", {
 					className: "ab-bar",
 					onSubmit: (e) => {
-						e.preventDefault(), g.trim() && R(g.trim());
+						e.preventDefault(), g.trim() && H(g.trim());
 					},
 					children: [/* @__PURE__ */ p("label", {
 						className: "ab-note",
@@ -1860,23 +1919,22 @@ function Ne() {
 				/* @__PURE__ */ f(Ee, {
 					project: a,
 					board: r,
-					chats: D
+					chats: M,
+					onBegun: L
 				}, `setup:${a}`),
 				/* @__PURE__ */ f(ae, {
 					project: a,
 					board: r,
-					again: j
+					again: N
 				}, `progress:${a}`),
-				/* @__PURE__ */ f(L, {
+				/* @__PURE__ */ f(R, {
 					project: a,
 					board: r,
-					chats: D,
-					send: A,
-					again: j,
+					chats: M,
+					send: j,
+					again: N,
 					onDocuments: () => w("documents"),
-					onAnswered: (e) => {
-						P({ key: e }), w("chat");
-					}
+					onAnswered: L
 				}, `approvals:${a}`),
 				/* @__PURE__ */ f("div", {
 					className: "ab-tabs",
@@ -1903,7 +1961,8 @@ function Ne() {
 					hidden: y !== "questions",
 					children: /* @__PURE__ */ f(me, {
 						project: a,
-						board: r
+						board: r,
+						again: N
 					}, a)
 				}),
 				/* @__PURE__ */ f("div", {
@@ -1921,17 +1980,17 @@ function Ne() {
 					id: "ab-panel-chat",
 					"aria-labelledby": "ab-tab-chat",
 					hidden: y !== "chat",
-					children: x.includes("chat") ? /* @__PURE__ */ f(B, {
+					children: x.includes("chat") ? /* @__PURE__ */ f(V, {
 						project: a,
-						chats: D,
-						Embed: I,
+						chats: M,
+						Embed: B,
 						shown: y === "chat",
-						sent: N,
-						onTurnEnd: () => M((e) => e + 1)
+						sent: F,
+						onTurnEnd: () => P((e) => e + 1)
 					}, `chat:${a}`) : null
 				})
 			] }) : null]
 		})
 	] });
 }
-export { Ne as default };
+export { Pe as default };

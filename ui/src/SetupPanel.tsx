@@ -12,13 +12,15 @@ interface Props {
   board: Board
   /** Absent on a dashboard that cannot open a chat for an app. */
   chats?: Pick<Chats, 'begin'> | null
+  /** A chat was begun from the page, and the page is still here to show it. */
+  onBegun?: (key: string) => void
 }
 
 /**
  * Asks the backend how AI-DLC is set up in the project, and shows it. Where it
  * is not set up, it can be; where it is, work can start.
  */
-export function SetupPanel({ project, board, chats }: Props) {
+export function SetupPanel({ project, board, chats, onBegun }: Props) {
   const [state, setState] = useState<SetupState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   /** How the set-up asked for from this page went. */
@@ -60,7 +62,7 @@ export function SetupPanel({ project, board, chats }: Props) {
           <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
         ) : null}
       </SetupStatus>
-      {state?.installed && chats ? <StartPanel project={project} chats={chats} /> : null}
+      {state?.installed && chats ? <StartPanel project={project} chats={chats} onBegun={onBegun} /> : null}
     </>
   )
 }

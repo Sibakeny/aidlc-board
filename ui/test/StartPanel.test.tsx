@@ -4,23 +4,30 @@ import App from '../src/App'
 import { StartPanel } from '../src/StartPanel'
 import { SetupPanel } from '../src/SetupPanel'
 import type { Board } from '../src/api'
-import { chats, opening, type Chats } from '../src/chats'
-import { launches, setApi } from './host'
+import { chats, opening, type Begun, type Chats } from '../src/chats'
+import { hostSessions, launches, sends, setApi, setHostSessions } from './host'
 import { FILE, FILES, SETUP } from './sample'
 
 const PROJECT = '/work/demo'
 const WISH = '社内の備品を予約できる Web アプリ; $(touch pwned) --bypass'
 const CHAT = '/api/chat/slots'
+const MESSAGE = `AI-DLC を始めてください。質問には、質問ファイルに直接書いて答えます（I'll edit the file）。\n\n作りたいもの:\n\n${WISH}`
 
 afterEach(() => {
   cleanup()
   setApi(null)
   launches.length = 0
+  sends.length = 0
+  setHostSessions(true)
+  hostSessions.may = true
+  hostSessions.answer = () => ({ status: 'dispatched' })
   window.localStorage.clear()
 })
 
 const box = () => screen.getByRole('textbox', { name: '作りたいもの' }) as HTMLTextAreaElement
-const start = () => screen.getByRole('button', { name: 'チャットで始める' }) as HTMLButtonElement
+const start = () => screen.getByRole('button', { name: 'AI-DLC を始める' }) as HTMLButtonElement
+const tab = (name: string) => screen.getByRole('tab', { name })
+const embedded = () => [...document.querySelectorAll('[data-chat-embed]')].map((one) => one.getAttribute('data-chat-embed'))
 
 function refusal(status: number, code: string) {
   return Object.assign(new Error(`API ${status}`), { status, body: JSON.stringify({ error: 'refused', code }) })
@@ -28,51 +35,118 @@ function refusal(status: number, code: string) {
 
 /** The dashboard and this app's backend, as the page reaches them. Every call is kept. */
 function dashboard(chat: unknown = { key: 'chat-1', project: PROJECT }) {
+  let opened = 0
   const get = vi.fn(async (path: string): Promise<unknown> => {
     if (path.startsWith('/apps/aidlc-board/api/setup?')) return SETUP.chosen
     if (path.startsWith('/apps/aidlc-board/api/questions/file?')) return FILE
     if (path.startsWith('/apps/aidlc-board/api/questions?')) return { project: PROJECT, files: FILES }
+    // The chats there were before, and each one opened since.
+    if (path === CHAT) return [{ key: 'old', project: PROJECT, last_activity_ts: 9 }, ...Array.from({ length: opened }, (_, index) => ({ key: `chat-${index + 1}`, project: PROJECT, last_activity_ts: 1 }))]
     throw refusal(404, 'not_found')
   })
   const post = vi.fn(async (path: string, _body?: unknown): Promise<unknown> => {
     if (path !== CHAT) throw refusal(404, 'not_found')
     if (chat instanceof Error) throw chat
+    opened += 1
     return chat
   })
   return { get, post }
 }
 
-describe('starting from what you want to build', () => {
-  it('opens a new chat on the project and sends the wish there', async () => {
-    const api = dashboard()
-    setApi(api)
-    window.localStorage.setItem('aidlc-board:project', PROJECT)
-    render(<App />)
+/** The page on the project, with the wish written. */
+async function written(api = dashboard(), wish = WISH) {
+  setApi(api)
+  window.localStorage.setItem('aidlc-board:project', PROJECT)
+  render(<App />)
+  fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: wish } })
+  return api
+}
 
-    fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: `  ${WISH}\n` } })
+describe('starting from what you want to build', () => {
+  it('opens a new chat on the project, sends the wish there, and stays on the page', async () => {
+    const api = await written(dashboard(), `  ${WISH}\n`)
     fireEvent.click(start())
 
-    await waitFor(() => expect(launches).toHaveLength(1))
+    await waitFor(() => expect(sends).toHaveLength(1))
     expect(api.post.mock.calls).toEqual([[CHAT, { project: PROJECT }]]) // the folder only
-    expect(launches[0]).toEqual({ slotKey: 'chat-1', message: `AI-DLC を始めてください。作りたいもの:\n\n${WISH}` })
+    expect(sends).toEqual([['chat-1', MESSAGE]]) // to that chat, and not into a turn that runs
+    expect(launches).toEqual([]) // the dashboard was not asked to move to its chat page
     await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
-    expect(box().value).toBe(`  ${WISH}\n`) // kept: a hidden page's launcher does nothing, and then nothing is lost
+    expect(screen.getByText(/^始めました。/).getAttribute('role')).toBe('status')
+    expect(box().value).toBe('') // it is in the chat now
+  })
+
+  it('shows the chat it began in the page, though another chat moved last', async () => {
+    await written()
+    expect(tab('質問').getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(start())
+    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
+    expect(tab('対話').getAttribute('aria-selected')).toBe('true')
   })
 
   it('keeps the wish away from this app\'s backend, so it can reach no command', async () => {
-    const api = dashboard()
-    setApi(api)
-    window.localStorage.setItem('aidlc-board:project', PROJECT)
-    render(<App />)
-    fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: WISH } })
+    const api = await written()
     fireEvent.click(start())
-    await waitFor(() => expect(launches).toHaveLength(1))
+    await waitFor(() => expect(sends).toHaveLength(1))
+    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
 
-    const sent = JSON.stringify([...api.get.mock.calls, ...api.post.mock.calls])
-    expect(sent).not.toContain('備品')
-    expect(sent).not.toContain('pwned')
+    const asked = JSON.stringify([...api.get.mock.calls, ...api.post.mock.calls])
+    expect(asked).not.toContain('備品')
+    expect(asked).not.toContain('pwned')
     // The only place the words went is the chat, as the person's message.
-    expect(launches.map((launch) => launch.message)).toEqual([opening(WISH)])
+    expect(sends.map(([, message]) => message)).toEqual([opening(WISH)])
+  })
+
+  it('says, before the wish, that questions are answered in the question files', () => {
+    expect(opening(`  ${WISH}\n`)).toBe(MESSAGE)
+    expect(MESSAGE.endsWith(WISH)).toBe(true) // what is to be built is the last thing said, whole
+  })
+
+  it('keeps the words and shows the chat when nothing proves the wish arrived', async () => {
+    hostSessions.answer = () => ({ status: 'response-late' })
+    await written()
+    fireEvent.click(start())
+    expect((await screen.findByRole('alert')).textContent).toMatch('届いたか確かめられませんでした')
+    expect(box().value).toBe(WISH)
+    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
+    expect(tab('対話').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('says why, keeps the words and stays where it is when the chat does not take the wish; the next try is in that chat', async () => {
+    hostSessions.answer = () => ({ status: 'refused', reason: 'the session is busy' })
+    const api = await written()
+    fireEvent.click(start())
+    expect((await screen.findByRole('alert')).textContent).toBe('チャットに文を送れませんでした。the session is busy もう一度押すと、同じチャットに送ります。')
+    expect(box().value).toBe(WISH)
+    expect(tab('質問').getAttribute('aria-selected')).toBe('true')
+    expect(embedded()).toEqual([])
+
+    hostSessions.answer = () => ({ status: 'dispatched' })
+    fireEvent.click(start())
+    await waitFor(() => expect(sends).toEqual([['chat-1', MESSAGE], ['chat-1', MESSAGE]]))
+    expect(api.post).toHaveBeenCalledTimes(1) // no second chat
+    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('hands the wish to the dashboard\'s chat page only where the dashboard does not send for a page', async () => {
+    for (const lacking of [() => setHostSessions(false), () => void (hostSessions.may = false)]) {
+      lacking()
+      const api = await written()
+      fireEvent.click(start())
+      await waitFor(() => expect(launches).toEqual([{ slotKey: 'chat-1', message: MESSAGE }]))
+      expect(api.post.mock.calls).toEqual([[CHAT, { project: PROJECT }]])
+      expect(sends).toEqual([])
+      await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
+      expect(box().value).toBe(WISH) // kept: a hidden page's launcher does nothing, and then nothing is lost
+      expect(tab('質問').getAttribute('aria-selected')).toBe('true')
+
+      cleanup()
+      launches.length = 0
+      setHostSessions(true)
+      hostSessions.may = true
+      window.localStorage.clear()
+    }
   })
 
   it('has nothing to send until something is written', () => {
@@ -86,27 +160,46 @@ describe('starting from what you want to build', () => {
   })
 
   it('opens one chat however often the button is pressed', async () => {
-    let done!: (how: 'sent') => void
-    const begin = vi.fn(() => new Promise<'sent' | 'draft'>((resolve) => (done = resolve)))
-    render(<StartPanel project={PROJECT} chats={{ begin }} />)
+    let done!: (how: Begun) => void
+    const begin = vi.fn(() => new Promise<Begun>((resolve) => (done = resolve)))
+    const onBegun = vi.fn()
+    render(<StartPanel project={PROJECT} chats={{ begin }} onBegun={onBegun} />)
     fireEvent.change(box(), { target: { value: WISH } })
     fireEvent.click(start())
     fireEvent.click(start())
     fireEvent.submit(screen.getByRole('form', { name: '作りたいものから始める' }))
     expect(begin).toHaveBeenCalledTimes(1)
     expect(begin).toHaveBeenCalledWith(PROJECT, WISH)
-    done('sent')
+    expect(onBegun).not.toHaveBeenCalled() // not before the wish went
+    done({ key: 'chat-1', how: 'sent' })
     await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
     expect(begin).toHaveBeenCalledTimes(1)
+    expect(onBegun.mock.calls).toEqual([['chat-1']])
   })
 
   it('says so and keeps the words when the dashboard refuses the folder', async () => {
-    const begin = vi.fn(async (): Promise<'sent' | 'draft'> => Promise.reject(refusal(403, 'sensitive_path')))
-    render(<StartPanel project={PROJECT} chats={{ begin }} />)
+    const begin = vi.fn(async (): Promise<Begun> => Promise.reject(refusal(403, 'sensitive_path')))
+    const onBegun = vi.fn()
+    render(<StartPanel project={PROJECT} chats={{ begin }} onBegun={onBegun} />)
     fireEvent.change(box(), { target: { value: WISH } })
     fireEvent.click(start())
     expect((await screen.findByRole('alert')).textContent).toBe('チャットを開けませんでした。このフォルダではチャットを開けません。')
     expect(box().value).toBe(WISH)
+    expect(onBegun).not.toHaveBeenCalled()
+  })
+
+  it('leads the page to no chat for a wish that waits as a draft, or that the dashboard\'s chat page was given', async () => {
+    for (const how of ['draft', 'opened', 'unsent'] as const) {
+      const onBegun = vi.fn()
+      render(<StartPanel project={PROJECT} chats={{ begin: async () => ({ key: 'chat-1', how }) }} onBegun={onBegun} />)
+      fireEvent.change(box(), { target: { value: WISH } })
+      fireEvent.click(start())
+      await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
+      expect(box().value).toBe(WISH)
+      expect(onBegun).not.toHaveBeenCalled()
+      expect(screen.queryByText(/^始めました。/)).toBeNull()
+      cleanup()
+    }
   })
 
   it('is offered only where AI-DLC is set up, and only when the dashboard can open a chat', async () => {
@@ -132,39 +225,123 @@ describe('handing the wish to a chat', () => {
     const opened: object[] = []
     return { opened, openChat: (options: object = {}) => void opened.push(options) }
   }
+  /** The dashboard's send for a page: what it was given, and what it answers, one for each send (the last one from then on). */
+  const sender = (...answers: { status: string; reason?: string }[]) => {
+    const given: [string, string][] = []
+    const send = async (key: string, message: string) => {
+      given.push([key, message])
+      return (answers[given.length - 1] ?? answers[answers.length - 1] ?? { status: 'dispatched' }) as never
+    }
+    return { given, send }
+  }
 
-  it('asks the dashboard for a chat on the folder, then sends the wish as the person\'s message', async () => {
+  it('asks the dashboard for a chat on the folder, then sends the wish there as the person\'s message', async () => {
+    for (const status of ['dispatched', 'queued']) {
+      const { opened, openChat } = launcher()
+      const { given, send } = sender({ status })
+      const post = vi.fn(async () => ({ key: 'chat-7', project: `${PROJECT}/` }))
+      const mine = chats({ post } as never, openChat, send)
+      await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-7', how: 'sent' })
+      expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }]])
+      expect(given).toEqual([['chat-7', MESSAGE]])
+      expect(opened).toEqual([]) // the dashboard stays on the page
+      expect(mine.begun(PROJECT)).toBe('chat-7')
+      window.localStorage.clear()
+    }
+  })
+
+  it('has the dashboard\'s chat page send it where the dashboard sends nothing for a page', async () => {
     const { opened, openChat } = launcher()
-    const post = vi.fn(async () => ({ key: 'chat-7', project: `${PROJECT}/` }))
-    await expect(chats({ post } as never, openChat).begin(PROJECT, WISH)).resolves.toBe('sent')
-    expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }]])
-    expect(opened).toEqual([{ slotKey: 'chat-7', message: opening(WISH) }])
+    const post = vi.fn(async () => ({ key: 'chat-7', project: PROJECT }))
+    const mine = chats({ post } as never, openChat)
+    await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-7', how: 'opened' })
+    expect(opened).toEqual([{ slotKey: 'chat-7', message: MESSAGE }])
+    expect(mine.begun(PROJECT)).toBe('chat-7')
   })
 
   it('leaves the wish unsent unless the chat is on the folder that was asked for', async () => {
     // No folder, or another one: a dashboard that does not read `project` gives the chat its own default.
     const others = [{ key: 'chat-8' }, { key: 'chat-8', project: '' }, { key: 'chat-8', project: null }, { key: 'chat-8', project: '/work/other' }, { key: 'chat-8', project: '/private/work/demo' }]
     for (const chat of others) {
-      const { opened, openChat } = launcher()
-      await expect(chats({ post: async () => chat } as never, openChat).begin(PROJECT, WISH)).resolves.toBe('draft')
-      expect(opened).toEqual([{ slotKey: 'chat-8', message: opening(WISH), autoSend: false }])
+      for (const withSend of [true, false]) {
+        const { opened, openChat } = launcher()
+        const { given, send } = sender()
+        const mine = chats({ post: async () => chat } as never, openChat, withSend ? send : undefined)
+        await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-8', how: 'draft' })
+        expect(given).toEqual([])
+        expect(opened).toEqual([{ slotKey: 'chat-8', message: MESSAGE, autoSend: false }])
+        expect(mine.begun(PROJECT)).toBeNull()
+      }
     }
   })
 
-  it('opens nothing when the dashboard gives no chat', async () => {
+  it('opens and sends nothing when the dashboard gives no chat', async () => {
     for (const answer of [{}, { key: '' }, { key: 7 }, null]) {
       const { opened, openChat } = launcher()
-      await expect(chats({ post: async () => answer } as never, openChat).begin(PROJECT, WISH)).rejects.toThrow()
-      expect(opened).toEqual([])
+      const { given, send } = sender()
+      await expect(chats({ post: async () => answer } as never, openChat, send).begin(PROJECT, WISH)).rejects.toThrow()
+      expect([opened, given]).toEqual([[], []])
     }
     const { opened, openChat } = launcher()
+    const { given, send } = sender()
     const refused = refusal(400, 'not_a_directory')
-    await expect(chats({ post: async () => Promise.reject(refused) } as never, openChat).begin(PROJECT, WISH)).rejects.toBe(refused)
-    expect(opened).toEqual([])
+    await expect(chats({ post: async () => Promise.reject(refused) } as never, openChat, send).begin(PROJECT, WISH)).rejects.toBe(refused)
+    expect([opened, given]).toEqual([[], []])
+  })
+
+  it('says it is unsure when nothing proves the wish arrived, and does not send it twice', async () => {
+    for (const status of ['unknown', 'response-late', 'a word a newer dashboard says']) {
+      const { opened, openChat } = launcher()
+      const { given, send } = sender({ status })
+      const post = vi.fn(async () => ({ key: 'chat-7', project: PROJECT }))
+      const mine = chats({ post } as never, openChat, send)
+      await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-7', how: 'unsure' })
+      expect(given).toHaveLength(1)
+      expect(opened).toEqual([])
+      expect(mine.begun(PROJECT)).toBe('chat-7') // the chat to look in
+
+      // A start after that is a new chat: the wish may be in the first one.
+      post.mockResolvedValueOnce({ key: 'chat-8', project: PROJECT })
+      await mine.begin(PROJECT, WISH)
+      expect(given.map(([key]) => key)).toEqual(['chat-7', 'chat-8'])
+      window.localStorage.clear()
+    }
+  })
+
+  it('tries the chat it opened once more when the wish did not get into it, and no chat a third time', async () => {
+    for (const failed of [{ status: 'refused', reason: 'busy' }, { status: 'transport-error' }]) {
+      const { opened, openChat } = launcher()
+      const { given, send } = sender(failed, failed, { status: 'dispatched' })
+      let made = 0
+      const post = vi.fn(async (_path: string, body: { project: string }) => ({ key: `chat-${++made}`, project: body.project }))
+      const mine = chats({ post } as never, openChat, send)
+
+      await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-1', how: 'unsent', ...(failed.reason ? { reason: failed.reason } : {}) })
+      expect(mine.begun(PROJECT)).toBeNull() // nothing went to it: it is not the chat to show
+      // Another project's start is not put into this one's empty chat.
+      await expect(mine.begin('/work/other', WISH)).resolves.toEqual({ key: 'chat-2', how: 'unsent', ...(failed.reason ? { reason: failed.reason } : {}) })
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(given.map(([key]) => key)).toEqual(['chat-1', 'chat-2'])
+
+      await expect(mine.begin(`${PROJECT}/`, WISH)).resolves.toEqual({ key: 'chat-1', how: 'sent' }) // the same folder, the same chat
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(given.map(([key]) => key)).toEqual(['chat-1', 'chat-2', 'chat-1'])
+      expect(mine.begun(PROJECT)).toBe('chat-1')
+      expect(opened).toEqual([])
+
+      // The other project's chat refuses a second time: it is left alone, and the start after that opens a new one.
+      const again = sender(failed, failed)
+      const theirs = chats({ post } as never, openChat, again.send)
+      await theirs.begin('/work/third', WISH)
+      await theirs.begin('/work/third', WISH)
+      await theirs.begin('/work/third', WISH)
+      expect(again.given.map(([key]) => key)).toEqual(['chat-3', 'chat-3', 'chat-4'])
+      window.localStorage.clear()
+    }
   })
 
   it('says a draft is waiting when the chat may be on another folder', async () => {
-    const begin = vi.fn(async (): Promise<'sent' | 'draft'> => 'draft')
+    const begin = vi.fn(async (): Promise<Begun> => ({ key: 'chat-8', how: 'draft' }))
     render(<StartPanel project={PROJECT} chats={{ begin }} />)
     fireEvent.change(box(), { target: { value: WISH } })
     fireEvent.click(start())

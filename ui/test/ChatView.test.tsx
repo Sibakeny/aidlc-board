@@ -144,7 +144,7 @@ describe('the chats of a project', () => {
       throw new Error('no storage')
     })
     try {
-      expect(await mine.begin(PROJECT, '作りたいもの')).toBe('sent')
+      expect(await mine.begin(PROJECT, '作りたいもの')).toEqual({ key: 'chat-1', how: 'opened' })
       expect(openChat).toHaveBeenCalledTimes(1)
       expect(mine.begun(PROJECT)).toBeNull()
     } finally {

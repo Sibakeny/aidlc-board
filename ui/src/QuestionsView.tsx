@@ -7,10 +7,12 @@ import type { Choice, FileSummary, QuestionFile } from './types'
 interface Props {
   project: string
   board: Board
+  /** Changes each time the work may have moved on: the questions are read again then. */
+  again?: number
 }
 
 /** The project's question files on the left, the chosen file's questions as cards on the right. */
-export function QuestionsView({ project, board }: Props) {
+export function QuestionsView({ project, board, again = 0 }: Props) {
   const [files, setFiles] = useState<FileSummary[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [file, setFile] = useState<QuestionFile | null>(null)
@@ -74,6 +76,14 @@ export function QuestionsView({ project, board }: Props) {
     void loadFiles()
     if (path) void loadFile(path)
   }
+
+  // Read again when the work may have moved on: AI-DLC may have written questions. What is being picked on a card stays.
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) first.current = false
+    else refresh()
+    // Only a change of `again` reads again; a change of project is read by the effect above.
+  }, [again])
 
   const save = async (id: string, choice: Choice) => {
     if (!file) return
