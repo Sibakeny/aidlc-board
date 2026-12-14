@@ -71,10 +71,11 @@ describe('setting AI-DLC up from the page', () => {
   })
 
   it('does not offer a tool the backend leaves out, and shows one it has no name for by its own', async () => {
-    await page({ setup: [{ ...SETUP.absent, harnesses: [...SETUP.missing.harnesses, 'our-tool'] }] })
+    await page({ setup: [{ ...SETUP.absent, harnesses: ['claude', 'kiro-ide', 'our-tool'] }] })
     expect(screen.queryByRole('radio', { name: 'Kiro CLI（v2）' })).toBeNull() // this `aidlc` may mean another tool by `kiro`
     expect(tool('Kiro（Kiro IDE、Kiro CLI v3）').value).toBe('kiro-ide')
     expect(tool('our-tool').value).toBe('our-tool')
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
   })
 
   it('shows what would be written before anything is', async () => {

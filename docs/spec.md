@@ -151,12 +151,12 @@ X. Other (please specify)
 | `codex` | Codex CLI |
 | `copilot` | GitHub Copilot |
 | `cursor` | Cursor |
-| `kiro-ide` | Kiro（Kiro IDE、Kiro CLI v3） |
+| `kiro-ide` | Kiro（Kiro IDE、Kiro CLI v3）。`aidlc` が 2.11.0 からのときだけ出す |
 | `opencode` | opencode |
 | `kiro` | Kiro CLI（v2）。`aidlc` が 2.11.3 までのときだけ出す |
 
 - 一覧に無いツールは 400 で断る。余分な項目も断る。何も走らせない。
-- `kiro` の意味は版で変わる。2.11.3 までは Kiro CLI（v2）、そのあとは Kiro。意味が確かな版でだけ出す。それ以外の版では 400 で断る。
+- `kiro` と `kiro-ide` の意味は版で変わる。`kiro` は 2.11.3 までは Kiro CLI（v2）、そのあとは Kiro。`kiro-ide` は 2.11.0 より前は Kiro IDE だけ。画面の名前が正しい版でだけ出す。それ以外の版と、版が読めないときは 400 で断る。
 - 合い言葉（plan token）は、2 で `aidlc` が出した値。バックエンドが 10 分だけ覚え、1 回だけ使う。画面には渡さない。要求からも受け取らない。
 - 2 のあとでフォルダの中身が変わっていたら、`aidlc` が 3 を断る。何も書かれない。もう一度 2 から。
 - 人が作った同じ名前のファイルがあれば、`aidlc` が断る。画面は導入のボタンを出さず、そのファイルの名前を出す。

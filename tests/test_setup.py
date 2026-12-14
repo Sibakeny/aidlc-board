@@ -436,6 +436,10 @@ class ReadPlanTest(unittest.TestCase):
         self.assertEqual(plan["places"], [".gitignore", "a", "b", "c"])
         self.assertEqual(plan["conflicts"], ["mine/own.md"])
 
+    def test_a_path_from_the_root_is_shown_as_one(self):
+        actions = [{"action": "create", "path": path} for path in ("/etc/x/y", "//srv/z", "/", "etc/x", "top.md")]
+        self.assertEqual(aidlc_cli.read_plan(plan_with(actions=actions))["places"], ["/", "/etc", "/srv", "etc", "top.md"])
+
     def test_long_lists_and_long_names_are_cut(self):
         actions = [{"action": "conflict", "path": f"mine/{number}.md"} for number in range(500)]
         actions += [{"action": "create", "path": f"top{number}/file"} for number in range(500)]
@@ -465,16 +469,29 @@ class OfferedHarnessesTest(unittest.TestCase):
         for harness in aidlc_cli.HARNESSES:
             self.assertRegex(harness, r"\A[a-z][a-z0-9-]*\Z")  # a plain word: never an option, never two words
 
-    def test_kiro_is_offered_only_where_it_is_known_to_mean_kiro_cli(self):
-        without = [harness for harness in aidlc_cli.HARNESSES if harness != "kiro"]
-        for version in ("2.11.3", "2.11.0", "2.9.12", "1.0.0"):
+    def test_a_kiro_name_is_offered_only_where_what_the_page_calls_it_is_true(self):
+        everywhere = [harness for harness in aidlc_cli.HARNESSES if harness not in ("kiro", "kiro-ide")]
+        cases = {
+            # `kiro` is Kiro CLI up to 2.11.3; `kiro-ide` is Kiro (the IDE and Kiro CLI v3) from 2.11.0.
+            "2.11.3": {"kiro", "kiro-ide"},
+            "2.11.0": {"kiro", "kiro-ide"},
+            "2.10.9": {"kiro"},
+            "2.9.12": {"kiro"},
+            "1.0.0": {"kiro"},
+            "2.11.4": {"kiro-ide"},
+            "2.12.0": {"kiro-ide"},
+            "3.0.0": {"kiro-ide"},
+            "10.0.0": {"kiro-ide"},  # compared as numbers, not as text
+        }
+        for version, kiro_names in cases.items():
             with self.subTest(version=version):
-                self.assertEqual(aidlc_cli.offered_harnesses(version), list(aidlc_cli.HARNESSES))
-        # A later release reads `kiro` as another tool; a version that cannot be read is not guessed at.
-        for version in ("2.11.4", "2.12.0", "3.0.0", "2.11.3-preview.1", "2.11", "v2.11.3", "2.11.3\n", "", None):
+                offered = aidlc_cli.offered_harnesses(version)
+                self.assertEqual(offered, [harness for harness in aidlc_cli.HARNESSES if harness in everywhere or harness in kiro_names])
+        # A version that cannot be read is not guessed at.
+        for version in ("2.11.3-preview.1", "2.11", "v2.11.3", "2.11.3\n", "", None):
             with self.subTest(version=version):
-                self.assertEqual(aidlc_cli.offered_harnesses(version), without)
-        self.assertEqual(aidlc_cli.read_state({})["harnesses"], without)  # no tool: no version
+                self.assertEqual(aidlc_cli.offered_harnesses(version), everywhere)
+        self.assertEqual(aidlc_cli.read_state({})["harnesses"], everywhere)  # no tool: no version
 
 
 # Harness names a request might carry that are not on the list. None of them may reach the tool.
@@ -590,14 +607,16 @@ class SetUpTest(unittest.TestCase):
                     ask(str(self.project), harness)
         self.assertEqual(calls_made(calls), [])  # not even a read
 
-    def test_kiro_is_refused_where_this_tool_may_mean_another_tool_by_it(self):
-        later = recorded("version.json").replace("2.11.3", "2.11.4")
-        cli, calls = self.cli(**{"version --json": later, PLAN.format("kiro"): recorded("plan-install.json")})
-        for ask in (cli.plan, cli.install):
-            with self.subTest(ask=ask.__name__), self.assertRaises(records.BadRequest):
-                ask(str(self.project), "kiro")
-        self.assertEqual(changing(calls), [])
-        self.assertTrue(cli.plan(str(self.project), "claude")["ready"])  # the others are as before
+    def test_a_kiro_name_is_refused_where_this_tool_may_mean_another_tool_by_it(self):
+        for version, harness in (("2.11.4", "kiro"), ("2.10.0", "kiro-ide")):
+            other = recorded("version.json").replace("2.11.3", version)
+            cli, calls = self.cli(**{"version --json": other, PLAN.format(harness): recorded("plan-install.json")})
+            for ask in (cli.plan, cli.install):
+                with self.subTest(version=version, harness=harness, ask=ask.__name__), self.assertRaises(records.BadRequest):
+                    ask(str(self.project), harness)
+            self.assertEqual(changing(calls), [])
+            self.assertTrue(cli.plan(str(self.project), "claude")["ready"])  # the others are as before
+            calls.unlink()
 
     def test_the_home_folder_and_the_folders_above_it_are_refused(self):
         program, calls = installing_aidlc(self.folder)
