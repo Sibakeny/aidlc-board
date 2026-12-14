@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
-from fake_aidlc import APPLY, PLAN, answers_for, installing_aidlc, plan_token, recorded  # noqa: E402
+from fake_aidlc import APPLY, PLAN, answers_for, installing_aidlc, plan_token, recorded, unhurried  # noqa: E402
 from project import QUESTIONS, REQUIREMENTS, SampleProject  # noqa: E402
 
 SHARED = ROOT / "ui" / "test" / "backend-answers.json"
@@ -62,7 +62,7 @@ def backend_answers() -> str:
 
 def _set_up(apply: bool = False, **changes: str | None) -> tuple[dict, dict | None]:
     """The backend's plan for `claude` in a folder without AI-DLC and, when asked, its answer to applying it."""
-    with tempfile.TemporaryDirectory(prefix="aidlc-board-test-") as made:
+    with tempfile.TemporaryDirectory(prefix="aidlc-board-test-") as made, unhurried(aidlc_cli):
         folder = Path(made).resolve()
         project = folder / "project"
         project.mkdir()

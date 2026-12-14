@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
-from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded  # noqa: E402
+from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded, unhurried  # noqa: E402
 from project import DOCUMENTS, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, REQUIREMENTS, SampleProject  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
@@ -38,6 +38,7 @@ class BackendCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server_module = _load_server()
+        cls.enterClassContext(unhurried(cls.server_module.aidlc_cli))
         tools = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
         cls.addClassCleanup(tools.cleanup)
         folder = Path(tools.name).resolve()
@@ -62,7 +63,8 @@ class BackendCase(unittest.TestCase):
             f"http://127.0.0.1:{self.port}{target}", data=body if method == "POST" else None, method=method, headers=sent
         )
         try:
-            with urllib.request.urlopen(request, timeout=5) as response:
+            # As long as Kiro Crew waits for an answer. A request that runs the stand-in takes seconds on a busy machine.
+            with urllib.request.urlopen(request, timeout=self.server_module.aidlc_cli.GATEWAY_SECONDS) as response:
                 return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error:
             with error:
