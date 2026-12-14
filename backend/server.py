@@ -11,6 +11,8 @@ forwards it here as `/api/<path>`, signed.
     POST /api/questions/answer      {project, path, version, id, selected, note}
     GET  /api/setup                 ?project=<folder>: how AI-DLC is set up there
     POST /api/setup/choices         {project, scope?, preset?}: record the default scope, the model preset
+    GET  /api/setup/plan            ?project=<folder>&harness=<name>: what setting AI-DLC up would write
+    POST /api/setup/install         {project, harness}: set AI-DLC up, as the plan just shown says
 
 Every `/api/` request must carry the gateway's signature. Answering a question
 and anything that runs the `aidlc` tool also need the person's own dashboard
@@ -44,6 +46,8 @@ ROUTES = {
     "/api/questions/answer": "POST",
     "/api/setup": "GET",
     "/api/setup/choices": "POST",
+    "/api/setup/plan": "GET",
+    "/api/setup/install": "POST",
 }
 
 
@@ -80,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409, {"error": "not_set_up", "message": str(error)})
         except aidlc_cli.Busy as error:
             self._json(409, {"error": "busy", "message": str(error)})
+        except aidlc_cli.Stopped as error:
+            self._json(409, {"error": error.code, "message": str(error)})
         except OSError as error:
             self._json(500, {"error": "file_error", "message": error.strerror or "the file could not be read or written"})
         except Exception:  # anything unforeseen still gets an answer, never a dropped connection
@@ -123,6 +129,15 @@ class Handler(BaseHTTPRequestHandler):
             person_only()  # this makes the aidlc tool change the project
             project, choices = _choices_request(body)
             return self.server.cli.choose(project, choices)
+        if url.path == "/api/setup/plan":
+            person_only()  # this runs the aidlc tool
+            return self.server.cli.plan(_one(query, "project"), _one(query, "harness"))
+        if url.path == "/api/setup/install":
+            person_only()  # this makes the aidlc tool write into the project
+            project, named = _choices_request(body)
+            if set(named) != {"harness"}:
+                raise Refused(400, "bad_request", "name the project and the harness, and nothing else")
+            return self.server.cli.install(project, named["harness"])
         raise Refused(404, "not_found", "not found")
 
     def _body(self) -> bytes:

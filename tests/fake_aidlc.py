@@ -7,7 +7,8 @@ the exact arguments, the working folder and the environment.
 - A command named in `slow` answers correctly, but only after SLOW_SECONDS.
 - A command changed to None fails and prints nothing.
 - `then` names what other commands print once a command has run, the way a
-  change shows in what the tool reports afterwards.
+  change shows in what the tool reports afterwards. A command the tool refuses
+  (its answer carries a `code` other than 0) changes nothing.
 
 Like the tool, it exits with the `code` of the answer it prints.
 """
@@ -22,6 +23,8 @@ SHOW_FLAGS = "config flags --show --json"
 SHOW_MODELS = "config models --show --json"
 SET_SCOPE = "config flags --default-scope {} --project --yes --json"
 SET_PRESET = "config models --preset {} --project --yes --json"
+PLAN = "config --harness {} --dry-run --yes --json"
+APPLY = "config --harness {} --plan-token {} --yes --json"
 
 _PROGRAM = '''#!{python}
 import json, os, sys, time
@@ -41,16 +44,17 @@ if answer is None:
     sys.exit(2)
 if command in {slow!r}:
     time.sleep({seconds!r})
+try:
+    code = int(json.loads(answer).get("code", 0))
+except (AttributeError, TypeError, ValueError):
+    code = 0
 then = {then!r}.get(command)
-if then:
+if then and code == 0:
     later.update(then)
     with open(changed, "w", encoding="utf-8") as kept:
         json.dump(later, kept)
 sys.stdout.write(answer)
-try:
-    sys.exit(int(json.loads(answer).get("code", 0)))
-except (AttributeError, TypeError, ValueError):
-    sys.exit(0)
+sys.exit(code)
 '''
 
 
@@ -73,10 +77,12 @@ def fake_aidlc(
     """Write the stand-in into `folder`; return its path and the file its calls are noted in."""
     calls = folder / "aidlc-calls.jsonl"
     program = folder / "aidlc"
+    changed = folder / "aidlc-changed.json"
+    changed.unlink(missing_ok=True)  # a new stand-in starts in its own state, not where the last one ended
     text = _PROGRAM.format(
         python=sys.executable,
         calls=str(calls),
-        changed=str(folder / "aidlc-changed.json"),
+        changed=str(changed),
         answers={**answers_for(state), **changes},
         slow=tuple(slow),
         seconds=SLOW_SECONDS,
@@ -101,6 +107,24 @@ def choosing_aidlc(folder: Path, state: str = "fresh", **changes: str | None) ->
         **changes,
     }
     then = {SET_SCOPE.format("poc"): {SHOW_FLAGS: chosen[SHOW_FLAGS]}, SET_PRESET.format("minimal"): {SHOW_MODELS: chosen[SHOW_MODELS]}}
+    return fake_aidlc(folder, state, then=then, **answers)
+
+
+def plan_token(name: str = "plan-install.json") -> str:
+    """The token the tool gave the recorded plan."""
+    return json.loads(recorded(name))["data"]["planToken"]
+
+
+def installing_aidlc(folder: Path, state: str = "absent", **changes: str | None) -> tuple[str, Path]:
+    """A stand-in that plans a set-up for `claude` and applies that plan, the way the tool did.
+
+    It starts in a folder without AI-DLC and afterwards reports the recorded
+    "fresh" state. It knows the plan by the token it gave it, and no other.
+    """
+    fresh = answers_for("fresh")
+    apply = APPLY.format("claude", plan_token())
+    answers = {PLAN.format("claude"): recorded("plan-install.json"), apply: recorded("install.json"), **changes}
+    then = {apply: {SHOW_FLAGS: fresh[SHOW_FLAGS], SHOW_MODELS: fresh[SHOW_MODELS]}}
     return fake_aidlc(folder, state, then=then, **answers)
 
 

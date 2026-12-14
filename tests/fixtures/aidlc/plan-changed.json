@@ -1,0 +1,1 @@
+{"schemaVersion":1,"ok":false,"code":4,"status":"failed","message":"config plan changed after approval; run aidlc config --dry-run again","remediation":"aidlc config --dry-run --json"}

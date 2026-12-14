@@ -1,4 +1,4 @@
-"""Ask the `aidlc` command line tool how a project is set up, and record choices in it.
+"""Ask the `aidlc` command line tool how a project is set up, set it up, and record choices in it.
 
 Only the commands written in this file are run: no shell, and the project
 folder is the working folder.
@@ -7,17 +7,24 @@ folder is the working folder.
   side by side.
 - CHANGES record one choice each. The one word a request adds is a value from
   the list beside the command; any other value is refused before anything runs.
+- PLAN and INSTALL set AI-DLC up in a project that has none. The one word a
+  request adds is a harness from HARNESSES. PLAN writes nothing: the tool says
+  what it would write and gives that plan a token. INSTALL applies that plan
+  and no other; its token is the one the tool printed, never a word from a
+  request.
 
-`read_state` and `read_result` turn what the tool printed into what the page
-shows, and need no `aidlc` to do it.
+`read_state`, `read_plan` and `read_result` turn what the tool printed into
+what the page shows, and need no `aidlc` to do it.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -44,6 +51,25 @@ CHANGES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
 }
 MAX_MESSAGE_LENGTH = 500
 
+# The tools AI-DLC can be set up for, by the name `--harness` takes.
+HARNESSES = ("claude", "codex", "copilot", "cursor", "kiro", "kiro-ide", "opencode")
+# `kiro` is not one tool in every release. Up to 2.11.3 it is Kiro CLI on its v2
+# engine; after that it is Kiro (the IDE, and Kiro CLI on v3), which `kiro-ide`
+# names in every release. So `kiro` is offered only where it is known to mean
+# Kiro CLI, and the page can name what a person gets.
+KIRO_MEANS_KIRO_CLI = "kiro"
+KIRO_CLI_UP_TO = (2, 11, 3)
+VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)")
+# `--yes` says the folder is meant: the person picked it as the project. It chooses nothing else.
+PLAN = (("config", "--harness"), ("--dry-run", "--yes", "--json"))
+INSTALL = (("config", "--harness"), ("--plan-token",), ("--yes", "--json"))
+PLAN_TOKEN = re.compile(r"sha256:[0-9a-f]{64}")
+PLAN_COUNTS = ("create", "update", "merge", "preserve", "remove", "conflict")
+PLAN_KEPT_SECONDS = 600  # a plan older than this is asked for again
+MAX_PLANS = 50
+MAX_LISTED = 20
+MAX_NAME_LENGTH = 200
+
 # Kiro Crew's proxy gives up on a request after 30 seconds. Recording choices
 # takes the longest: wait for a change in progress, read, change, read again.
 # The limits below keep even the slowest of that inside the proxy's limit, so
@@ -52,6 +78,8 @@ GATEWAY_SECONDS = 30
 CHANGE_WAIT_SECONDS = 2
 CHANGE_READ_SECONDS = 4
 CHANGE_TIMEOUT_SECONDS = 8
+# Setting up is one command between two reads; it writes a few hundred files.
+INSTALL_TIMEOUT_SECONDS = 12
 
 # What the tool gets from this backend's environment: where programs, the
 # person's folders and the tool's own settings are. The app's own secret is not
@@ -74,12 +102,32 @@ class Busy(Exception):
     """A choice cannot be recorded now: another change is still being recorded."""
 
 
+class Stopped(Exception):
+    """AI-DLC is not set up here now. `code` is the reason's short name, for the page.
+
+    home_folder: the folder is the person's home folder, or one above it.
+    no_tool: there is no `aidlc` on this machine.
+    already_set_up: AI-DLC is set up in the project already.
+    state_unread: whether it is set up could not be read.
+    no_plan: there is no plan to apply; the person has to look at one first.
+    """
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 class Cli:
     """The `aidlc` tool on this machine, if there is one."""
 
-    def __init__(self, executable: str | None = None):
+    def __init__(self, executable: str | None = None, *, home: str | os.PathLike | None = None, clock=time.monotonic):
         self._executable = executable
         self._changing = threading.Lock()  # one change at a time
+        self._home = home
+        self._clock = clock
+        # (project folder, harness) -> (the token the tool gave that plan, when). Never a word from a request.
+        self._plans: dict[tuple[str, str], tuple[str, float]] = {}
+        self._planning = threading.Lock()
 
     def executable(self) -> str | None:
         if self._executable:
@@ -119,6 +167,68 @@ class Cli:
             return {"results": results, "state": self._state(executable, folder, CHANGE_READ_SECONDS)}
         finally:
             self._changing.release()
+
+    def plan(self, project: str, harness: str) -> dict:
+        """What setting AI-DLC up for `harness` would write in the project. Nothing is written."""
+        folder, executable = self._to_set_up(project, harness)
+        self._not_set_up_yet(executable, folder, harness)
+        before, after = PLAN
+        printed = self._output(executable, (*before, harness, *after), folder, CHANGE_TIMEOUT_SECONDS)
+        planned = read_plan(printed)
+        token = _plan_token(printed) if planned["ready"] else None
+        with self._planning:
+            self._plans.pop((str(folder), harness), None)
+            if token:
+                while len(self._plans) >= MAX_PLANS:
+                    self._plans.pop(next(iter(self._plans)))  # the oldest
+                self._plans[(str(folder), harness)] = (token, self._clock())
+        return {"harness": harness, **planned}
+
+    def install(self, project: str, harness: str) -> dict:
+        """Set AI-DLC up in the project for `harness`: apply the plan the person saw, and no other.
+
+        The tool itself refuses a plan that no longer fits the folder, and one
+        that would replace a file of the person's own.
+        """
+        folder, executable = self._to_set_up(project, harness)
+        if not self._changing.acquire(timeout=CHANGE_WAIT_SECONDS):
+            raise Busy("another change is still being recorded")
+        try:
+            self._not_set_up_yet(executable, folder, harness)
+            with self._planning:
+                token, since = self._plans.pop((str(folder), harness), (None, 0.0))
+            if token is None or self._clock() - since > PLAN_KEPT_SECONDS:
+                raise Stopped("no_plan", "look at what would be written first")
+            before, flag, after = INSTALL
+            printed = self._output(executable, (*before, harness, *flag, token, *after), folder, INSTALL_TIMEOUT_SECONDS)
+            result = {"harness": harness, **read_result(printed), "notes": read_notes(printed)}
+            return {"result": result, "state": self._state(executable, folder, CHANGE_READ_SECONDS)}
+        finally:
+            self._changing.release()
+
+    def _to_set_up(self, project: str, harness: str) -> tuple[Path, str]:
+        """The folder and the tool for setting up, once the harness is on the list and the folder may be written."""
+        # `in` on a tuple of words: only a word that is on the list, whole, passes.
+        if not isinstance(harness, str) or harness not in HARNESSES:
+            raise records.BadRequest(f"the harness is not one of: {', '.join(HARNESSES)}")
+        folder = records.project_folder(project)
+        home = Path(os.path.realpath(self._home if self._home is not None else Path.home()))
+        if folder == home or folder in home.parents:
+            # In the home folder the files would be this person's settings for every project, not one project's.
+            raise Stopped("home_folder", "AI-DLC is set up in a project folder, not in the home folder or one above it")
+        executable = self.executable()
+        if executable is None:
+            raise Stopped("no_tool", "there is no aidlc tool on this machine")
+        return folder, executable
+
+    def _not_set_up_yet(self, executable: str, folder: Path, harness: str) -> None:
+        state = self._state(executable, folder, CHANGE_READ_SECONDS)
+        if state["installed"] is True:
+            raise Stopped("already_set_up", "AI-DLC is set up in this project already")
+        if state["installed"] is None:
+            raise Stopped("state_unread", "whether AI-DLC is set up in this project could not be read")
+        if harness not in state["harnesses"]:
+            raise records.BadRequest(f"this aidlc offers: {', '.join(state['harnesses'])}")
 
     def _state(self, executable: str | None, folder: Path, seconds: float | None = None) -> dict:
         if executable is None:
@@ -175,6 +285,59 @@ def read_result(printed: str | None) -> dict:
     return {"ok": answer["ok"], "message": (_text(answer.get("message")) or "")[:MAX_MESSAGE_LENGTH]}
 
 
+def read_plan(printed: str | None) -> dict:
+    """What a set-up would write, from what the tool printed for its dry run.
+
+    `ok` is the tool's own word, None when its answer could not be read.
+    `counts` is how many paths it would create, update, merge, keep, remove,
+    or refuses to touch. `places` are the top names it would write under, and
+    `conflicts` the paths it refuses to replace. `ready` is whether that plan
+    can be applied as it is: the tool said ok and nothing stands in the way.
+    """
+    answer = _object(printed)
+    if answer is None or not isinstance(answer.get("ok"), bool):
+        return {"ok": None, "message": "", "counts": None, "places": [], "conflicts": [], "ready": False}
+    data = answer.get("data") if isinstance(answer.get("data"), dict) else {}
+    told = data.get("counts") if isinstance(data.get("counts"), dict) else {}
+    counts = {name: told.get(name) for name in PLAN_COUNTS}
+    if not all(type(count) is int and count >= 0 for count in counts.values()):
+        counts = None
+    actions = [action for action in (data.get("actions") if isinstance(data.get("actions"), list) else []) if isinstance(action, dict)]
+    paths = [(action.get("action"), _text(action.get("path"))) for action in actions]
+    places = sorted({path.split("/")[0][:MAX_NAME_LENGTH] for action, path in paths if path and action in ("create", "update", "merge", "remove")})
+    conflicts = [path[:MAX_NAME_LENGTH] for action, path in paths if path and action == "conflict"]
+    return {
+        "ok": answer["ok"],
+        "message": (_text(answer.get("message")) or "")[:MAX_MESSAGE_LENGTH],
+        "counts": counts,
+        "places": places[:MAX_LISTED],
+        "conflicts": conflicts[:MAX_LISTED],
+        "ready": answer["ok"] is True and counts is not None and counts["conflict"] == 0 and _plan_token(printed) is not None,
+    }
+
+
+def read_notes(printed: str | None) -> list[str]:
+    """What the tool adds to its answer for the person to know, in its own words."""
+    data = (_object(printed) or {}).get("data")
+    notes = data.get("notes") if isinstance(data, dict) else None
+    told = [note[:MAX_MESSAGE_LENGTH] for note in (notes if isinstance(notes, list) else []) if isinstance(note, str) and note]
+    return told[:MAX_LISTED]
+
+
+def offered_harnesses(version: str | None) -> list[str]:
+    """The harnesses the page may offer for the tool of that version."""
+    numbers = VERSION.fullmatch(version or "")
+    kiro_cli = numbers is not None and tuple(int(number) for number in numbers.groups()) <= KIRO_CLI_UP_TO
+    return [harness for harness in HARNESSES if kiro_cli or harness != KIRO_MEANS_KIRO_CLI]
+
+
+def _plan_token(printed: str | None) -> str | None:
+    """The token the tool gave its plan, when it has the shape the tool gives one."""
+    data = (_object(printed) or {}).get("data")
+    token = data.get("planToken") if isinstance(data, dict) else None
+    return token if isinstance(token, str) and PLAN_TOKEN.fullmatch(token) else None
+
+
 def read_state(outputs: Mapping[str, str | None]) -> dict:
     """The setup state from what the commands printed. No output at all means no tool.
 
@@ -213,6 +376,8 @@ def read_state(outputs: Mapping[str, str | None]) -> dict:
         "problems": problems,
         # What the page may offer; `choose` takes nothing else.
         "choices": {setting: list(values) for setting, (values, _, _) in CHANGES.items()},
+        # The tools the page may offer to set AI-DLC up for; `plan` and `install` take no other.
+        "harnesses": offered_harnesses(_text((version or {}).get("binaryVersion"))),
     }
 
 

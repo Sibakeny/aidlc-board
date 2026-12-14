@@ -56,6 +56,39 @@ export interface SetupState {
   problems: string[]
   /** The values the backend takes for each setting; it refuses any other. */
   choices: Record<Setting, string[]>
+  /** The tools AI-DLC can be set up for from here, by the tool's own short names; the backend refuses any other. */
+  harnesses: string[]
+}
+
+/** What setting AI-DLC up would write, as the tool's dry run says. Nothing is written by asking. */
+export interface Plan {
+  harness: string
+  /** The tool's own word; null when its answer could not be read. */
+  ok: boolean | null
+  /** The tool's own words. */
+  message: string
+  /** How many paths the tool would create, change, add to, leave alone, remove, or refuses to replace. */
+  counts: Record<'create' | 'update' | 'merge' | 'preserve' | 'remove' | 'conflict', number> | null
+  /** The top names in the project the tool would write under. */
+  places: string[]
+  /** Paths the tool refuses to replace: files of the person's own. The first few. */
+  conflicts: string[]
+  /** This plan can be applied as it is. */
+  ready: boolean
+}
+
+/** How setting AI-DLC up went. `ok` is null when the tool's answer could not be read. */
+export interface Installed {
+  result: {
+    harness: string
+    ok: boolean | null
+    /** The tool's own words: what it did and what to do next, or why it refused. */
+    message: string
+    /** What the tool adds for the person to know. */
+    notes: string[]
+  }
+  /** The setup state, read again afterwards. */
+  state: SetupState
 }
 
 /** A setting a person can choose from the page: the default scope, the model preset. */

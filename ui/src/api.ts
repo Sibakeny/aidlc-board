@@ -1,7 +1,7 @@
 // Calls to this app's own backend, through the dashboard's proxy.
 
 import type { AppApi } from '@kirocrew/app-sdk'
-import type { Changed, Choice, FileSummary, QuestionFile, Setting, SetupState } from './types'
+import type { Changed, Choice, FileSummary, Installed, Plan, QuestionFile, Setting, SetupState } from './types'
 
 const BASE = '/apps/aidlc-board/api'
 
@@ -12,6 +12,10 @@ export interface Board {
   setup(project: string): Promise<SetupState>
   /** Record the default scope, the model preset, or both, in the project. */
   choose(project: string, choices: Partial<Record<Setting, string>>): Promise<Changed>
+  /** What setting AI-DLC up for that harness would write in the project. Nothing is written. */
+  plan(project: string, harness: string): Promise<Plan>
+  /** Set AI-DLC up in the project for that harness, as the plan just read says. */
+  install(project: string, harness: string): Promise<Installed>
 }
 
 export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
@@ -40,6 +44,12 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
     choose(project, choices) {
       return api.post<Changed>(`${BASE}/setup/choices`, { project, ...choices })
     },
+    plan(project, harness) {
+      return api.get<Plan>(`${BASE}/setup/plan?${query({ project, harness })}`)
+    },
+    install(project, harness) {
+      return api.post<Installed>(`${BASE}/setup/install`, { project, harness })
+    },
   }
 }
 
@@ -60,6 +70,11 @@ const MESSAGES: Record<string, string> = {
   too_large: '送る内容が大きすぎます。',
   not_set_up: 'このプロジェクトに AI-DLC が入っていることを確かめられませんでした。',
   busy: 'ほかの変更を書いているところです。少し待って、もう一度試してください。',
+  home_folder: 'ホームフォルダと、その上のフォルダには入れられません。プロジェクトのフォルダを選んでください。',
+  no_tool: 'この機械に AI-DLC のツール（aidlc）がありません。',
+  already_set_up: 'このプロジェクトには、もう AI-DLC が入っています。',
+  state_unread: 'このプロジェクトに AI-DLC が入っているかどうかを読めませんでした。',
+  no_plan: '書きこむ内容を、もう一度見てください。',
 }
 
 /**

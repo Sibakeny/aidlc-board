@@ -1,4 +1,5 @@
-"""Reading how AI-DLC is set up in a project from what the `aidlc` tool prints, and recording choices in it."""
+"""Reading how AI-DLC is set up in a project from what the `aidlc` tool prints, setting it up, and recording choices in it."""
+import json
 import os
 import sys
 import tempfile
@@ -13,7 +14,21 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
-from fake_aidlc import SET_PRESET, SET_SCOPE, SLOW_SECONDS, answers_for, calls_made, changing, choosing_aidlc, fake_aidlc, recorded  # noqa: E402
+from fake_aidlc import (  # noqa: E402
+    APPLY,
+    PLAN,
+    SET_PRESET,
+    SET_SCOPE,
+    SLOW_SECONDS,
+    answers_for,
+    calls_made,
+    changing,
+    choosing_aidlc,
+    fake_aidlc,
+    installing_aidlc,
+    plan_token,
+    recorded,
+)
 
 LISTED = [["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"], ["version", "--json"]]
 
@@ -337,6 +352,425 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(offered, {"scope": list(aidlc_cli.SCOPES), "preset": list(aidlc_cli.PRESETS)})
         self.assertEqual(aidlc_cli.PRESETS, ("thorough", "balanced", "minimal"))
         self.assertEqual(sorted(aidlc_cli.SCOPES), "bugfix classic enterprise express feature infra mvp poc refactor security-patch workshop".split())
+
+
+def plan_with(**data):
+    """The recorded plan with parts of its `data` replaced; a part given as None is left out."""
+    answer = json.loads(recorded("plan-install.json"))
+    for name, value in data.items():
+        if value is None:
+            answer["data"].pop(name, None)
+        else:
+            answer["data"][name] = value
+    return json.dumps(answer)
+
+
+class ReadPlanTest(unittest.TestCase):
+    """What a set-up would write, read from the tool's dry run. See tests/fixtures/aidlc/README.md."""
+
+    def test_a_plan_for_an_empty_folder_can_be_applied(self):
+        plan = aidlc_cli.read_plan(recorded("plan-install.json"))
+        self.assertEqual(
+            plan,
+            {
+                "ok": True,
+                "message": "config plan for /work/demo: create=360 update=0 merge=0 preserve=1 remove=0 conflict=0",
+                "counts": {"create": 360, "update": 0, "merge": 0, "preserve": 1, "remove": 0, "conflict": 0},
+                "places": [".claude", ".gitignore", "aidlc"],  # not `.mcp.json`: the tool leaves that one alone
+                "conflicts": [],
+                "ready": True,
+            },
+        )
+
+    def test_a_plan_that_would_replace_a_file_of_the_persons_own_cannot(self):
+        plan = aidlc_cli.read_plan(recorded("plan-conflict.json"))
+        self.assertEqual((plan["ok"], plan["ready"]), (False, False))
+        self.assertEqual(plan["conflicts"], [".claude/agents/aidlc-developer-agent.md"])
+        self.assertEqual((plan["counts"]["conflict"], plan["counts"]["create"]), (1, 358))
+        self.assertIn("1 config conflict(s)", plan["message"])
+
+    def test_an_answer_that_cannot_be_read_is_no_plan(self):
+        unread = {"ok": None, "message": "", "counts": None, "places": [], "conflicts": [], "ready": False}
+        for printed in (None, "", "Segmentation fault", "[]", '{"ok":"yes"}', '{"message":"fine","data":{}}'):
+            with self.subTest(printed=printed):
+                self.assertEqual(aidlc_cli.read_plan(printed), unread)
+
+    def test_a_plan_is_ready_only_when_the_tool_said_ok_with_no_conflict_and_a_token(self):
+        self.assertTrue(aidlc_cli.read_plan(plan_with())["ready"])
+        counts = json.loads(recorded("plan-install.json"))["data"]["counts"]
+        token = plan_token()
+        not_ready = {
+            "no token": plan_with(planToken=None),
+            "a token of another shape": plan_with(planToken="--force"),
+            "a token with more after it": plan_with(planToken=token + " --force"),
+            "a token on two lines": plan_with(planToken=token + "\n"),
+            "a token in capitals": plan_with(planToken=token.upper()),
+            "a token that is not text": plan_with(planToken=7),
+            "a conflict": plan_with(counts={**counts, "conflict": 1}),
+            "no counts": plan_with(counts=None),
+            "counts of another type": plan_with(counts={**counts, "conflict": "0"}),
+            "a count that is true or false": plan_with(counts={**counts, "conflict": False}),
+            "a count below nothing": plan_with(counts={**counts, "create": -1}),
+            "a count missing": plan_with(counts={name: count for name, count in counts.items() if name != "remove"}),
+            "the tool said no": json.dumps({**json.loads(plan_with()), "ok": False}),
+            "data of another shape": json.dumps({**json.loads(plan_with()), "data": ["x"]}),
+        }
+        for name, printed in not_ready.items():
+            with self.subTest(plan=name):
+                self.assertIs(aidlc_cli.read_plan(printed)["ready"], False)
+        self.assertIsNone(aidlc_cli.read_plan(not_ready["counts of another type"])["counts"])  # not half a count
+
+    def test_only_what_would_be_written_counts_as_a_place(self):
+        actions = [
+            {"action": "create", "path": "a/one.md"},
+            {"action": "merge", "path": ".gitignore"},
+            {"action": "update", "path": "b/two/three.md"},
+            {"action": "remove", "path": "c/old.md"},
+            {"action": "preserve", "path": "kept/mine.md"},
+            {"action": "conflict", "path": "mine/own.md"},
+            {"action": "create", "path": 7},
+            {"action": "create"},
+            "junk",
+        ]
+        plan = aidlc_cli.read_plan(plan_with(actions=actions))
+        self.assertEqual(plan["places"], [".gitignore", "a", "b", "c"])
+        self.assertEqual(plan["conflicts"], ["mine/own.md"])
+
+    def test_long_lists_and_long_names_are_cut(self):
+        actions = [{"action": "conflict", "path": f"mine/{number}.md"} for number in range(500)]
+        actions += [{"action": "create", "path": f"top{number}/file"} for number in range(500)]
+        actions += [{"action": "conflict", "path": "p" * 5000}, {"action": "create", "path": "t" * 5000}]
+        plan = aidlc_cli.read_plan(plan_with(actions=actions, message="x"))
+        self.assertEqual((len(plan["conflicts"]), len(plan["places"])), (aidlc_cli.MAX_LISTED, aidlc_cli.MAX_LISTED))
+        long = aidlc_cli.read_plan(plan_with(actions=actions[-2:]))
+        self.assertEqual([len(name) for name in long["conflicts"] + long["places"]], [aidlc_cli.MAX_NAME_LENGTH] * 2)
+        said = aidlc_cli.read_plan(json.dumps({"ok": False, "message": "m" * 5000}))
+        self.assertEqual(len(said["message"]), aidlc_cli.MAX_MESSAGE_LENGTH)
+
+    def test_the_tools_notes_are_passed_on_as_text(self):
+        told = json.dumps({"ok": True, "data": {"notes": ["Not in a git repository.", "", 7, None, {"x": 1}, "n" * 5000] + ["more"] * 50}})
+        notes = aidlc_cli.read_notes(told)
+        self.assertEqual(notes[:2], ["Not in a git repository.", "n" * aidlc_cli.MAX_MESSAGE_LENGTH])
+        self.assertEqual(len(notes), aidlc_cli.MAX_LISTED)
+        self.assertEqual(aidlc_cli.read_notes(recorded("install.json")), [])
+        for printed in (None, "x", "[]", '{"data":[]}', '{"data":{"notes":"one"}}'):
+            with self.subTest(printed=printed):
+                self.assertEqual(aidlc_cli.read_notes(printed), [])
+
+
+class OfferedHarnessesTest(unittest.TestCase):
+    def test_the_page_is_offered_the_listed_harnesses(self):
+        self.assertEqual(aidlc_cli.HARNESSES, ("claude", "codex", "copilot", "cursor", "kiro", "kiro-ide", "opencode"))
+        self.assertEqual(state_of("absent")["harnesses"], list(aidlc_cli.HARNESSES))  # the recorded tool is 2.11.3
+        for harness in aidlc_cli.HARNESSES:
+            self.assertRegex(harness, r"\A[a-z][a-z0-9-]*\Z")  # a plain word: never an option, never two words
+
+    def test_kiro_is_offered_only_where_it_is_known_to_mean_kiro_cli(self):
+        without = [harness for harness in aidlc_cli.HARNESSES if harness != "kiro"]
+        for version in ("2.11.3", "2.11.0", "2.9.12", "1.0.0"):
+            with self.subTest(version=version):
+                self.assertEqual(aidlc_cli.offered_harnesses(version), list(aidlc_cli.HARNESSES))
+        # A later release reads `kiro` as another tool; a version that cannot be read is not guessed at.
+        for version in ("2.11.4", "2.12.0", "3.0.0", "2.11.3-preview.1", "2.11", "v2.11.3", "2.11.3\n", "", None):
+            with self.subTest(version=version):
+                self.assertEqual(aidlc_cli.offered_harnesses(version), without)
+        self.assertEqual(aidlc_cli.read_state({})["harnesses"], without)  # no tool: no version
+
+
+# Harness names a request might carry that are not on the list. None of them may reach the tool.
+UNLISTED_HARNESSES = [
+    "nonesuch", "", " claude", "claude ", "Claude", "claude\n", "claude; touch pwned", "claude --force", "--force", "--global",
+    "--project-dir=/", "$(id)", "claude\x00", "../claude", "kiro-v2", "all", 7, True, None, ["claude"], {"harness": "claude"},
+]
+
+
+class SetUpTest(unittest.TestCase):
+    """Setting AI-DLC up in a project: first the plan, then that plan applied."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        self.project = self.folder / "project"
+        self.project.mkdir()
+        self.dry_run = ["config", "--harness", "claude", "--dry-run", "--yes", "--json"]
+        self.apply = ["config", "--harness", "claude", "--plan-token", plan_token(), "--yes", "--json"]
+
+    def cli(self, state="absent", **changes):
+        program, calls = installing_aidlc(self.folder, state, **changes)
+        return aidlc_cli.Cli(program, home=self.folder / "home"), calls
+
+    def test_the_plan_is_one_dry_run_in_the_project_folder(self):
+        cli, calls = self.cli()
+        plan = cli.plan(str(self.project), "claude")
+        self.assertEqual(changing(calls), [self.dry_run])
+        self.assertEqual((plan["harness"], plan["ok"], plan["ready"], plan["counts"]["create"]), ("claude", True, True, 360))
+        self.assertEqual(plan["places"], [".claude", ".gitignore", "aidlc"])
+        self.assertNotIn("planToken", json.dumps(plan))  # the page gets no token to send back
+        self.assertNotIn(plan_token(), json.dumps(plan))
+        made = calls_made(calls)
+        self.assertEqual({call["cwd"] for call in made}, {str(self.project)})
+        self.assertEqual({call["stdin"] for call in made}, {""})
+
+    def test_setting_up_applies_the_plan_the_tool_named_and_reads_the_state_again(self):
+        cli, calls = self.cli()
+        cli.plan(str(self.project), "claude")
+        done = cli.install(str(self.project), "claude")
+        self.assertEqual(changing(calls), [self.dry_run, self.apply])
+        self.assertEqual((done["result"]["harness"], done["result"]["ok"], done["result"]["notes"]), ("claude", True, []))
+        self.assertTrue(done["result"]["message"].startswith("configured /work/demo for Claude Code 2.11.3; next: "))
+        self.assertEqual((done["state"]["installed"], done["state"]["harness"]), (True, "claude"))
+        self.assertEqual({call["cwd"] for call in calls_made(calls)}, {str(self.project)})
+
+    def test_nothing_is_set_up_without_a_plan_for_that_folder_and_that_harness(self):
+        cli, calls = self.cli()
+        other = self.folder / "other"
+        other.mkdir()
+        with self.assertRaises(aidlc_cli.Stopped) as stopped:
+            cli.install(str(self.project), "claude")  # no plan was looked at
+        self.assertEqual(stopped.exception.code, "no_plan")
+        cli.plan(str(self.project), "claude")
+        for project, harness in ((other, "claude"), (self.project, "codex")):
+            with self.subTest(project=project.name, harness=harness), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                cli.install(str(project), harness)
+            self.assertEqual(stopped.exception.code, "no_plan")
+        self.assertEqual(changing(calls), [self.dry_run])
+        self.assertTrue(cli.install(str(self.project), "claude")["result"]["ok"])  # the plan that was looked at is still there
+
+    def test_the_same_folder_by_another_name_has_the_same_plan(self):
+        cli, calls = self.cli()
+        link = self.folder / "link"
+        link.symlink_to(self.project, target_is_directory=True)
+        cli.plan(str(link), "claude")
+        self.assertTrue(cli.install(str(self.project) + "/", "claude")["result"]["ok"])
+        self.assertEqual({call["cwd"] for call in calls_made(calls)}, {str(self.project)})
+
+    def test_a_plan_is_applied_once(self):
+        cli, calls = self.cli(**{APPLY.format("claude", plan_token()): recorded("plan-changed.json")})
+        cli.plan(str(self.project), "claude")
+        refused = cli.install(str(self.project), "claude")
+        self.assertEqual((refused["result"]["ok"], refused["state"]["installed"]), (False, False))
+        with self.assertRaises(aidlc_cli.Stopped) as stopped:
+            cli.install(str(self.project), "claude")
+        self.assertEqual(stopped.exception.code, "no_plan")
+        self.assertEqual(changing(calls), [self.dry_run, self.apply])
+
+    def test_an_old_plan_is_asked_for_again(self):
+        now = [1000.0]
+        program, calls = installing_aidlc(self.folder)
+        cli = aidlc_cli.Cli(program, home=self.folder / "home", clock=lambda: now[0])
+        cli.plan(str(self.project), "claude")
+        now[0] += aidlc_cli.PLAN_KEPT_SECONDS + 1
+        with self.assertRaises(aidlc_cli.Stopped) as stopped:
+            cli.install(str(self.project), "claude")
+        self.assertEqual(stopped.exception.code, "no_plan")
+        self.assertEqual(changing(calls), [self.dry_run])
+        cli.plan(str(self.project), "claude")
+        now[0] += aidlc_cli.PLAN_KEPT_SECONDS
+        self.assertTrue(cli.install(str(self.project), "claude")["result"]["ok"])  # just in time
+
+    def test_only_so_many_plans_are_kept(self):
+        cli, calls = self.cli()
+        folders = [self.folder / f"p{number}" for number in range(3)]
+        with mock.patch.object(aidlc_cli, "MAX_PLANS", 2):
+            for folder in folders:
+                folder.mkdir()
+                cli.plan(str(folder), "claude")
+            self.assertEqual(len(cli._plans), 2)
+            with self.assertRaises(aidlc_cli.Stopped) as stopped:
+                cli.install(str(folders[0]), "claude")  # the oldest was let go
+            self.assertEqual(stopped.exception.code, "no_plan")
+        self.assertTrue(cli.install(str(folders[2]), "claude")["result"]["ok"])
+
+    def test_a_harness_that_is_not_listed_is_refused_and_nothing_runs(self):
+        cli, calls = self.cli()
+        for harness in UNLISTED_HARNESSES:
+            for ask in (cli.plan, cli.install):
+                with self.subTest(harness=harness, ask=ask.__name__), self.assertRaises(records.BadRequest):
+                    ask(str(self.project), harness)
+        self.assertEqual(calls_made(calls), [])  # not even a read
+
+    def test_kiro_is_refused_where_this_tool_may_mean_another_tool_by_it(self):
+        later = recorded("version.json").replace("2.11.3", "2.11.4")
+        cli, calls = self.cli(**{"version --json": later, PLAN.format("kiro"): recorded("plan-install.json")})
+        for ask in (cli.plan, cli.install):
+            with self.subTest(ask=ask.__name__), self.assertRaises(records.BadRequest):
+                ask(str(self.project), "kiro")
+        self.assertEqual(changing(calls), [])
+        self.assertTrue(cli.plan(str(self.project), "claude")["ready"])  # the others are as before
+
+    def test_the_home_folder_and_the_folders_above_it_are_refused(self):
+        program, calls = installing_aidlc(self.folder)
+        inside = self.project / "deep" / "home"
+        inside.mkdir(parents=True)
+        link = self.folder / "link-to-project"
+        link.symlink_to(self.project, target_is_directory=True)
+        for home in (self.project, inside, link):  # the project is the home folder, is above it, is it by another name
+            for ask in ("plan", "install"):
+                with self.subTest(home=home.name, ask=ask), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                    getattr(aidlc_cli.Cli(program, home=home), ask)(str(self.project), "claude")
+                self.assertEqual(stopped.exception.code, "home_folder")
+        self.assertEqual(calls_made(calls), [])
+        with mock.patch.object(aidlc_cli.Path, "home", return_value=self.project), self.assertRaises(aidlc_cli.Stopped):
+            aidlc_cli.Cli(program).plan(str(self.project), "claude")  # with no home given, it is this person's
+        self.assertEqual(calls_made(calls), [])
+        below = aidlc_cli.Cli(program, home=self.folder)  # a project inside the home folder is the usual case
+        self.assertTrue(below.plan(str(self.project), "claude")["ready"])
+
+    def test_nothing_is_set_up_where_ai_dlc_is_or_may_be(self):
+        cases = [
+            ("fresh", {}, "already_set_up"),
+            ("chosen", {}, "already_set_up"),
+            ("absent", {"config flags --show --json": "x", "config models --show --json": None}, "state_unread"),
+        ]
+        for state, changes, code in cases:
+            cli, calls = self.cli(state, **changes)
+            cli._plans[(str(self.project), "claude")] = (plan_token(), cli._clock())  # even with a plan in hand
+            for ask in (cli.plan, cli.install):
+                with self.subTest(state=state, ask=ask.__name__), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                    ask(str(self.project), "claude")
+                self.assertEqual(stopped.exception.code, code)
+            self.assertEqual(changing(calls), [])
+
+    def test_nothing_is_set_up_on_a_machine_without_the_tool(self):
+        cli = aidlc_cli.Cli(str(self.folder / "no-aidlc"), home=self.folder / "home")
+        for ask in (cli.plan, cli.install):
+            with self.subTest(ask=ask.__name__), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                ask(str(self.project), "claude")
+            self.assertEqual(stopped.exception.code, "no_tool")
+
+    def test_the_project_must_be_a_folder_that_is_there(self):
+        cli, calls = self.cli()
+        for bad, error in [("relative", records.BadRequest), ("", records.BadRequest), (str(self.folder / "missing"), records.NotFound)]:
+            for ask in (cli.plan, cli.install):
+                with self.subTest(project=bad, ask=ask.__name__), self.assertRaises(error):
+                    ask(bad, "claude")
+        self.assertEqual(calls_made(calls), [])
+
+    def test_a_plan_with_a_conflict_cannot_be_applied(self):
+        cli, calls = self.cli(**{PLAN.format("claude"): recorded("plan-conflict.json")})
+        plan = cli.plan(str(self.project), "claude")
+        self.assertEqual((plan["ready"], plan["conflicts"]), (False, [".claude/agents/aidlc-developer-agent.md"]))
+        with self.assertRaises(aidlc_cli.Stopped) as stopped:
+            cli.install(str(self.project), "claude")
+        self.assertEqual(stopped.exception.code, "no_plan")
+        self.assertEqual(changing(calls), [self.dry_run])
+
+    def test_a_plan_that_is_not_ready_replaces_the_one_before_it(self):
+        cli, calls = self.cli()
+        cli.plan(str(self.project), "claude")
+        program, calls = installing_aidlc(self.folder, **{PLAN.format("claude"): recorded("plan-conflict.json")})
+        cli.plan(str(self.project), "claude")  # the folder now holds a file of the person's own
+        with self.assertRaises(aidlc_cli.Stopped) as stopped:
+            cli.install(str(self.project), "claude")
+        self.assertEqual(stopped.exception.code, "no_plan")
+
+    def test_only_a_token_of_the_tools_shape_reaches_the_tool(self):
+        token = plan_token()
+        for odd in ("--force", token + " --force", "sha256:" + "g" * 64, token[:-1], 7, None):
+            with self.subTest(token=odd):
+                cli, calls = self.cli(**{PLAN.format("claude"): plan_with(planToken=odd)})
+                self.assertIs(cli.plan(str(self.project), "claude")["ready"], False)
+                with self.assertRaises(aidlc_cli.Stopped):
+                    cli.install(str(self.project), "claude")
+                self.assertEqual(changing(calls), [self.dry_run])
+                calls.unlink()
+
+    def test_the_token_of_a_plan_that_is_not_ready_is_not_kept(self):
+        counts = json.loads(recorded("plan-install.json"))["data"]["counts"]
+        not_ready = {
+            "a conflict": plan_with(counts={**counts, "conflict": 1}),
+            "the tool said no": json.dumps({**json.loads(plan_with()), "ok": False}),
+            "no counts": plan_with(counts=None),
+        }
+        for name, printed in not_ready.items():  # each still carries a token of the right shape
+            with self.subTest(plan=name):
+                cli, calls = self.cli(**{PLAN.format("claude"): printed})
+                self.assertIs(cli.plan(str(self.project), "claude")["ready"], False)
+                with self.assertRaises(aidlc_cli.Stopped) as stopped:
+                    cli.install(str(self.project), "claude")
+                self.assertEqual(stopped.exception.code, "no_plan")
+                self.assertEqual(changing(calls), [self.dry_run])
+                calls.unlink()
+
+    def test_the_tools_refusal_of_a_changed_folder_is_passed_on(self):
+        cli, calls = self.cli(**{APPLY.format("claude", plan_token()): recorded("plan-changed.json")})
+        cli.plan(str(self.project), "claude")
+        done = cli.install(str(self.project), "claude")
+        self.assertEqual(done["result"], {"harness": "claude", "ok": False, "message": "config plan changed after approval; run aidlc config --dry-run again", "notes": []})
+        self.assertIs(done["state"]["installed"], False)
+
+    def test_an_answer_that_cannot_be_read_claims_nothing(self):
+        cli, _ = self.cli(**{APPLY.format("claude", plan_token()): "Segmentation fault"})
+        cli.plan(str(self.project), "claude")
+        self.assertEqual(cli.install(str(self.project), "claude")["result"], {"harness": "claude", "ok": None, "message": "", "notes": []})
+        cli, _ = self.cli(**{PLAN.format("claude"): None})
+        plan = cli.plan(str(self.project), "claude")
+        self.assertEqual((plan["ok"], plan["ready"], plan["counts"]), (None, False, None))
+
+    def test_the_tools_notes_come_with_the_result(self):
+        noted = json.loads(recorded("install.json"))
+        noted["data"]["notes"] = ["This project is not in a git repository."]
+        cli, _ = self.cli(**{APPLY.format("claude", plan_token()): json.dumps(noted)})
+        cli.plan(str(self.project), "claude")
+        self.assertEqual(cli.install(str(self.project), "claude")["result"]["notes"], ["This project is not in a git repository."])
+
+    def test_a_set_up_that_hangs_is_stopped(self):
+        apply = APPLY.format("claude", plan_token())
+        program, _ = fake_aidlc(self.folder, "absent", slow=(apply,), **{PLAN.format("claude"): recorded("plan-install.json"), apply: recorded("install.json")})
+        cli = aidlc_cli.Cli(program, home=self.folder / "home")
+        cli.plan(str(self.project), "claude")
+        started = time.monotonic()
+        with mock.patch.object(aidlc_cli, "INSTALL_TIMEOUT_SECONDS", 1):
+            done = cli.install(str(self.project), "claude")
+        self.assertLess(time.monotonic() - started, SLOW_SECONDS / 2)
+        self.assertIsNone(done["result"]["ok"])
+
+    def test_setting_up_waits_its_turn_and_keeps_its_plan(self):
+        cli, calls = self.cli()
+        cli.plan(str(self.project), "claude")
+        with cli._changing, mock.patch.object(aidlc_cli, "CHANGE_WAIT_SECONDS", 0.2):  # a change is in progress
+            started = time.monotonic()
+            with self.assertRaises(aidlc_cli.Busy):
+                cli.install(str(self.project), "claude")
+            self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(changing(calls), [self.dry_run])
+        self.assertTrue(cli.install(str(self.project), "claude")["result"]["ok"])  # free again, and the plan was kept
+
+    def test_the_slowest_set_up_still_answers_before_kiro_crew_gives_up(self):
+        plan = aidlc_cli.CHANGE_READ_SECONDS + aidlc_cli.CHANGE_TIMEOUT_SECONDS
+        install = aidlc_cli.CHANGE_WAIT_SECONDS + aidlc_cli.CHANGE_READ_SECONDS + aidlc_cli.INSTALL_TIMEOUT_SECONDS + aidlc_cli.CHANGE_READ_SECONDS
+        self.assertLessEqual(plan, aidlc_cli.GATEWAY_SECONDS - 3)
+        self.assertLessEqual(install, aidlc_cli.GATEWAY_SECONDS - 3)
+
+    def test_reading_before_a_set_up_has_the_short_limit(self):
+        program, calls = fake_aidlc(self.folder, "absent", slow=("config flags --show --json", "config models --show --json"))
+        cli = aidlc_cli.Cli(program, home=self.folder / "home")
+        started = time.monotonic()
+        with mock.patch.object(aidlc_cli, "CHANGE_READ_SECONDS", 1), self.assertRaises(aidlc_cli.Stopped) as stopped:
+            cli.plan(str(self.project), "claude")
+        self.assertLess(time.monotonic() - started, aidlc_cli.TIMEOUT_SECONDS / 2)
+        self.assertEqual(stopped.exception.code, "state_unread")
+        self.assertEqual(changing(calls), [])
+
+    def test_the_tool_does_not_get_this_apps_secret_when_setting_up(self):
+        cli, calls = self.cli()
+        environment = {"KIROCREW_PROXY_SECRET": "s3cret", "PATH": os.environ["PATH"], "AIDLC_SKIP_HUMAN_PRESENCE_GUARD": "1"}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            cli.plan(str(self.project), "claude")
+            cli.install(str(self.project), "claude")
+        self.assertEqual(len(changing(calls)), 2)
+        for call in calls_made(calls):
+            self.assertFalse({"KIROCREW_PROXY_SECRET", "AIDLC_SKIP_HUMAN_PRESENCE_GUARD"} & set(call["env"]))
+
+    def test_the_set_up_commands_force_nothing_and_stay_in_the_project(self):
+        before, after = aidlc_cli.PLAN
+        self.assertEqual((before, after), (("config", "--harness"), ("--dry-run", "--yes", "--json")))
+        before, flag, after = aidlc_cli.INSTALL
+        self.assertEqual((before, flag, after), (("config", "--harness"), ("--plan-token",), ("--yes", "--json")))
+        words = set(aidlc_cli.PLAN[0] + aidlc_cli.PLAN[1] + before + flag + after)
+        self.assertFalse({"--force", "--global", "--local", "--project-dir", "--bypass", "--mcp", "--download", "--pin", "--channel"} & words)
+        self.assertNotIn("--dry-run", before + flag + after)  # the second one writes; only it does
 
 
 if __name__ == "__main__":
