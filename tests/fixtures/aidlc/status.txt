@@ -1,0 +1,26 @@
+AI-DLC Workflow Status
+==============================
+Project:        a small booking page for shared meeting rooms
+Scope:          mvp
+Project Type:   new project
+Depth:          Standard (from scope mvp)
+Phase:          IDEATION
+Current Stage:  Intent Capture & Framing (1.1)
+Status:         Awaiting your approval on Intent Capture & Framing
+Active Agent:   Product Agent
+Guard Policy:   off (from scope mvp)
+Sensors: on (from scope mvp)
+Learnings: on (from scope mvp)
+Summary Confirmation: on (from scope mvp)
+Plan Approval: on (from scope mvp)
+Collaborators: off (from scope mvp)
+Reviewers: adversarial (default)
+Completion:     1/18 stages (6%), skipped: Feasibility & Constraints
+
+Phase Progress:
+  INITIALIZATION   ███ 3/3
+  IDEATION         ▒S▒█ 1/3
+  INCEPTION        ░░░░░░░░ 0/8
+  CONSTRUCTION     ░░░░░░░ 0/7
+
+Next Stage:     Feasibility & Constraints

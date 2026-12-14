@@ -92,6 +92,7 @@ class BasicsTest(BackendCase):
         self.assertEqual(self.call("POST", "/api/setup", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/setup/choices")[0], 405)
         self.assertEqual(self.call("POST", "/api/setup/plan", {})[0], 405)
+        self.assertEqual(self.call("POST", "/api/progress", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/setup/install")[0], 405)
 
 
@@ -229,6 +230,45 @@ class QuestionsTest(BackendCase):
             self.assertEqual(self.file(project, QUESTIONS.replace("requirements-analysis-questions", "none-questions"))[0], 404)
             self.assertEqual(self.files(SimpleProject(project.path / "missing"))[0], 404)
             self.assertEqual(project.snapshot(), before)
+
+
+class ProgressTest(BackendCase):
+    def progress(self, project, **options):
+        return self.call("GET", f"/api/progress?project={quote(str(project))}", **options)
+
+    def test_lists_how_far_each_piece_of_work_has_come(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            status, body = self.progress(project.path)
+            self.assertEqual(project.snapshot(), before)
+        self.assertEqual((status, body["project"]), (200, str(project.path)))
+        self.assertEqual([(record["intent"], record["active"]) for record in body["records"]], [("261201-sample", True), ("261105-older", False)])
+        newest = body["records"][0]
+        self.assertEqual((newest["scope"], newest["counts"], newest["current"]["stage"]), ("mvp", {"planned": 18, "completed": 4}, "requirements-analysis"))
+        waiting = [stage["name"] for stage in newest["stages"] if stage["state"] == "awaiting-approval"]
+        self.assertEqual(waiting, ["requirements-analysis"])
+        self.assertEqual(len([stage for stage in newest["stages"] if stage["plan"] == "skip"]), 11)
+
+    def test_reading_needs_the_gateway_but_not_the_person(self):
+        with SampleProject() as project:
+            for kind in ("owner-session", "agent-tool", "app-token"):
+                with self.subTest(caller=kind):
+                    self.assertEqual(self.progress(project.path, kind=kind)[0], 200)  # it only reads files, as the question list does
+            self.assertEqual(self.progress(project.path, sign=False)[0], 401)
+
+    def test_runs_no_tool(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            self.assertEqual(self.progress(project.path)[0], 200)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+
+    def test_the_project_must_be_a_folder_with_an_aidlc_folder(self):
+        with SampleProject() as project:
+            self.assertEqual(self.progress("relative/path")[0], 400)
+            self.assertEqual(self.call("GET", "/api/progress")[0], 400)
+            self.assertEqual(self.progress(project.path / "missing")[0], 404)
+            status, body = self.progress(project.path.parent)
+            self.assertEqual((status, body["error"]), (404, "not_found"))  # a folder without AI-DLC's records
 
 
 class SimpleProject:

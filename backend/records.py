@@ -1,8 +1,11 @@
-"""Find, read and answer the question files of one project.
+"""Find, read and answer the question files of one project, and read how far its work has come.
 
 Everything here stays inside `<project>/aidlc/`. A question file is named by
 its path under that folder, in forward slashes, and must end in
 `-questions.md`. The only write is one item's `[Answer]:` line.
+
+Progress is read from the `aidlc-state.md` of each piece of work, at
+`spaces/<space>/intents/<record>/`. Those files are never written.
 """
 from __future__ import annotations
 
@@ -14,12 +17,17 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
+import progress
 import questions
 
 RECORD_ROOT = "aidlc"
 SUFFIX = "-questions.md"
+STATE_FILE = "aidlc-state.md"
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_FILES = 2000
+MAX_RECORDS = 200
+MAX_CURSOR_BYTES = 1024
+DEFAULT_SPACE = "default"
 
 _write_lock = threading.Lock()
 
@@ -86,6 +94,69 @@ def answer(project: str, relative: str, version: str, item_id: str, selected: It
             raw = changed.encode("utf-8")
             _replace(path, raw)
     return _view(relative, raw)
+
+
+def progress_records(project: str) -> list[dict]:
+    """How far each piece of work in the project has come, newest first.
+
+    `active` marks the one AI-DLC works on now on this machine: the record its
+    cursor files name, or the only record of the space when they name none.
+    """
+    root = _record_root(project)
+    folders = [record for space in _folders(root / "spaces") for record in _folders(space / "intents")]
+    folders.sort(key=lambda record: (_newest_first(record.name), record.parent.parent.name, record.name))
+    found: list[dict] = []
+    for record in folders[:MAX_FILES]:
+        try:
+            text = _text(_read(_under(root, record / STATE_FILE)))
+        except (BadRequest, NotFound, OSError):
+            continue  # no readable state file: not a piece of work to show
+        found.append({"space": record.parent.parent.name, "intent": record.name, "active": False, **progress.read(text)})
+        if len(found) >= MAX_RECORDS:
+            break
+    active = _active_record(root, found)
+    for record in found:
+        record["active"] = (record["space"], record["intent"]) == active
+    return found
+
+
+def _folders(parent: Path) -> list[Path]:
+    """The folders right under `parent`, by name. Hidden ones are AI-DLC's own workings."""
+    try:
+        return sorted((entry for entry in parent.iterdir() if not entry.name.startswith(".") and entry.is_dir()), key=lambda entry: entry.name)
+    except OSError:
+        return []
+
+
+def _under(root: Path, path: Path) -> Path:
+    """`path` with its links followed, refused unless it is still inside `root`."""
+    real = Path(os.path.realpath(path))
+    if os.path.commonpath([root, real]) != str(root):
+        raise NotFound("not inside the project's aidlc folder")
+    return real
+
+
+def _active_record(root: Path, found: list[dict]) -> tuple[str, str] | None:
+    """The space and record AI-DLC's cursor files point at, as AI-DLC resolves them."""
+    space = _cursor(root, root / "active-space") or DEFAULT_SPACE
+    in_space = [record["intent"] for record in found if record["space"] == space]
+    named = _cursor(root, root / "spaces" / space / "intents" / "active-intent")
+    if named in in_space:
+        return space, named
+    return (space, in_space[0]) if len(in_space) == 1 else None
+
+
+def _cursor(root: Path, path: Path) -> str | None:
+    """The one name a cursor file holds, or None when it is missing or holds anything else."""
+    try:
+        real = _under(root, path)
+        if not real.is_file() or real.stat().st_size > MAX_CURSOR_BYTES:
+            return None
+        name = real.read_bytes().decode("utf-8").strip()
+    except (NotFound, OSError, UnicodeDecodeError):
+        return None
+    plain = name and not name.startswith(".") and not any(mark in name for mark in ("/", "\\", "\x00", "\n", "\r"))
+    return name if plain else None
 
 
 def project_folder(project: str) -> Path:

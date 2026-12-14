@@ -3,6 +3,7 @@ import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { board } from './api'
 import { chats } from './chats'
+import { ProgressView } from './ProgressView'
 import { QuestionsView } from './QuestionsView'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
@@ -80,6 +81,7 @@ export default function AidlcBoard() {
         {project ? (
           <>
             <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} />
+            <ProgressView key={`progress:${project}`} project={project} board={client} />
             <QuestionsView key={project} project={project} board={client} />
           </>
         ) : null}

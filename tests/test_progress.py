@@ -1,0 +1,325 @@
+"""Reading how far a piece of AI-DLC work has come from its `aidlc-state.md`."""
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import progress  # noqa: E402
+import records  # noqa: E402
+from project import OLDER_RECORD, RECORD, STATE, SampleProject  # noqa: E402
+
+SAMPLE = STATE.read_text(encoding="utf-8")
+# What `aidlc` 2.11.3 wrote for one piece of work, and what its own status said about it; see fixtures/aidlc/README.md.
+REAL_STATE = (ROOT / "tests" / "fixtures" / "aidlc" / "state.md").read_text(encoding="utf-8")
+REAL_STATUS = (ROOT / "tests" / "fixtures" / "aidlc" / "status.txt").read_text(encoding="utf-8")
+
+
+def stages(text):
+    return {stage["name"]: stage for stage in progress.read(text)["stages"]}
+
+
+def state_with(*lines):
+    return "## Stage Progress\n### IDEATION PHASE\n" + "\n".join(lines) + "\n"
+
+
+class RealStateTest(unittest.TestCase):
+    """The file the tool wrote is read, and counted the way the tool's own status counts it."""
+
+    def test_the_count_is_the_one_the_tool_itself_gives(self):
+        said = re.search(r"^Completion:\s+(\d+)/(\d+) stages", REAL_STATUS, re.MULTILINE)
+        self.assertEqual((said[1], said[2]), ("1", "18"))
+        self.assertEqual(progress.read(REAL_STATE)["counts"], {"planned": int(said[2]), "completed": int(said[1])})
+
+    def test_every_stage_line_the_tool_wrote_is_read(self):
+        read = progress.read(REAL_STATE)
+        self.assertEqual(len(read["stages"]), len(re.findall(r"^- \[.\] ", REAL_STATE, re.MULTILINE)))
+        self.assertEqual(len(read["stages"]), 33)
+        self.assertEqual({stage["plan"] for stage in read["stages"]}, {"execute", "skip"})  # no line's plan went unread
+        self.assertEqual(
+            {name: stage["state"] for name, stage in stages(REAL_STATE).items() if stage["state"] not in ("pending", "completed")},
+            {"intent-capture": "awaiting-approval", "feasibility": "skipped", "scope-definition": "revising"},
+        )
+        self.assertEqual([stage["name"] for stage in read["stages"] if stage["state"] == "completed"], ["workspace-scaffold", "workspace-detection", "state-init", "rough-mockups"])
+
+    def test_the_rest_of_the_file_is_read_too(self):
+        read = progress.read(REAL_STATE)
+        self.assertEqual((read["title"], read["scope"], read["started"]), ("a small booking page for shared meeting rooms", "mvp", "2026-12-14T05:04:02Z"))
+        self.assertEqual(
+            [(phase["name"], phase["status"]) for phase in read["phases"]],
+            [("initialization", "verified"), ("ideation", "active"), ("inception", "pending"), ("construction", "pending"), ("operation", "skipped")],
+        )
+        self.assertEqual(read["current"], {"phase": "ideation", "stage": "intent-capture", "next": "feasibility", "status": "Running", "updated": "2026-12-14T05:04:02Z"})
+        self.assertIsNone(read["unit"])  # its Runtime State section names no unit
+
+
+class ReadTest(unittest.TestCase):
+    """The sample is made up, in the shape AI-DLC 2.11 writes; see docs/spec.md."""
+
+    def test_the_stages_to_run_and_the_stages_left_out(self):
+        read = progress.read(SAMPLE)
+        run = [stage["name"] for stage in read["stages"] if stage["plan"] == "execute"]
+        left_out = [stage["name"] for stage in read["stages"] if stage["plan"] == "skip"]
+        self.assertEqual(len(read["stages"]), 33)
+        self.assertEqual(len(run), 22)
+        self.assertEqual(run[:5], ["workspace-scaffold", "workspace-detection", "state-init", "intent-capture", "feasibility"])
+        self.assertEqual(
+            left_out,
+            [
+                "market-research", "team-formation", "approval-handoff", "reverse-engineering", "deployment-pipeline",
+                "environment-provisioning", "deployment-execution", "observability-setup", "incident-response",
+                "performance-validation", "feedback-optimization",
+            ],
+        )
+        self.assertEqual({stage["state"] for stage in read["stages"] if stage["plan"] == "skip"}, {"pending"})  # left out: the box never moves
+
+    def test_each_stage_has_its_phase_and_how_far_it_is(self):
+        read = stages(SAMPLE)
+        self.assertEqual(read["intent-capture"], {"phase": "ideation", "name": "intent-capture", "state": "completed", "plan": "execute"})
+        self.assertEqual(read["rough-mockups"], {"phase": "ideation", "name": "rough-mockups", "state": "skipped", "plan": "execute"})
+        self.assertEqual(read["requirements-analysis"], {"phase": "inception", "name": "requirements-analysis", "state": "awaiting-approval", "plan": "execute"})
+        self.assertEqual(read["user-stories"], {"phase": "inception", "name": "user-stories", "state": "pending", "plan": "execute"})
+        self.assertEqual(read["ci-pipeline"]["phase"], "construction")
+        self.assertEqual(read["feedback-optimization"], {"phase": "operation", "name": "feedback-optimization", "state": "pending", "plan": "skip"})
+
+    def test_the_count_is_the_one_ai_dlcs_own_status_gives(self):
+        # 22 stages are in the plan. Three are the setup, and one was skipped on the way: 18 are the work, and 4 are done.
+        self.assertEqual(progress.read(SAMPLE)["counts"], {"planned": 18, "completed": 4})
+
+    def test_the_setup_is_not_counted(self):
+        text = "## Stage Progress\n### INITIALIZATION PHASE\n- [x] state-init — EXECUTE\n- [-] late-setup — EXECUTE\n### IDEATION PHASE\n- [x] a — EXECUTE\n- [ ] b — EXECUTE\n"
+        self.assertEqual(progress.read(text)["counts"], {"planned": 2, "completed": 1})
+        self.assertEqual(len(progress.read(text)["stages"]), 4)  # the setup is still listed
+
+    def test_what_was_skipped_on_the_way_is_not_counted_and_what_was_done_is(self):
+        text = state_with(
+            "- [x] done — EXECUTE",
+            "- [x] done-before-the-plan-dropped-it — SKIP",
+            "- [S] skipped — EXECUTE",
+            "- [S] skipped-and-dropped — SKIP",
+            "- [?] waiting — EXECUTE",
+            "- [R] revising — EXECUTE",
+            "- [-] working — EXECUTE",
+            "- [-] working-though-dropped — SKIP",
+            "- [ ] to-come — EXECUTE",
+            "- [ ] left-out — SKIP",
+        )
+        self.assertEqual(progress.read(text)["counts"], {"planned": 6, "completed": 2})
+
+    def test_the_phases_the_current_stage_and_the_work_itself(self):
+        read = progress.read(SAMPLE)
+        self.assertEqual(
+            read["phases"],
+            [
+                {"name": "initialization", "status": "verified"},
+                {"name": "ideation", "status": "verified"},
+                {"name": "inception", "status": "active"},
+                {"name": "construction", "status": "pending"},
+                {"name": "operation", "status": "skipped"},
+            ],
+        )
+        self.assertEqual(
+            read["current"],
+            {"phase": "inception", "stage": "requirements-analysis", "next": "user-stories", "status": "Running", "updated": "2026-12-02T03:04:05Z"},
+        )
+        self.assertEqual((read["title"], read["scope"], read["started"]), ("社内の備品を予約できる小さな Web アプリ", "mvp", "2026-12-01T09:00:00Z"))
+        self.assertIsNone(read["unit"])
+
+    def test_every_box_has_its_own_state(self):
+        boxes = {" ": "pending", "-": "in-progress", "?": "awaiting-approval", "R": "revising", "x": "completed", "S": "skipped"}
+        self.assertEqual(progress.BOXES, boxes)
+        text = state_with(*(f"- [{box}] stage-{number} — EXECUTE" for number, box in enumerate(boxes)))
+        self.assertEqual([stage["state"] for stage in progress.read(text)["stages"]], list(boxes.values()))
+
+    def test_a_line_of_another_shape_is_not_a_stage(self):
+        text = state_with(
+            "- [x] good — EXECUTE",
+            "- [X] capital-box — EXECUTE",
+            "- [y] unknown-box — EXECUTE",
+            "- [] no-box — EXECUTE",
+            "- [x] no-dash EXECUTE",
+            "- [x] short-dash - EXECUTE",
+            "- [x]  two-spaces — EXECUTE",
+            "  - [x] indented — EXECUTE",
+            "* [x] star — EXECUTE",
+            "- [x] two words — EXECUTE",
+            "<!-- - [x] in-a-comment — EXECUTE -->",
+            "- **Depth**: Standard",
+            "",
+        )
+        self.assertEqual([stage["name"] for stage in progress.read(text)["stages"]], ["good"])
+
+    def test_the_plan_is_the_word_right_after_the_dash(self):
+        text = state_with(
+            "- [ ] a — EXECUTE",
+            "- [ ] b — SKIP",
+            "- [ ] c —SKIP (not needed here)",
+            "- [x] d  —  EXECUTE",
+            "- [ ] e — EXECUTED",
+            "- [ ] f — maybe SKIP",
+            "- [ ] g — skip",
+            "- [ ] h — ",
+        )
+        self.assertEqual([stage["plan"] for stage in progress.read(text)["stages"]], ["execute", "skip", "skip", "execute", "", "", "", ""])
+        self.assertEqual(progress.read(text)["counts"], {"planned": 2, "completed": 1})  # a plan that cannot be read is not counted in
+
+    def test_only_the_stage_progress_section_holds_stages(self):
+        text = "## Notes\n- [x] elsewhere — EXECUTE\n\n## Stage Progress\n- [x] before-any-phase — EXECUTE\n### INCEPTION PHASE\n- [-] inside — EXECUTE\n\n## Current Status\n- [x] after — EXECUTE\n"
+        self.assertEqual(
+            progress.read(text)["stages"],
+            [
+                {"phase": "", "name": "before-any-phase", "state": "completed", "plan": "execute"},
+                {"phase": "inception", "name": "inside", "state": "in-progress", "plan": "execute"},
+            ],
+        )
+
+    def test_the_first_section_and_the_first_line_of_a_name_count(self):
+        text = "## Current Status\n- **Current Stage**: first\n- **Current Stage**: second\n\n## Current Status\n- **Current Stage**: third\n- **Status**: Completed\n"
+        self.assertEqual((progress.read(text)["current"]["stage"], progress.read(text)["current"]["status"]), ("first", ""))
+
+    def test_the_unit_in_work_is_read_when_there_is_one(self):
+        text = "## Runtime State\n- **Revision Count**: 1\n\n- **Active Unit**: u2-booking\n\n- **Unit Stage**: code-generation\n\n- **Unit State**: in-progress\n"
+        self.assertEqual(progress.read(text)["unit"], {"name": "u2-booking", "stage": "code-generation", "state": "in-progress"})
+        self.assertIsNone(progress.read("## Runtime State\n- **Active Unit**:\n- **Unit Stage**: x\n")["unit"])
+
+    def test_a_phase_status_that_is_not_one_of_the_four_is_not_passed_on(self):
+        text = "## Phase Progress\n- **Ideation**: Verified\n- **Inception**: ACTIVE\n- **Construction**: Almost\n- **Operation**:\n"
+        self.assertEqual([phase["status"] for phase in progress.read(text)["phases"]], ["verified", "active", "", ""])
+
+    def test_every_kind_of_line_end_is_read(self):
+        for end in ("\n", "\r\n", "\r"):
+            with self.subTest(end=repr(end)):
+                read = progress.read(SAMPLE.replace("\n", end))
+                self.assertEqual((len(read["stages"]), read["counts"], read["current"]["stage"]), (33, {"planned": 18, "completed": 4}, "requirements-analysis"))
+
+    def test_a_file_of_another_kind_gives_an_empty_answer(self):
+        empty = {
+            "title": "", "scope": "", "started": "", "phases": [], "stages": [], "counts": {"planned": 0, "completed": 0},
+            "current": {"phase": "", "stage": "", "next": "", "status": "", "updated": ""}, "unit": None,
+        }
+        for text in ("", "# Just a heading\n\nSome words.\n", "## Stage Progress", "\x00\x01"):
+            with self.subTest(text=text):
+                self.assertEqual(progress.read(text), empty)
+
+    def test_long_values_and_long_lists_are_cut(self):
+        text = "## Project Information\n- **Project**: " + "p" * 5000 + "\n- **Scope**: " + "s" * 5000 + "\n\n## Stage Progress\n"
+        text += "".join(f"- [x] {'n' * 500}{number} — EXECUTE\n" for number in range(500))
+        text += "\n## Phase Progress\n" + "".join(f"- **P{number}**: Active\n" for number in range(50))
+        read = progress.read(text)
+        self.assertEqual((len(read["title"]), len(read["scope"])), (progress.MAX_TITLE_LENGTH, progress.MAX_WORD_LENGTH))
+        self.assertEqual((len(read["stages"]), len(read["phases"])), (progress.MAX_STAGES, progress.MAX_PHASES))
+        self.assertEqual(len(read["stages"][0]["name"]), progress.MAX_WORD_LENGTH)
+
+
+class RecordsTest(unittest.TestCase):
+    """Finding the state files of a project."""
+
+    def test_every_piece_of_work_is_listed_newest_first_with_the_active_one_marked(self):
+        with SampleProject() as project:
+            before = project.snapshot()
+            found = records.progress_records(str(project.path))
+            self.assertEqual(project.snapshot(), before)  # reading changes nothing
+        self.assertEqual([(record["space"], record["intent"], record["active"]) for record in found], [("default", "261201-sample", True), ("default", "261105-older", False)])
+        self.assertEqual((found[0]["title"], found[0]["current"]["status"]), ("社内の備品を予約できる小さな Web アプリ", "Running"))
+        self.assertEqual((found[1]["title"], found[1]["current"]["status"]), ("古い作業", "Completed"))
+        self.assertEqual(found[0]["counts"], {"planned": 18, "completed": 4})
+        self.assertEqual(len(found[0]["stages"]), 33)
+
+    def test_the_active_one_follows_ai_dlcs_cursor_files(self):
+        with SampleProject() as project:
+            cursor = project.records / "spaces" / "default" / "intents" / "active-intent"
+            active = lambda: [record["intent"] for record in records.progress_records(str(project.path)) if record["active"]]  # noqa: E731
+            cursor.write_text("261105-older\n", encoding="utf-8")
+            self.assertEqual(active(), ["261105-older"])
+            too_long = "261105-older" + "\n" * records.MAX_CURSOR_BYTES  # a cursor file holds one name and little else
+            for content in ("no-such-record\n", "", "../261105-older", "261105-older/x", ".hidden", "a\nb", too_long):
+                with self.subTest(cursor=content[:20]):
+                    cursor.write_text(content, encoding="utf-8")
+                    self.assertEqual(active(), [])  # two records and no cursor that names one: none is marked
+            cursor.unlink()
+            self.assertEqual(active(), [])
+            outside = project.path.parent / "cursor-outside"
+            outside.write_text("261105-older\n", encoding="utf-8")
+            cursor.symlink_to(outside)
+            self.assertEqual(active(), [])  # a cursor that is a link out of the aidlc folder is not read
+            cursor.unlink()
+            (project.records / OLDER_RECORD / "aidlc-state.md").unlink()
+            self.assertEqual(active(), ["261201-sample"])  # the only record of the space
+            for content in ("no-such-record\n", "261105-older\n", "../261105-older"):
+                with self.subTest(lone_record_and_cursor=content.strip()):
+                    cursor.write_text(content, encoding="utf-8")
+                    self.assertEqual(active(), ["261201-sample"])  # a cursor that names no work with a state file changes nothing
+
+    def test_the_active_space_is_the_cursors_or_default(self):
+        with SampleProject() as project:
+            other = project.records / "spaces" / "team-b" / "intents" / "261210-other"
+            other.mkdir(parents=True)
+            (other / "aidlc-state.md").write_text(SAMPLE, encoding="utf-8")
+            active = lambda: [(record["space"], record["intent"]) for record in records.progress_records(str(project.path)) if record["active"]]  # noqa: E731
+            self.assertEqual(active(), [("default", "261201-sample")])
+            (project.records / "active-space").write_text("team-b\n", encoding="utf-8")
+            self.assertEqual(active(), [("team-b", "261210-other")])  # its only record
+            for content in ("../default", "team-b/x", ""):
+                (project.records / "active-space").write_text(content, encoding="utf-8")
+                self.assertEqual(active(), [("default", "261201-sample")])
+            (project.records / "active-space").unlink()
+            self.assertEqual(active(), [("default", "261201-sample")])
+            listed = [(record["space"], record["intent"]) for record in records.progress_records(str(project.path))]
+            self.assertEqual(listed, [("team-b", "261210-other"), ("default", "261201-sample"), ("default", "261105-older")])
+
+    def test_only_state_files_inside_the_aidlc_folder_are_read(self):
+        with SampleProject() as project:
+            outside = project.path.parent / "outside"
+            (outside / "intents" / "261231-outside").mkdir(parents=True)
+            (outside / "intents" / "261231-outside" / "aidlc-state.md").write_text(SAMPLE, encoding="utf-8")
+            (outside / "state.md").write_text(SAMPLE, encoding="utf-8")
+            (project.records / "spaces" / "linked").symlink_to(outside, target_is_directory=True)  # a space that is a link out
+            linked = project.records / "spaces" / "default" / "intents" / "261230-linked"
+            linked.mkdir()
+            (linked / "aidlc-state.md").symlink_to(outside / "state.md")  # a state file that is a link out
+            hidden = project.records / "spaces" / "default" / "intents" / ".aidlc-engine"
+            hidden.mkdir()
+            (hidden / "aidlc-state.md").write_text(SAMPLE, encoding="utf-8")
+            folder = project.records / "spaces" / "default" / "intents" / "261229-folder" / "aidlc-state.md"
+            folder.mkdir(parents=True)  # a folder by the file's name
+            (project.records / "spaces" / "default" / "intents" / "261228-empty").mkdir()
+            binary = project.records / "spaces" / "default" / "intents" / "261227-binary"
+            binary.mkdir()
+            (binary / "aidlc-state.md").write_bytes(b"\xff\xfe\x00")
+            found = records.progress_records(str(project.path))
+        self.assertEqual([record["intent"] for record in found], ["261201-sample", "261105-older"])
+
+    def test_a_state_file_that_is_too_large_is_left_out(self):
+        with SampleProject() as project:
+            (project.records / RECORD / "aidlc-state.md").write_bytes(b"x" * (records.MAX_FILE_BYTES + 1))
+            self.assertEqual([record["intent"] for record in records.progress_records(str(project.path))], ["261105-older"])
+
+    def test_only_so_many_records_are_listed_and_the_newest_are_kept(self):
+        with SampleProject() as project:
+            for number in range(5):
+                record = project.records / "spaces" / "default" / "intents" / f"27010{number}-more"
+                record.mkdir()
+                (record / "aidlc-state.md").write_text(SAMPLE, encoding="utf-8")
+            limit = records.MAX_RECORDS
+            records.MAX_RECORDS = 3
+            try:
+                found = records.progress_records(str(project.path))
+            finally:
+                records.MAX_RECORDS = limit
+        self.assertEqual([record["intent"] for record in found], ["270104-more", "270103-more", "270102-more"])
+
+    def test_the_project_must_be_a_folder_with_an_aidlc_folder(self):
+        with SampleProject() as project:
+            for bad, error in (("relative", records.BadRequest), ("", records.BadRequest), (str(project.path / "missing"), records.NotFound), (str(project.path.parent), records.NotFound)):
+                with self.subTest(project=bad), self.assertRaises(error):
+                    records.progress_records(bad)
+            os.rename(project.records / "spaces", project.records / "spaces-gone")
+            self.assertEqual(records.progress_records(str(project.path)), [])  # an aidlc folder with no work in it yet
+
+
+if __name__ == "__main__":
+    unittest.main()

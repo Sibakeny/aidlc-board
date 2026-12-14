@@ -1,0 +1,359 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../src/App'
+import { ProgressView } from '../src/ProgressView'
+import { board, type Board } from '../src/api'
+import type { Progress, Stage } from '../src/types'
+import { setApi } from './host'
+import { PROGRESS, SETUP } from './sample'
+
+afterEach(() => {
+  cleanup()
+  setApi(null)
+  window.localStorage.clear()
+})
+
+const PROJECT = '/work/demo'
+const [NOW, OLDER] = PROGRESS
+
+function refusal(status: number, error: string) {
+  return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
+}
+
+/** An answer the test sends when it chooses to. */
+function later<T>() {
+  let send!: (value: T) => void
+  const promise = new Promise<T>((resolve) => {
+    send = resolve
+  })
+  return { promise, send }
+}
+
+/** The view on a backend that gives `answers`, one for each time it is asked; the last one from then on. */
+function view(...answers: Array<Progress[] | Error | Promise<Progress[]>>) {
+  let asked = 0
+  const progress = vi.fn(async (_project: string) => {
+    const answer = answers[Math.min(asked++, answers.length - 1)]
+    if (answer instanceof Error) throw answer
+    return answer
+  })
+  const drawn = render(<ProgressView project={PROJECT} board={{ progress } as unknown as Board} />)
+  return { progress, ...drawn }
+}
+
+const section = () => screen.findByRole('region', { name: '進みぐあい' })
+const stage = (name: string) => screen.getByText(name, { selector: '.ab-stage-slug' }).closest('li') as HTMLElement
+const badge = (within_: HTMLElement) => within_.querySelector('[data-variant]') as HTMLElement
+/** The phases the list of stages is drawn under. (The list itself, a `details`, is a group too.) */
+const groups = (shown: HTMLElement) => within(shown.querySelector('details') as HTMLElement).getAllByRole('group')
+/** A piece of work like the sample's, with some of it changed. */
+const work = (changes: Partial<Progress>): Progress => ({ ...NOW, ...changes })
+const staged = (name: string, changes: Partial<Stage>): Stage[] => NOW.stages.map((one) => (one.name === name ? { ...one, ...changes } : one))
+
+describe('how far the work has come', () => {
+  it('says what is being built, how much of it is done and what it waits for', async () => {
+    view(PROGRESS)
+    const shown = await section()
+    expect(within(shown).getByRole('heading', { name: '社内の備品を予約できる小さな Web アプリ' })).toBeTruthy()
+    expect(shown.textContent).toContain('やる段階 18 のうち 4 が済み')
+    const bar = within(shown).getByRole('progressbar', { name: '済んだ段階' }) as HTMLProgressElement
+    expect([bar.value, bar.max]).toEqual([4, 18])
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」の承認を待っています。')
+    expect(within(shown).getByText('mvp').dataset.variant).toBe('muted')
+    expect(shown.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-02T03:04:05Z')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows each phase with how it stands, and marks the one the work is in', async () => {
+    view(PROGRESS)
+    const phases = within(await screen.findByRole('list', { name: 'フェーズ' })).getAllByRole('listitem')
+    expect(phases.map((phase) => phase.textContent)).toEqual(['準備済み', '構想済み', '要件と設計進行中', '作るこれから', '運用やらない'])
+    expect(phases.map((phase) => badge(phase).dataset.variant)).toEqual(['ok', 'ok', 'aim', 'muted', 'muted'])
+    expect(phases.map((phase) => phase.getAttribute('aria-current'))).toEqual([null, null, 'step', null, null])
+  })
+
+  it('tells the stages the work runs from the ones it leaves out', async () => {
+    view(PROGRESS)
+    const shown = await section()
+    expect(shown.querySelector('summary')?.textContent).toBe('段階の一覧（やる 18・やらない 11・飛ばした 1・準備 3）')
+    expect(shown.querySelectorAll('.ab-stage')).toHaveLength(33)
+
+    const told = (name: string) => [badge(stage(name)).textContent, badge(stage(name)).dataset.variant, stage(name).dataset.kind]
+    expect(told('state-init')).toEqual(['済み', 'ok', 'setup']) // done when the work was created; not counted
+    expect(told('intent-capture')).toEqual(['済み', 'ok', 'run'])
+    expect(told('market-research')).toEqual(['やらない', 'muted', 'left']) // the plan leaves it out
+    expect(told('rough-mockups')).toEqual(['飛ばした', 'muted', 'skipped']) // planned, then skipped on the way
+    expect(told('requirements-analysis')).toEqual(['承認待ち', 'warn', 'run'])
+    expect(told('user-stories')).toEqual(['これから', 'muted', 'run'])
+    expect(told('deployment-pipeline')).toEqual(['やらない', 'muted', 'left'])
+  })
+
+  it('counts a stage the way the backend does', async () => {
+    // The page's own sorting of the stages is only for the list; the numbers it says are the backend's.
+    view(PROGRESS)
+    const shown = await section()
+    const of = (kind: string) => [...shown.querySelectorAll('.ab-stage')].filter((item) => (item as HTMLElement).dataset.kind === kind)
+    expect(of('run')).toHaveLength(NOW.counts.planned)
+    expect(of('run').filter((item) => badge(item as HTMLElement).textContent === '済み')).toHaveLength(NOW.counts.completed)
+    expect(of('run').length + of('left').length + of('skipped').length + of('setup').length).toBe(33)
+  })
+
+  it('counts a stage that is done though the plan dropped it, and none whose plan it cannot read', async () => {
+    const stages: Stage[] = [
+      { phase: 'ideation', name: 'intent-capture', state: 'completed', plan: 'skip' },
+      { phase: 'ideation', name: 'feasibility', state: 'skipped', plan: 'skip' },
+      { phase: 'ideation', name: 'scope-definition', state: 'in-progress', plan: '' },
+    ]
+    view([work({ stages, counts: { planned: 1, completed: 1 } })])
+    const shown = await section()
+    expect(shown.querySelector('summary')?.textContent).toBe('段階の一覧（やる 1・やらない 0・飛ばした 1）')
+    expect(['intent-capture', 'feasibility', 'scope-definition'].map((name) => stage(name).dataset.kind)).toEqual(['run', 'skipped', 'unread'])
+    expect(badge(stage('scope-definition')).textContent).toBe('進行中')
+  })
+
+  it('lists the stages under their phases, in the file\'s order, and marks the current one', async () => {
+    view(PROGRESS)
+    const shown = await section()
+    const phases = groups(shown)
+    expect(phases.map((group) => group.getAttribute('aria-label'))).toEqual(['準備', '構想', '要件と設計', '作る', '運用'])
+    expect(phases.map((group) => within(group).getAllByRole('listitem').length)).toEqual([3, 7, 9, 7, 7])
+    expect(within(phases[1]).getAllByRole('listitem')[0].textContent).toBe('やりたいことの聞き取りintent-capture済み')
+
+    const current = [...shown.querySelectorAll('.ab-stage[aria-current="step"]')]
+    expect(current).toEqual([stage('requirements-analysis')])
+  })
+
+  it('says a stage is being worked on, or being put right', async () => {
+    const first = view([work({ stages: staged('requirements-analysis', { state: 'in-progress' }) })])
+    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を進めています。')
+    expect([badge(stage('requirements-analysis')).textContent, badge(stage('requirements-analysis')).dataset.variant]).toEqual(['進行中', 'aim'])
+    first.unmount()
+
+    view([work({ stages: staged('requirements-analysis', { state: 'revising' }) })])
+    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を直しています。')
+    expect([badge(stage('requirements-analysis')).textContent, badge(stage('requirements-analysis')).dataset.variant]).toEqual(['直し中', 'warn'])
+  })
+
+  it('claims no more than the file says about the current stage', async () => {
+    // The status line names a stage the list has as not started: the page only names it.
+    const first = view([work({ current: { ...NOW.current, stage: 'user-stories' } })])
+    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今の段階は「ユーザーストーリー」です。')
+    first.unmount()
+
+    const second = view([work({ current: { ...NOW.current, stage: '' } })])
+    expect((await section()).querySelector('[data-now]')).toBeNull()
+    expect(document.querySelector('.ab-stage[aria-current]')).toBeNull()
+    second.unmount()
+
+    view([work({ current: { ...NOW.current, status: 'Archived' } })])
+    expect((await section()).querySelector('[data-now]')?.textContent).toBe('この作業は、しまってあります。')
+  })
+
+  it('shows a name it has no words for as the file has it', async () => {
+    const stages: Stage[] = [
+      { phase: 'inception', name: 'requirements-analysis', state: 'completed', plan: 'execute' },
+      { phase: 'rollout', name: 'canary-watch', state: 'pending', plan: '' },
+    ]
+    view([work({ stages, phases: [{ name: 'rollout', status: '' }], counts: { planned: 1, completed: 1 }, current: { ...NOW.current, phase: 'rollout', stage: 'canary-watch' } })])
+    const shown = await section()
+    expect(groups(shown).map((group) => group.getAttribute('aria-label'))).toEqual(['要件と設計', 'rollout'])
+    const unknown = shown.querySelector('.ab-stage[aria-current="step"]') as HTMLElement
+    expect(unknown.textContent).toBe('canary-watchまだ') // no second copy of the name, and no claim about the plan
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今の段階は「canary-watch」です。')
+    const phase = within(within(shown).getByRole('list', { name: 'フェーズ' })).getByRole('listitem')
+    expect(phase.textContent).toBe('rollout')
+    expect(badge(phase)).toBeNull()
+  })
+
+  it('names the unit the work is on, and the folder when the work has no title', async () => {
+    view([work({ title: '', scope: '', unit: { name: 'u2-booking', stage: 'code-generation', state: 'in-progress' } })])
+    const shown = await section()
+    expect(within(shown).getByRole('heading', { name: '261201-sample' })).toBeTruthy()
+    expect(shown.textContent).toContain('今のユニット: u2-booking')
+    expect(within(shown).queryByText('mvp')).toBeNull()
+  })
+
+  it('shows a time that is not one as it was written, and none when there is none', async () => {
+    const first = view([work({ current: { ...NOW.current, updated: 'きのう' } })])
+    expect((await section()).querySelector('time')?.textContent).toBe('きのう')
+    first.unmount()
+    view([work({ current: { ...NOW.current, updated: '' } })])
+    expect((await section()).querySelector('time')).toBeNull()
+  })
+
+  it('says so when the file has no list of stages, and counts nothing', async () => {
+    view([work({ stages: [], counts: { planned: 0, completed: 0 } })])
+    const shown = await section()
+    expect(within(shown).getByRole('alert').textContent).toBe('段階の一覧を読めませんでした。')
+    expect(shown.textContent).not.toContain('やる段階')
+    expect(within(shown).queryByRole('progressbar')).toBeNull()
+    expect(shown.querySelector('details')).toBeNull()
+  })
+})
+
+describe('choosing among several pieces of work', () => {
+  const picker = () => screen.getByRole('combobox', { name: '作業を選ぶ' }) as HTMLSelectElement
+
+  it('starts on the one AI-DLC is on, and shows another when it is picked', async () => {
+    view(PROGRESS)
+    await section()
+    expect(picker().value).toBe('default/261201-sample')
+    expect([...picker().options].map((option) => option.textContent)).toEqual(['261201-sample（今の作業）', '261105-older'])
+
+    fireEvent.change(picker(), { target: { value: 'default/261105-older' } })
+    expect(screen.getByRole('heading', { name: '古い作業' })).toBeTruthy()
+    expect(document.querySelector('[data-now]')?.textContent).toBe('この作業は終わりました。')
+    expect(picker().value).toBe('default/261105-older')
+  })
+
+  it('starts on the one AI-DLC is on even when a newer one is listed first', async () => {
+    view([{ ...NOW, active: false }, { ...OLDER, active: true }])
+    await section()
+    expect(picker().value).toBe('default/261105-older')
+    expect(screen.getByRole('heading', { name: '古い作業' })).toBeTruthy()
+  })
+
+  it('starts on the newest when AI-DLC is on none', async () => {
+    view([{ ...NOW, active: false }, OLDER])
+    await section()
+    expect(picker().value).toBe('default/261201-sample')
+  })
+
+  it('tells two pieces of work with one folder name apart by their space', async () => {
+    view([{ ...NOW, space: 'team-a', active: false }, { ...OLDER, intent: NOW.intent, active: true }])
+    await section()
+    expect(picker().value).toBe('default/261201-sample')
+    expect(screen.getByRole('heading', { name: '古い作業' })).toBeTruthy()
+    fireEvent.change(picker(), { target: { value: 'team-a/261201-sample' } })
+    expect(screen.getByRole('heading', { name: NOW.title })).toBeTruthy()
+  })
+
+  it('offers no choice when there is one piece of work', async () => {
+    view([NOW])
+    await section()
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+})
+
+describe('reading the progress', () => {
+  it('shows nothing for a project without AI-DLC\'s records, or with no work yet', async () => {
+    const none = view(refusal(404, 'not_found'))
+    await waitFor(() => expect(none.progress).toHaveBeenCalledWith(PROJECT))
+    await waitFor(() => expect(none.container.innerHTML).toBe(''))
+    none.unmount()
+
+    const empty = view([])
+    await waitFor(() => expect(empty.progress).toHaveBeenCalled())
+    expect(empty.container.innerHTML).toBe('')
+  })
+
+  it('says so when it could not be read, and reads again when asked', async () => {
+    const { progress } = view(refusal(500, 'server_error'), PROGRESS)
+    const shown = await section()
+    expect(within(shown).getByRole('alert').textContent).toBe('進みぐあいを読めませんでした。バックエンドで問題が起きました。もう一度試してください。')
+    expect(shown.querySelector('details')).toBeNull()
+
+    fireEvent.click(within(shown).getByRole('button', { name: '読み直す' }))
+    expect(await screen.findByRole('heading', { name: NOW.title })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(progress).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads again when asked, keeps the picked work, and shows what the file says now', async () => {
+    const moved: Progress = { ...OLDER, title: '古い作業（直した）', counts: { planned: 21, completed: 9 } }
+    const { progress } = view(PROGRESS, [NOW, moved])
+    await section()
+    fireEvent.change(screen.getByRole('combobox', { name: '作業を選ぶ' }), { target: { value: 'default/261105-older' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+    expect(await screen.findByRole('heading', { name: '古い作業（直した）' })).toBeTruthy()
+    expect((await section()).textContent).toContain('やる段階 21 のうち 9 が済み') // whatever the backend counted
+    expect(progress.mock.calls).toEqual([[PROJECT], [PROJECT]])
+  })
+
+  it('stops showing what it read before when reading again finds no records', async () => {
+    const { container } = view(PROGRESS, refusal(404, 'not_found'))
+    fireEvent.click(within(await section()).getByRole('button', { name: '読み直す' }))
+    await waitFor(() => expect(container.innerHTML).toBe(''))
+  })
+
+  it('keeps what is shown while it reads again, and refuses a second press meanwhile', async () => {
+    const slow = later<Progress[]>()
+    const { progress } = view(PROGRESS, slow.promise)
+    await section()
+    const again = () => screen.getByRole('button', { name: '読み直す' })
+    fireEvent.click(again())
+    await waitFor(() => expect(again().getAttribute('aria-busy')).toBe('true'))
+    fireEvent.click(again())
+    expect(progress).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: NOW.title })).toBeTruthy()
+
+    slow.send([work({ title: '読み直した答え' })])
+    expect(await screen.findByRole('heading', { name: '読み直した答え' })).toBeTruthy()
+    expect(again().getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('shows nothing of the last project while the next one is read, and starts on its current work', async () => {
+    const slow = later<Progress[]>()
+    const answers: Record<string, Promise<Progress[]>> = { '/work/first': Promise.resolve(PROGRESS), '/work/second': slow.promise }
+    const backend = { progress: vi.fn((project: string) => answers[project]) } as unknown as Board
+    const { rerender, container } = render(<ProgressView project="/work/first" board={backend} />)
+    await section()
+    fireEvent.change(screen.getByRole('combobox', { name: '作業を選ぶ' }), { target: { value: 'default/261105-older' } })
+    expect(screen.getByRole('heading', { name: '古い作業' })).toBeTruthy()
+
+    rerender(<ProgressView project="/work/second" board={backend} />)
+    expect(container.innerHTML).toBe('')
+
+    // The next project has work in folders of the same names: what was picked before is not picked here.
+    slow.send([work({ title: '次のプロジェクトの今の作業' }), { ...OLDER, title: '次のプロジェクトの古い作業' }])
+    expect(await screen.findByRole('heading', { name: '次のプロジェクトの今の作業' })).toBeTruthy()
+  })
+
+  it('drops the answer for a project that is no longer the one shown', async () => {
+    const slow = later<Progress[]>()
+    const failing = later<Progress[]>()
+    const answers: Record<string, Promise<Progress[]>> = {
+      '/work/slow': slow.promise,
+      '/work/failing': failing.promise,
+      '/work/other': Promise.resolve([work({ title: '今のプロジェクトの作業' })]),
+    }
+    const backend = { progress: vi.fn((project: string) => answers[project]) } as unknown as Board
+    const { rerender } = render(<ProgressView project="/work/slow" board={backend} />)
+    rerender(<ProgressView project="/work/failing" board={backend} />)
+    rerender(<ProgressView project="/work/other" board={backend} />)
+    expect(await screen.findByRole('heading', { name: '今のプロジェクトの作業' })).toBeTruthy()
+
+    slow.send([work({ title: '前のプロジェクトの作業' })])
+    failing.send(Promise.reject(refusal(500, 'server_error')) as never)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.getByRole('heading', { name: '今のプロジェクトの作業' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '前のプロジェクトの作業' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: '読み直す' }).getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('asks the backend for the project\'s progress and takes the list out of the answer', async () => {
+    const get = vi.fn(async (_path: string): Promise<unknown> => ({ project: PROJECT, records: PROGRESS }))
+    const read = await board({ get, post: vi.fn() } as never).progress('/work/de mo&x=1')
+    expect(read).toEqual(PROGRESS)
+    expect(get.mock.calls).toEqual([['/apps/aidlc-board/api/progress?project=%2Fwork%2Fde+mo%26x%3D1']])
+  })
+})
+
+describe('the page', () => {
+  it('shows the progress of the chosen project, read from the backend', async () => {
+    window.localStorage.setItem('aidlc-board:project', PROJECT)
+    const get = vi.fn(async (path: string): Promise<unknown> => {
+      if (path === `/apps/aidlc-board/api/progress?project=${encodeURIComponent(PROJECT)}`) return { project: PROJECT, records: PROGRESS }
+      if (path.startsWith('/apps/aidlc-board/api/setup?')) return SETUP.chosen
+      if (path.startsWith('/apps/aidlc-board/api/questions?')) return { project: PROJECT, files: [] }
+      throw refusal(404, 'not_found')
+    })
+    setApi({ get, post: vi.fn() })
+    render(<App />)
+    const shown = await section()
+    expect(within(shown).getByRole('heading', { name: NOW.title })).toBeTruthy()
+    expect(shown.textContent).toContain('やる段階 18 のうち 4 が済み')
+  })
+})

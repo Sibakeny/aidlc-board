@@ -1,7 +1,7 @@
 // Calls to this app's own backend, through the dashboard's proxy.
 
 import type { AppApi } from '@kirocrew/app-sdk'
-import type { Changed, Choice, FileSummary, Installed, Plan, QuestionFile, Setting, SetupState } from './types'
+import type { Changed, Choice, FileSummary, Installed, Plan, Progress, QuestionFile, Setting, SetupState } from './types'
 
 const BASE = '/apps/aidlc-board/api'
 
@@ -9,6 +9,8 @@ export interface Board {
   files(project: string): Promise<FileSummary[]>
   file(project: string, path: string): Promise<QuestionFile>
   answer(project: string, file: QuestionFile, id: string, choice: Choice): Promise<QuestionFile>
+  /** How far each piece of work in the project has come, newest first. */
+  progress(project: string): Promise<Progress[]>
   setup(project: string): Promise<SetupState>
   /** Record the default scope, the model preset, or both, in the project. */
   choose(project: string, choices: Partial<Record<Setting, string>>): Promise<Changed>
@@ -37,6 +39,10 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
         selected: choice.selected,
         note: choice.note.trim(),
       })
+    },
+    async progress(project) {
+      const answer = await api.get<{ records: Progress[] }>(`${BASE}/progress?${query({ project })}`)
+      return answer.records
     },
     setup(project) {
       return api.get<SetupState>(`${BASE}/setup?${query({ project })}`)

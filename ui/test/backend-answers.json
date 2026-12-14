@@ -189,6 +189,492 @@
       }
     ]
   },
+  "progress": [
+    {
+      "space": "default",
+      "intent": "261201-sample",
+      "active": true,
+      "title": "社内の備品を予約できる小さな Web アプリ",
+      "scope": "mvp",
+      "started": "2026-12-01T09:00:00Z",
+      "phases": [
+        {
+          "name": "initialization",
+          "status": "verified"
+        },
+        {
+          "name": "ideation",
+          "status": "verified"
+        },
+        {
+          "name": "inception",
+          "status": "active"
+        },
+        {
+          "name": "construction",
+          "status": "pending"
+        },
+        {
+          "name": "operation",
+          "status": "skipped"
+        }
+      ],
+      "stages": [
+        {
+          "phase": "initialization",
+          "name": "workspace-scaffold",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "initialization",
+          "name": "workspace-detection",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "initialization",
+          "name": "state-init",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "intent-capture",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "market-research",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "ideation",
+          "name": "feasibility",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "scope-definition",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "team-formation",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "ideation",
+          "name": "rough-mockups",
+          "state": "skipped",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "approval-handoff",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "inception",
+          "name": "reverse-engineering",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "inception",
+          "name": "practices-discovery",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "requirements-analysis",
+          "state": "awaiting-approval",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "user-stories",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "refined-mockups",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "domain-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "units-generation",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "contract-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "delivery-planning",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "functional-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "nfr-requirements",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "nfr-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "infrastructure-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "code-generation",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "build-and-test",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "ci-pipeline",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "operation",
+          "name": "deployment-pipeline",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "environment-provisioning",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "deployment-execution",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "observability-setup",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "incident-response",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "performance-validation",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "feedback-optimization",
+          "state": "pending",
+          "plan": "skip"
+        }
+      ],
+      "counts": {
+        "planned": 18,
+        "completed": 4
+      },
+      "current": {
+        "phase": "inception",
+        "stage": "requirements-analysis",
+        "next": "user-stories",
+        "status": "Running",
+        "updated": "2026-12-02T03:04:05Z"
+      },
+      "unit": null
+    },
+    {
+      "space": "default",
+      "intent": "261105-older",
+      "active": false,
+      "title": "古い作業",
+      "scope": "mvp",
+      "started": "2026-12-01T09:00:00Z",
+      "phases": [
+        {
+          "name": "initialization",
+          "status": "verified"
+        },
+        {
+          "name": "ideation",
+          "status": "verified"
+        },
+        {
+          "name": "inception",
+          "status": "active"
+        },
+        {
+          "name": "construction",
+          "status": "pending"
+        },
+        {
+          "name": "operation",
+          "status": "skipped"
+        }
+      ],
+      "stages": [
+        {
+          "phase": "initialization",
+          "name": "workspace-scaffold",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "initialization",
+          "name": "workspace-detection",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "initialization",
+          "name": "state-init",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "intent-capture",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "market-research",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "ideation",
+          "name": "feasibility",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "scope-definition",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "team-formation",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "ideation",
+          "name": "rough-mockups",
+          "state": "skipped",
+          "plan": "execute"
+        },
+        {
+          "phase": "ideation",
+          "name": "approval-handoff",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "inception",
+          "name": "reverse-engineering",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "inception",
+          "name": "practices-discovery",
+          "state": "completed",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "requirements-analysis",
+          "state": "awaiting-approval",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "user-stories",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "refined-mockups",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "domain-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "units-generation",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "contract-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "inception",
+          "name": "delivery-planning",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "functional-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "nfr-requirements",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "nfr-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "infrastructure-design",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "code-generation",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "build-and-test",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "construction",
+          "name": "ci-pipeline",
+          "state": "pending",
+          "plan": "execute"
+        },
+        {
+          "phase": "operation",
+          "name": "deployment-pipeline",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "environment-provisioning",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "deployment-execution",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "observability-setup",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "incident-response",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "performance-validation",
+          "state": "pending",
+          "plan": "skip"
+        },
+        {
+          "phase": "operation",
+          "name": "feedback-optimization",
+          "state": "pending",
+          "plan": "skip"
+        }
+      ],
+      "counts": {
+        "planned": 18,
+        "completed": 4
+      },
+      "current": {
+        "phase": "inception",
+        "stage": "requirements-analysis",
+        "next": "user-stories",
+        "status": "Completed",
+        "updated": "2026-12-02T03:04:05Z"
+      },
+      "unit": null
+    }
+  ],
   "setup": {
     "missing": {
       "cli": {
