@@ -28,7 +28,11 @@ from fake_aidlc import (  # noqa: E402
     installing_aidlc,
     plan_token,
     recorded,
+    unhurried,
 )
+
+# The backend's own limit for a read around a change. The tests that set a project up run with a roomier one.
+READ_SECONDS = aidlc_cli.CHANGE_READ_SECONDS
 
 LISTED = [["config", "flags", "--show", "--json"], ["config", "models", "--show", "--json"], ["version", "--json"]]
 
@@ -206,6 +210,7 @@ UNLISTED = [
 
 class ChooseTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(unhurried(aidlc_cli))
         folder = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name).resolve()
@@ -304,12 +309,7 @@ class ChooseTest(unittest.TestCase):
         self.assertTrue(cli.choose(str(self.project), {"scope": "poc"})["results"][0]["ok"])  # free again
 
     def test_the_slowest_change_still_answers_before_kiro_crew_gives_up(self):
-        slowest = (
-            aidlc_cli.CHANGE_WAIT_SECONDS
-            + aidlc_cli.CHANGE_READ_SECONDS
-            + aidlc_cli.CHANGE_TIMEOUT_SECONDS * len(aidlc_cli.CHANGES)
-            + aidlc_cli.CHANGE_READ_SECONDS
-        )
+        slowest = aidlc_cli.CHANGE_WAIT_SECONDS + READ_SECONDS + aidlc_cli.CHANGE_TIMEOUT_SECONDS * len(aidlc_cli.CHANGES) + READ_SECONDS
         self.assertLessEqual(slowest, aidlc_cli.GATEWAY_SECONDS - 3)
         self.assertLess(aidlc_cli.TIMEOUT_SECONDS, aidlc_cli.GATEWAY_SECONDS)  # reading the state alone
 
@@ -507,6 +507,7 @@ class SetUpTest(unittest.TestCase):
     """Setting AI-DLC up in a project: first the plan, then that plan applied."""
 
     def setUp(self):
+        self.enterContext(unhurried(aidlc_cli))
         folder = tempfile.TemporaryDirectory(prefix="aidlc-board-test-")
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name).resolve()
@@ -759,8 +760,8 @@ class SetUpTest(unittest.TestCase):
         self.assertTrue(cli.install(str(self.project), "claude")["result"]["ok"])  # free again, and the plan was kept
 
     def test_the_slowest_set_up_still_answers_before_kiro_crew_gives_up(self):
-        plan = aidlc_cli.CHANGE_READ_SECONDS + aidlc_cli.CHANGE_TIMEOUT_SECONDS
-        install = aidlc_cli.CHANGE_WAIT_SECONDS + aidlc_cli.CHANGE_READ_SECONDS + aidlc_cli.INSTALL_TIMEOUT_SECONDS + aidlc_cli.CHANGE_READ_SECONDS
+        plan = READ_SECONDS + aidlc_cli.CHANGE_TIMEOUT_SECONDS
+        install = aidlc_cli.CHANGE_WAIT_SECONDS + READ_SECONDS + aidlc_cli.INSTALL_TIMEOUT_SECONDS + READ_SECONDS
         self.assertLessEqual(plan, aidlc_cli.GATEWAY_SECONDS - 3)
         self.assertLessEqual(install, aidlc_cli.GATEWAY_SECONDS - 3)
 

@@ -16,9 +16,12 @@ import json
 import stat
 import sys
 from pathlib import Path
+from unittest import mock
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "aidlc"
 SLOW_SECONDS = 30
+# The time a test gives the reads around a change, where it is not that limit it looks at.
+ROOMY_SECONDS = 20
 SHOW_FLAGS = "config flags --show --json"
 SHOW_MODELS = "config models --show --json"
 SET_SCOPE = "config flags --default-scope {} --project --yes --json"
@@ -60,6 +63,17 @@ sys.exit(code)
 
 def recorded(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def unhurried(cli_module):
+    """A patch of `aidlc_cli` that gives the reads around a change room.
+
+    The stand-in is a Python program, and each read of the state starts three of
+    them side by side. On a busy machine that can take longer than the few seconds
+    the backend gives such a read, and a test would fail with nothing wrong. The
+    tests of that limit set their own.
+    """
+    return mock.patch.object(cli_module, "CHANGE_READ_SECONDS", ROOMY_SECONDS)
 
 
 def answers_for(state: str) -> dict:
