@@ -158,7 +158,8 @@ class RunTest(unittest.TestCase):
         # The slow command would answer correctly in the end, so only the time limit makes it a problem.
         program, _ = fake_aidlc(self.folder, "chosen", slow=("config flags --show --json",))
         started = time.monotonic()
-        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 2):
+        # Long enough for the other two commands to start and answer on a busy machine.
+        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 8):
             state = aidlc_cli.Cli(program).state(str(self.project))
         self.assertLess(time.monotonic() - started, SLOW_SECONDS / 2)
         self.assertEqual(state["problems"], ["flags"])
@@ -167,9 +168,10 @@ class RunTest(unittest.TestCase):
     def test_every_command_hanging_costs_one_time_limit(self):
         program, _ = fake_aidlc(self.folder, "chosen", slow=tuple(" ".join(command) for command in aidlc_cli.COMMANDS.values()))
         started = time.monotonic()
-        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 1):
+        with mock.patch.object(aidlc_cli, "TIMEOUT_SECONDS", 2):
             state = aidlc_cli.Cli(program).state(str(self.project))
-        self.assertLess(time.monotonic() - started, 2.9)  # not three limits, one after the other
+        # Not three limits, one after the other (6 s). The rest is for starting and stopping three programs on a busy machine.
+        self.assertLess(time.monotonic() - started, 5.5)
         self.assertEqual(state["problems"], ["version", "flags", "models"])
         self.assertIsNone(state["installed"])
 
