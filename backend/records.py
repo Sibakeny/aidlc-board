@@ -10,7 +10,9 @@ Progress is read from the `aidlc-state.md` of each piece of work, at
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
 import stat
 import tempfile
 import threading
@@ -28,6 +30,8 @@ MAX_FILES = 2000
 MAX_RECORDS = 200
 MAX_CURSOR_BYTES = 1024
 DEFAULT_SPACE = "default"
+REGISTRY_FILE = "intents.json"
+SPACE_NAME = re.compile(r"[a-z][a-z0-9-]*")  # the shape AI-DLC gives a space's name
 
 _write_lock = threading.Lock()
 
@@ -137,13 +141,54 @@ def _under(root: Path, path: Path) -> Path:
 
 
 def _active_record(root: Path, found: list[dict]) -> tuple[str, str] | None:
-    """The space and record AI-DLC's cursor files point at, as AI-DLC resolves them."""
-    space = _cursor(root, root / "active-space") or DEFAULT_SPACE
+    """The space and record AI-DLC's cursor files point at, as AI-DLC resolves them.
+
+    The record the cursor names, when it is one of the space's; otherwise the
+    space's only record that is not archived; otherwise none.
+    """
+    space = _active_space(root)
     in_space = [record["intent"] for record in found if record["space"] == space]
     named = _cursor(root, root / "spaces" / space / "intents" / "active-intent")
     if named in in_space:
         return space, named
-    return (space, in_space[0]) if len(in_space) == 1 else None
+    archived = _archived(root, space, in_space)
+    live = [intent for intent in in_space if intent not in archived]
+    return (space, live[0]) if len(live) == 1 else None
+
+
+def _active_space(root: Path) -> str:
+    """The space the cursor names, when that is a space's name and the space is there; otherwise the default one."""
+    name = _cursor(root, root / "active-space")
+    if name is None or not SPACE_NAME.fullmatch(name):
+        return DEFAULT_SPACE
+    try:
+        return name if _under(root, root / "spaces" / name).is_dir() else DEFAULT_SPACE
+    except (NotFound, OSError):
+        return DEFAULT_SPACE
+
+
+def _archived(root: Path, space: str, intents: list[str]) -> set[str]:
+    """Those of a space's records that its registry (`intents.json`) says are archived."""
+    try:
+        rows = json.loads(_text(_read(_under(root, root / "spaces" / space / "intents" / REGISTRY_FILE))).removeprefix("\ufeff"))
+    except (BadRequest, NotFound, OSError, ValueError, RecursionError):
+        return set()  # no registry that can be read: no record is known to be archived
+    if not isinstance(rows, list):
+        return set()
+    put_away = [row for row in rows if isinstance(row, dict) and isinstance(row.get("status"), str) and row["status"].strip().lower() == "archived"]
+    return {intent for intent in intents if any(_is_row_of(row, intent) for row in put_away)}
+
+
+def _is_row_of(row: dict, intent: str) -> bool:
+    """Whether a registry row is this record folder's, the way AI-DLC matches them."""
+    named, slug, uuid = row.get("dirName"), row.get("slug"), row.get("uuid")
+    if named:
+        return named == intent
+    # A row from before folders had their names written down: <slug>-<the end of the id>.
+    if not isinstance(slug, str) or not isinstance(uuid, str) or not intent.startswith(f"{slug}-"):
+        return False
+    end = intent[len(slug) + 1:]
+    return re.fullmatch(r"[0-9a-f]+", end) is not None and uuid.replace("-", "")[-len(end):] == end
 
 
 def _cursor(root: Path, path: Path) -> str | None:

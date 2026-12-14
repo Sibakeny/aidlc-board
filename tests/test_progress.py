@@ -1,4 +1,5 @@
 """Reading how far a piece of AI-DLC work has come from its `aidlc-state.md`."""
+import json
 import os
 import re
 import sys
@@ -181,6 +182,12 @@ class ReadTest(unittest.TestCase):
         text = "## Current Status\n- **Current Stage**: first\n- **Current Stage**: second\n\n## Current Status\n- **Current Stage**: third\n- **Status**: Completed\n"
         self.assertEqual((progress.read(text)["current"]["stage"], progress.read(text)["current"]["status"]), ("first", ""))
 
+    def test_the_first_stage_line_of_a_name_counts(self):
+        text = state_with("- [x] a — EXECUTE", "- [ ] b — EXECUTE", "- [ ] a — SKIP", "- [x] b — EXECUTE")
+        read = progress.read(text)
+        self.assertEqual([(stage["name"], stage["state"], stage["plan"]) for stage in read["stages"]], [("a", "completed", "execute"), ("b", "pending", "execute")])
+        self.assertEqual(read["counts"], {"planned": 2, "completed": 1})
+
     def test_the_unit_in_work_is_read_when_there_is_one(self):
         text = "## Runtime State\n- **Revision Count**: 1\n\n- **Active Unit**: u2-booking\n\n- **Unit Stage**: code-generation\n\n- **Unit State**: in-progress\n"
         self.assertEqual(progress.read(text)["unit"], {"name": "u2-booking", "stage": "code-generation", "state": "in-progress"})
@@ -207,7 +214,7 @@ class ReadTest(unittest.TestCase):
 
     def test_long_values_and_long_lists_are_cut(self):
         text = "## Project Information\n- **Project**: " + "p" * 5000 + "\n- **Scope**: " + "s" * 5000 + "\n\n## Stage Progress\n"
-        text += "".join(f"- [x] {'n' * 500}{number} — EXECUTE\n" for number in range(500))
+        text += "".join(f"- [x] {number}{'n' * 500} — EXECUTE\n" for number in range(500))
         text += "\n## Phase Progress\n" + "".join(f"- **P{number}**: Active\n" for number in range(50))
         read = progress.read(text)
         self.assertEqual((len(read["title"]), len(read["scope"])), (progress.MAX_TITLE_LENGTH, progress.MAX_WORD_LENGTH))
@@ -263,13 +270,78 @@ class RecordsTest(unittest.TestCase):
             self.assertEqual(active(), [("default", "261201-sample")])
             (project.records / "active-space").write_text("team-b\n", encoding="utf-8")
             self.assertEqual(active(), [("team-b", "261210-other")])  # its only record
-            for content in ("../default", "team-b/x", ""):
-                (project.records / "active-space").write_text(content, encoding="utf-8")
-                self.assertEqual(active(), [("default", "261201-sample")])
+            (project.records / "spaces" / "Team-C" / "intents" / "261211-shouted").mkdir(parents=True)
+            (project.records / "spaces" / "Team-C" / "intents" / "261211-shouted" / "aidlc-state.md").write_text(SAMPLE, encoding="utf-8")
+            (project.path.parent / "space-outside").mkdir()
+            (project.records / "spaces" / "linked").symlink_to(project.path.parent / "space-outside", target_is_directory=True)
+            # No space of that name, not the shape of a space's name, a link out of the aidlc folder: the default space, as AI-DLC takes it.
+            for content in ("../default", "team-b/x", "", "no-such-space", "Team-C", "9lives", "linked"):
+                with self.subTest(active_space=content):
+                    (project.records / "active-space").write_text(content, encoding="utf-8")
+                    self.assertEqual(active(), [("default", "261201-sample")])
             (project.records / "active-space").unlink()
             self.assertEqual(active(), [("default", "261201-sample")])
+            (project.records / "spaces" / "linked").unlink()
             listed = [(record["space"], record["intent"]) for record in records.progress_records(str(project.path))]
-            self.assertEqual(listed, [("team-b", "261210-other"), ("default", "261201-sample"), ("default", "261105-older")])
+            self.assertEqual(listed, [("Team-C", "261211-shouted"), ("team-b", "261210-other"), ("default", "261201-sample"), ("default", "261105-older")])
+
+    def test_a_record_put_away_is_not_taken_for_the_one_in_work(self):
+        with SampleProject() as project:
+            intents = project.records / "spaces" / "default" / "intents"
+            registry = intents / "intents.json"
+            active = lambda: [record["intent"] for record in records.progress_records(str(project.path)) if record["active"]]  # noqa: E731
+            rows = lambda older, newer="in-flight": json.dumps([  # noqa: E731
+                {"uuid": "01a272ef-b8e4-74c5-abf2-a040393e7a61", "slug": "older", "dirName": "261105-older", "scope": "mvp", "status": older},
+                {"uuid": "01a272ef-b8e4-74c5-abf2-a040393e7a62", "slug": "sample", "dirName": "261201-sample", "scope": "mvp", "status": newer},
+            ])
+            (intents / "active-intent").unlink()  # as in a fresh clone: the cursor is not shared through git
+            self.assertEqual(active(), [])  # two records, and nothing says which
+
+            registry.write_text(rows("archived"), encoding="utf-8")
+            self.assertEqual(active(), ["261201-sample"])  # the only one not put away
+            registry.write_text("\ufeff" + rows(" Archived "), encoding="utf-8")
+            self.assertEqual(active(), ["261201-sample"])
+            registry.write_text(rows("archived", "archived"), encoding="utf-8")
+            self.assertEqual(active(), [])
+            registry.write_text(rows("complete"), encoding="utf-8")
+            self.assertEqual(active(), [])  # finished is not put away
+
+            # A cursor that names a record put away is still followed: someone chose it on this machine.
+            registry.write_text(rows("archived"), encoding="utf-8")
+            (intents / "active-intent").write_text("261105-older\n", encoding="utf-8")
+            self.assertEqual(active(), ["261105-older"])
+            (intents / "active-intent").unlink()
+
+            # A registry that cannot be read says nothing about any record.
+            for content in ("", "{", '{"status": "archived"}', '["archived"]', '[{"dirName": "261105-older", "status": 7}]', "[" * 100000, "<<<<<<< ours\n[]\n=======\n[]\n>>>>>>> theirs\n"):
+                with self.subTest(registry=content[:24]):
+                    registry.write_text(content, encoding="utf-8")
+                    self.assertEqual(active(), [])
+            registry.write_bytes(b"\xff\xfe")
+            self.assertEqual(active(), [])
+            outside = project.path.parent / "registry-outside.json"
+            outside.write_text(rows("archived"), encoding="utf-8")
+            registry.unlink()
+            registry.symlink_to(outside)
+            self.assertEqual(active(), [])  # a registry that is a link out of the aidlc folder is not read
+
+    def test_a_row_without_a_folder_name_is_matched_by_the_end_of_its_id(self):
+        with SampleProject() as project:
+            intents = project.records / "spaces" / "default" / "intents"
+            (intents / "active-intent").unlink()
+            (project.records / OLDER_RECORD / "aidlc-state.md").unlink()
+            old_style = intents / "billing-0393e7a6"  # <slug>-<the last 8 of the id>, as older AI-DLC named folders
+            old_style.mkdir()
+            (old_style / "aidlc-state.md").write_text(SAMPLE, encoding="utf-8")
+            active = lambda: [record["intent"] for record in records.progress_records(str(project.path)) if record["active"]]  # noqa: E731
+            row = lambda **changes: json.dumps([{"uuid": "01a272ef-b8e4-74c5-abf2-a0400393e7a6", "slug": "billing", "status": "archived", **changes}])  # noqa: E731
+            self.assertEqual(active(), [])  # two records
+            (intents / "intents.json").write_text(row(), encoding="utf-8")
+            self.assertEqual(active(), ["261201-sample"])
+            for other in ({"uuid": "01a272ef-b8e4-74c5-abf2-a0400393e7a7"}, {"slug": "bill"}, {"slug": "billing-0393"}, {"dirName": "another-folder"}, {"uuid": 7}, {"slug": None}):
+                with self.subTest(row=other):
+                    (intents / "intents.json").write_text(row(**other), encoding="utf-8")
+                    self.assertEqual(active(), [])  # not this folder's row: it is not known to be put away
 
     def test_only_state_files_inside_the_aidlc_folder_are_read(self):
         with SampleProject() as project:
