@@ -40,7 +40,7 @@ declare module '@kirocrew/app-sdk' {
   export function useChatLauncher(): { openChat: (options?: ChatLaunchOptions) => void }
 
   /** Parts of the chat embed that can be left out. */
-  export type ChatEmbedHideKey = 'header' | 'attach' | 'stop' | 'queue' | 'toolDetails' | 'followUps' | 'thinking'
+  export type ChatEmbedHideKey = 'header' | 'attach' | 'stop' | 'queue' | 'toolDetails' | 'followUps'
 
   export interface ChatEmbedProps {
     /** The chat the embed reads and sends to. */
@@ -53,6 +53,8 @@ declare module '@kirocrew/app-sdk' {
     composerMaxHeight?: number
     /** Called once for each read of the chat that lands; `running` is that read's own. */
     onRead?: (read: { at: number; running: boolean }) => void
+    /** Told what the embed shows. `gone`: the dashboard no longer has the chat. Never called by an older dashboard. */
+    onStatus?: (status: { state: 'opening' | 'shown' | 'failed' | 'gone' }) => void
   }
 
   /**

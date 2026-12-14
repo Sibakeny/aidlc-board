@@ -40,13 +40,25 @@ export interface EmbedRead {
 }
 
 /** The chats the page has an embed for now, by key: what each was asked to hide, and a way to tell it a read landed. */
-export const embeds = new Map<string, { hide: readonly string[]; read: (read: EmbedRead) => void }>()
+export const embeds = new Map<string, { hide: readonly string[]; read: (read: EmbedRead) => void; status: (state: 'opening' | 'shown' | 'failed' | 'gone') => void }>()
 
 /** The real one draws the chat's transcript and message box. Here it says which chat it was given. */
-export function ChatEmbed({ slotKey, hide = [], onRead }: { slotKey: string; startAtBottom?: boolean; hide?: readonly string[]; composerMaxHeight?: number; onRead?: (read: EmbedRead) => void }) {
+export function ChatEmbed({
+  slotKey,
+  hide = [],
+  onRead,
+  onStatus,
+}: {
+  slotKey: string
+  startAtBottom?: boolean
+  hide?: readonly string[]
+  composerMaxHeight?: number
+  onRead?: (read: EmbedRead) => void
+  onStatus?: (status: { state: 'opening' | 'shown' | 'failed' | 'gone' }) => void
+}) {
   // Known from the moment it is on the page, so a test that sees it can speak to it.
   useLayoutEffect(() => {
-    embeds.set(slotKey, { hide, read: (read) => onRead?.(read) })
+    embeds.set(slotKey, { hide, read: (read) => onRead?.(read), status: (state) => onStatus?.({ state }) })
     return () => void embeds.delete(slotKey)
   })
   return <div data-chat-embed={slotKey} />

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
-import { ChatView } from '../src/ChatView'
+import { ChatView, chosen } from '../src/ChatView'
 import { chats, type Chat, type Chats } from '../src/chats'
 import { ChatEmbed, embeds, launches, setApi } from './host'
 import { FILE, FILES, SETUP } from './sample'
@@ -93,7 +93,7 @@ describe('the chats of a project', () => {
     expect((await chats(dates, vi.fn()).list(PROJECT)).map((one) => one.key)).toEqual(['new', 'made', 'old', 'odd'])
   })
 
-  it('say what they are called, whether a turn is going on, and whether they wait on a card this page cannot show', async () => {
+  it('say what they are called, whether a turn is going on, and whether they wait on a card the embed cannot show', async () => {
     const dashboard = api([
       row('plain'),
       row('busy', { running: true }),
@@ -105,7 +105,7 @@ describe('the chats of a project', () => {
       { key: 'plain', title: 'chat plain', running: false, elsewhere: false },
       { key: 'busy', title: 'chat busy', running: true, elsewhere: false },
       { key: 'card', title: 'chat card', running: false, elsewhere: true },
-      { key: 'asked', title: 'chat asked', running: false, elsewhere: true },
+      { key: 'asked', title: 'chat asked', running: false, elsewhere: false }, // a question card: the embed draws it and takes the answer
       { key: 'odd', title: '', running: false, elsewhere: false }, // what is not said plainly is not taken as said
     ])
   })
@@ -188,7 +188,7 @@ describe('the chat view', () => {
   })
 
   it('draws the chat that is picked, one at a time, and keeps to it when the list is read again', async () => {
-    const { list } = view([[chat('new'), chat('old')], [chat('newest'), chat('new'), chat('old')], [chat('newest')]], { begun: 'new' })
+    const { list } = view([[chat('new'), chat('old')], [chat('newest'), chat('new'), chat('old')], [chat('newest')], [chat('newest'), chat('new'), chat('old')]], { begun: 'new' })
     await waitFor(() => expect(shown()).toEqual(['new']))
     const first = document.querySelector('[data-chat-embed]')
     fireEvent.change(picker(), { target: { value: 'old' } })
@@ -204,6 +204,66 @@ describe('the chat view', () => {
     await waitFor(() => expect(shown()).toEqual(['newest']))
     expect(screen.queryByRole('combobox')).toBeNull() // one chat: nothing to choose
     expect(list).toHaveBeenCalledTimes(3)
+
+    fireEvent.click(again()) // and when it is back, the chat on show stays
+    await waitFor(() => expect(picker().options).toHaveLength(3))
+    expect(shown()).toEqual(['newest'])
+  })
+
+  it('chooses the chat on show, then one begun here since, then the one begun here, then the first', () => {
+    const found = [chat('first'), chat('second'), chat('mine')]
+    expect(chosen(found, null, null, undefined)).toBe('first') // nothing on show, nothing begun here
+    expect(chosen(found, null, 'mine', undefined)).toBe('mine') // the first reading: the one begun here
+    expect(chosen(found, 'second', 'mine', 'mine')).toBe('second') // the one on show stays
+    expect(chosen(found, 'second', 'mine', null)).toBe('mine') // begun here since the last reading
+    expect(chosen(found, 'second', 'mine', 'older')).toBe('mine')
+    expect(chosen(found, 'second', 'elsewhere', null)).toBe('second') // begun, and not in the list
+    expect(chosen(found, 'closed', 'mine', 'mine')).toBe('mine') // the one on show is gone
+    expect(chosen(found, 'closed', 'closed', 'closed')).toBe('first')
+    expect(chosen(found, 'second', null, 'mine')).toBe('second')
+    expect(chosen([], 'second', 'mine', null)).toBeNull()
+  })
+
+  it('goes to a chat begun from this page since the last reading', async () => {
+    let begun: string | null = null
+    const lists: Chat[][] = [[chat('a')], [chat('mine'), chat('a')], [chat('other'), chat('mine'), chat('a')]]
+    let asked = 0
+    const list = vi.fn(async () => lists[Math.min(asked++, lists.length - 1)])
+    const fake: Chats = { begin: vi.fn(), list, begun: () => begun, open: vi.fn() }
+    render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown />)
+    await waitFor(() => expect(shown()).toEqual(['a']))
+
+    begun = 'mine'
+    fireEvent.click(again())
+    await waitFor(() => expect(shown()).toEqual(['mine']))
+    fireEvent.click(again()) // nothing begun since: it stays, though another chat moved
+    await waitFor(() => expect(picker().options).toHaveLength(3))
+    expect(shown()).toEqual(['mine'])
+  })
+
+  it('reads the list once when the dashboard says the chat on show is gone', async () => {
+    const { list } = view([[chat('a'), chat('b')], [chat('b')]])
+    await waitFor(() => expect(shown()).toEqual(['a']))
+    act(() => embed('a').status('opening'))
+    act(() => embed('a').status('shown'))
+    act(() => embed('a').status('failed'))
+    await act(async () => {})
+    expect(list).toHaveBeenCalledTimes(1)
+
+    act(() => embed('a').status('gone'))
+    await waitFor(() => expect(shown()).toEqual(['b'])) // nothing is sent to a chat that is not there
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not read again and again for a chat that stays gone', async () => {
+    const { list } = view([[chat('a')]]) // the list keeps naming it
+    await waitFor(() => expect(shown()).toEqual(['a']))
+    act(() => embed('a').status('gone'))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    act(() => embed('a').status('gone'))
+    act(() => embed('a').status('gone'))
+    await act(async () => {})
+    expect(list).toHaveBeenCalledTimes(2)
   })
 
   it('says so when the project has no chat', async () => {
@@ -214,13 +274,10 @@ describe('the chat view', () => {
     expect(screen.queryByRole('button', { name: 'チャットのページで開く' })).toBeNull()
   })
 
-  it('says so when the list cannot be read, shows no old list, and reads it when asked again', async () => {
-    view([[chat('a'), chat('b')], refusal(403, 'forbidden'), [chat('a')]])
-    await waitFor(() => expect(shown()).toEqual(['a']))
-    fireEvent.click(again())
+  it('says so when the list cannot be read at first, and reads it when asked again', async () => {
+    view([refusal(403, 'forbidden'), [chat('a')]])
     expect((await screen.findByRole('alert')).textContent).toMatch(/^チャットの一覧を読めませんでした。/)
     expect(shown()).toEqual([])
-    expect(screen.queryByRole('combobox')).toBeNull()
     expect(status()).toBe('')
 
     fireEvent.click(again())
@@ -228,15 +285,34 @@ describe('the chat view', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('keeps the chat on show, and what is written in it, when a later reading fails', async () => {
+    const { list } = view([[chat('a'), chat('b')], refusal(500, 'server_error'), [chat('a')]])
+    await waitFor(() => expect(shown()).toEqual(['a']))
+    const before = document.querySelector('[data-chat-embed="a"]')
+
+    act(() => embed('a').read({ at: 1, running: true })) // a turn began: the list is read, and that fails
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^チャットの一覧を読み直せませんでした。前に読んだ一覧のままです。/)
+    expect(document.querySelector('[data-chat-embed="a"]')).toBe(before) // the same embed: nothing written in it is lost
+    expect(status()).toBe('チャット 2 件')
+    expect(picker().value).toBe('a')
+    expect(again().getAttribute('aria-busy')).not.toBe('true')
+
+    fireEvent.click(again())
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(document.querySelector('[data-chat-embed="a"]')).toBe(before)
+    expect(status()).toBe('チャット 1 件')
+    expect(list).toHaveBeenCalledTimes(3)
+  })
+
   it('sends the person to the chat\'s own page, always by a button and with a word when the chat waits on a card', async () => {
     const { open } = view([[chat('plain'), chat('card', { elsewhere: true })]])
     await waitFor(() => expect(shown()).toEqual(['plain']))
-    expect(screen.queryByText(/ここには出ない問いで止まっています/)).toBeNull()
+    expect(screen.queryByText(/ここには出ないカードで止まっています/)).toBeNull()
     fireEvent.click(elsewhere())
     expect(open).toHaveBeenLastCalledWith('plain')
 
     fireEvent.change(picker(), { target: { value: 'card' } })
-    expect(screen.getByText(/ここには出ない問いで止まっています/)).toBeTruthy()
+    expect(screen.getByText(/ここには出ないカードで止まっています/)).toBeTruthy()
     fireEvent.click(elsewhere())
     expect(open).toHaveBeenLastCalledWith('card')
     expect(open).toHaveBeenCalledTimes(2)
@@ -255,7 +331,7 @@ describe('the chat view', () => {
     expect(list).toHaveBeenCalledTimes(2)
 
     act(() => embed('a').read({ at: 5, running: false })) // and ended, waiting on a card
-    expect(await screen.findByText(/ここには出ない問いで止まっています/)).toBeTruthy()
+    expect(await screen.findByText(/ここには出ないカードで止まっています/)).toBeTruthy()
     expect(list).toHaveBeenCalledTimes(3)
   })
 
@@ -290,8 +366,9 @@ describe('the chat view', () => {
     expect(shown()).toEqual(['a']) // still there, as it was left
 
     rerender(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown />)
-    await waitFor(() => expect(shown()).toEqual(['b']))
+    await waitFor(() => expect([...picker().options].map((option) => option.value)).toEqual(['b', 'a']))
     expect(list).toHaveBeenCalledTimes(2)
+    expect(shown()).toEqual(['a']) // another chat moved; the one on show stays
 
     // The dashboard handing the page its chat launcher anew is no reason to read again.
     rerender(<ChatView project={PROJECT} chats={{ ...fake }} Embed={ChatEmbed} shown />)

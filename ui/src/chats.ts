@@ -16,7 +16,7 @@ export interface Chat {
   title: string
   /** A turn is going on. */
   running: boolean
-  /** It waits on something only the dashboard's own chat page shows: a question card, a change to approve, a sign-in. */
+  /** It waits on something only the dashboard's own chat page shows: a change to approve, a guide, a sign-in. A question card is not one: the embed draws it. */
   elsewhere: boolean
 }
 
@@ -86,7 +86,7 @@ export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: Ch
           key: row.key,
           title: typeof row.title === 'string' ? row.title : '',
           running: row.running === true,
-          elsewhere: row.needs_full_chat === true || row.needs_input === true,
+          elsewhere: row.needs_full_chat === true,
         }))
     },
     begun(project) {

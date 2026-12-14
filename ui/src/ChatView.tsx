@@ -19,14 +19,31 @@ const HIDE = ['attach'] as const
 
 const name = (chat: Chat) => chat.title || '無題のチャット'
 
+/**
+ * The chat to show after a reading. The one on show stays while it is in the list, so a
+ * message being written is not taken away because another chat moved. A chat begun from
+ * this page since the last reading comes first; with nothing on show, the one begun here,
+ * or else the one that moved last.
+ */
+export function chosen(found: Chat[], current: string | null, begun: string | null, begunBefore: string | null | undefined): string | null {
+  const listed = (key: string | null) => (key !== null && found.some((one) => one.key === key) ? key : null)
+  const fresh = begun !== begunBefore ? listed(begun) : null
+  return fresh ?? listed(current) ?? listed(begun) ?? found[0]?.key ?? null
+}
+
 /** The person's chats on the project, and the chosen one drawn by the dashboard's own chat embed. */
 export function ChatView({ project, chats, Embed, shown }: Props) {
   const [list, setList] = useState<Chat[] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // The chat on show: picked by the person, or chosen at a reading.
   const [picked, setPicked] = useState<string | null>(null)
   // An answer that comes back late, after a newer reading began, is dropped.
   const latest = useRef(0)
+  // The chat this page had begun on the project at the last reading; undefined before the first.
+  const begunBefore = useRef<string | null | undefined>(undefined)
+  // The chats the dashboard said it no longer has: each makes one reading, not one after another.
+  const gone = useRef(new Set<string>())
 
   // The dashboard may hand the page a new launcher at any render: a reading does not start again for that.
   const source = useRef(chats)
@@ -42,11 +59,15 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
     try {
       const found = await from.list(project)
       if (turn !== latest.current) return
+      const begun = from.begun(project)
+      const before = begunBefore.current
+      begunBefore.current = begun
       setList(found)
+      setPicked((current) => chosen(found, current, begun, before))
     } catch (error) {
       if (turn !== latest.current) return
-      setList(null)
-      setNotice(`チャットの一覧を読めませんでした。${failure(error).message}`)
+      // The list read before stays, and with it the chat on show and what is being written in it.
+      setNotice(failure(error).message)
     } finally {
       if (turn === latest.current) setLoading(false)
     }
@@ -56,9 +77,7 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
     if (shown) void load()
   }, [shown, load])
 
-  // The chat picked here; or the one this page began on the project; or the one that moved last.
-  const begun = chats?.begun(project) ?? null
-  const chat = list?.find((one) => one.key === picked) ?? list?.find((one) => one.key === begun) ?? list?.[0]
+  const chat = list?.find((one) => one.key === picked)
 
   // Whether the shown chat was running at its last read. A turn that starts or ends changes
   // what the chat waits for, so the list is read again then.
@@ -68,6 +87,12 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
     const before = ran.current?.key === chat.key ? ran.current.running : chat.running
     ran.current = { key: chat.key, running }
     if (before !== running) void load()
+  }
+  // A chat closed somewhere else: read the list, which no longer has it, so nothing is sent to it from here.
+  const told = ({ state }: { state: string }) => {
+    if (!chat || state !== 'gone' || gone.current.has(chat.key)) return
+    gone.current.add(chat.key)
+    void load()
   }
 
   if (!chats || !Embed) {
@@ -97,6 +122,7 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
       </div>
       {notice ? (
         <p className="ab-notice" data-tone="error" role="alert">
+          {list ? 'チャットの一覧を読み直せませんでした。前に読んだ一覧のままです。' : 'チャットの一覧を読めませんでした。'}
           {notice}
         </p>
       ) : null}
@@ -104,11 +130,11 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
         <p className="ab-notice">このプロジェクトのチャットは、まだありません。上の「作りたいもの」から始めると、ここに出ます。</p>
       ) : null}
       {chat?.elsewhere ? (
-        <p className="ab-warn">このチャットは、ここには出ない問いで止まっています。「チャットのページで開く」を押して、そこで答えてください。</p>
+        <p className="ab-warn">このチャットは、ここには出ないカードで止まっています。「チャットのページで開く」を押して、そこで答えてください。</p>
       ) : null}
       {chat ? (
         <section className="ab-chat" aria-label={name(chat)}>
-          <Embed key={chat.key} slotKey={chat.key} startAtBottom hide={HIDE} composerMaxHeight={160} onRead={read} />
+          <Embed key={chat.key} slotKey={chat.key} startAtBottom hide={HIDE} composerMaxHeight={160} onRead={read} onStatus={told} />
         </section>
       ) : null}
     </>
