@@ -11,6 +11,11 @@ A document is a `.md` file under one of the phase folders of a piece of work:
 `<record>/<phase>/[<unit>/]<stage>/[<folder>/]<name>.md`. Which folders are
 phases, and which are stages, is what the work's own state file says.
 Documents are only read.
+
+What waits for a person's approval is read for the piece of work AI-DLC is
+on: the stages whose gate is open, from its state file, and its code plan
+question, from two of AI-DLC's own working files (see `approvals.py`). Those
+are only read too: an approval is the person's own message in their chat.
 """
 from __future__ import annotations
 
@@ -24,6 +29,7 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
+import approvals as plan_approval
 import progress
 import questions
 
@@ -44,6 +50,9 @@ TITLE_BYTES = 4096
 MAX_TITLE_LENGTH = 200
 SPACE_NAME = re.compile(r"[a-z][a-z0-9-]*")  # the shape AI-DLC gives a space's name
 FOLDER_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # a phase's name, as far as it can be a folder's
+STEP_FILE = (".aidlc-engine", "active-directive.json")  # in a record: the step AI-DLC handed out last
+PLAN_ASKS = (".aidlc-sessions", "plan-approval")  # in `aidlc/`: where AI-DLC keeps its code plan questions
+PLAN_STAGE = "code-generation"
 
 _write_lock = threading.Lock()
 
@@ -157,6 +166,46 @@ def document(project: str, relative: str) -> dict:
         raise NotFound("no such document")
     raw = _read(path, "document")
     return {"path": relative, "space": parts[1], "intent": parts[3], **place, "title": _title(raw), "text": _text(raw).removeprefix("\ufeff")}
+
+
+def approvals(project: str) -> dict:
+    """What the piece of work AI-DLC is on waits for a person to approve.
+
+    The stages whose gate is open, in the state file's order, and then the
+    code plan question when one is open. Work AI-DLC is not on is left out:
+    an answer goes to a chat, and a chat answers for the work it is on.
+    """
+    root = _record_root(project)
+    work = next((record for record in _records(root) if record["active"]), None)
+    if work is None:
+        return {"work": None, "approvals": []}
+    unit = work["unit"] or {"name": "", "stage": ""}
+    waiting: list[dict] = [
+        {"kind": "gate", "phase": stage["phase"], "stage": stage["name"], "unit": unit["name"] if _same_stage(unit["stage"], stage["name"]) else ""}
+        for stage in work["stages"]
+        if stage["state"] == "awaiting-approval"
+    ]
+    plan = _plan_question(root, work["folder"])
+    if plan:
+        phase = next((stage["phase"] for stage in work["stages"] if stage["name"] == PLAN_STAGE), "")
+        waiting.append({"kind": "plan", "phase": phase, "stage": PLAN_STAGE, **plan})
+    return {"work": {name: work[name] for name in ("space", "intent", "title")}, "approvals": waiting}
+
+
+def _plan_question(root: Path, record: Path) -> dict | None:
+    """The code plan question AI-DLC's working files say is open for the work. Files that cannot be read are no question."""
+    try:
+        work = plan_approval.asked_of(_text(_read(_under(root, record.joinpath(*STEP_FILE)), "step")))
+        if work is None:
+            return None
+        return plan_approval.plan_question(_text(_read(_under(root, root.joinpath(*PLAN_ASKS, plan_approval.ask_file(work))), "question")), work)
+    except (BadRequest, NotFound, OSError):
+        return None
+
+
+def _same_stage(one: str, other: str) -> bool:
+    """Whether two spellings name one stage: the state file writes `code-generation` in one place and `Code Generation` in another."""
+    return "-".join(one.lower().split()) == "-".join(other.lower().split())
 
 
 def _records(root: Path) -> list[dict]:

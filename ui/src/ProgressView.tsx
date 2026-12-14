@@ -7,6 +7,8 @@ import { STAGES, phaseName, stageName } from './words'
 interface Props {
   project: string
   board: Board
+  /** Changes each time the work may have moved on: the progress is read again then. */
+  again?: number
 }
 
 type Variant = 'ok' | 'err' | 'warn' | 'aim' | 'muted'
@@ -71,7 +73,7 @@ function now(work: Progress): string | null {
 }
 
 /** How far the project's AI-DLC work has come: the stages it runs, the ones it leaves out, and the one it is on. */
-export function ProgressView({ project, board }: Props) {
+export function ProgressView({ project, board, again = 0 }: Props) {
   const [records, setRecords] = useState<Progress[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -102,6 +104,14 @@ export function ProgressView({ project, board }: Props) {
     setPicked(null)
     void load()
   }, [load])
+
+  // Read again when the work may have moved on, and keep the piece of work the person is looking at.
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) first.current = false
+    else void load()
+    // Only a change of `again` reads again; a change of project is read by the effect above.
+  }, [again])
 
   if (problem) {
     return (

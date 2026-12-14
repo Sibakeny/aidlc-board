@@ -2,12 +2,15 @@
 // backend by tests/test_ui_contract.py.
 
 import answers from './backend-answers.json'
-import type { ChangeResult, DocumentList, DocumentText, FileSummary, Installed, Item, Plan, Progress, QuestionFile, SetupState } from '../src/types'
+import type { Approvals, ChangeResult, DocumentList, DocumentText, FileSummary, Installed, Item, Plan, Progress, QuestionFile, SetupState } from '../src/types'
 
 export const FILES = answers.files as FileSummary[]
 export const FILE = answers.file as QuestionFile
 /** The sample project's two pieces of work, newest first; AI-DLC is on the first. */
 export const PROGRESS = answers.progress as Progress[]
+/** What the newer piece of work waits for: one stage's gate, and then the same with AI-DLC's code plan question. */
+export const APPROVALS = answers.approvals as Approvals
+export const APPROVALS_WITH_PLAN = answers.approvals_with_plan as Approvals
 /** The documents of the newer piece of work, of the older one, and one document's text. `project` is added by the route. */
 export const DOCUMENTS = { project: '/work/demo', ...answers.documents } as DocumentList
 export const OLDER_DOCUMENTS = { project: '/work/demo', ...answers.older_documents } as DocumentList

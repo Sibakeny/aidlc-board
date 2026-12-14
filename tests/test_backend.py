@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
 from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded  # noqa: E402
-from project import DOCUMENTS, QUESTIONS, RECORD, REQUIREMENTS, SampleProject  # noqa: E402
+from project import DOCUMENTS, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, REQUIREMENTS, SampleProject  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
 
@@ -93,6 +93,7 @@ class BasicsTest(BackendCase):
         self.assertEqual(self.call("GET", "/api/setup/choices")[0], 405)
         self.assertEqual(self.call("POST", "/api/setup/plan", {})[0], 405)
         self.assertEqual(self.call("POST", "/api/progress", {})[0], 405)
+        self.assertEqual(self.call("POST", "/api/approvals", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/setup/install")[0], 405)
 
 
@@ -268,6 +269,44 @@ class ProgressTest(BackendCase):
             self.assertEqual(self.call("GET", "/api/progress")[0], 400)
             self.assertEqual(self.progress(project.path / "missing")[0], 404)
             status, body = self.progress(project.path.parent)
+            self.assertEqual((status, body["error"]), (404, "not_found"))  # a folder without AI-DLC's records
+
+
+class ApprovalsTest(BackendCase):
+    def approvals(self, project, **options):
+        return self.call("GET", f"/api/approvals?project={quote(str(project))}", **options)
+
+    def test_lists_what_the_work_in_hand_waits_for(self):
+        with SampleProject() as project:
+            project.ask_about_the_plan()
+            before = project.snapshot()
+            status, body = self.approvals(project.path)
+            self.assertEqual(project.snapshot(), before)
+        self.assertEqual((status, body["project"]), (200, str(project.path)))
+        self.assertEqual(body["work"], {"space": "default", "intent": "261201-sample", "title": "社内の備品を予約できる小さな Web アプリ"})
+        gate, plan = body["approvals"]
+        self.assertEqual(gate, {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": ""})
+        self.assertEqual((plan["kind"], plan["stage"], plan["question"], plan["choices"], plan["units"]), ("plan", "code-generation", PLAN_QUESTION, PLAN_CHOICES, ["u1-booking"]))
+        self.assertEqual(set(body), {"project", "work", "approvals"})
+
+    def test_reading_needs_the_gateway_but_not_the_person(self):
+        with SampleProject() as project:
+            for kind in ("owner-session", "agent-tool", "app-token"):
+                with self.subTest(caller=kind):
+                    self.assertEqual(self.approvals(project.path, kind=kind)[0], 200)  # it only reads files, as the progress does
+            self.assertEqual(self.approvals(project.path, sign=False)[0], 401)
+
+    def test_runs_no_tool(self):
+        with SampleProject() as project:
+            before = len(calls_made(self.tool_calls))
+            self.assertEqual(self.approvals(project.path)[0], 200)
+            self.assertEqual(len(calls_made(self.tool_calls)), before)
+
+    def test_the_project_must_be_a_folder_with_an_aidlc_folder(self):
+        with SampleProject() as project:
+            self.assertEqual(self.approvals("relative/path")[0], 400)
+            self.assertEqual(self.call("GET", "/api/approvals")[0], 400)
+            status, body = self.approvals(project.path.parent)
             self.assertEqual((status, body["error"]), (404, "not_found"))  # a folder without AI-DLC's records
 
 

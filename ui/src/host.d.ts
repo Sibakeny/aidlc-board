@@ -39,6 +39,22 @@ declare module '@kirocrew/app-sdk' {
   /** Moves the dashboard to the chat page. */
   export function useChatLauncher(): { openChat: (options?: ChatLaunchOptions) => void }
 
+  /** What became of a message sent to a chat. A newer dashboard may say more than these. */
+  export interface HostSessionSendResult {
+    readonly status: 'dispatched' | 'queued' | 'refused' | 'unknown' | 'response-late' | 'transport-error'
+    /** Why the dashboard refused, when it says. */
+    readonly reason?: string
+  }
+
+  /**
+   * The acts a person takes on their own chats, for a page. Only `send` is used here: it posts
+   * `/api/chat`, which the app's `permissions.api` must name, and `can.send` says whether it does.
+   * Missing on an older dashboard.
+   */
+  export const useHostSessions:
+    | (() => { readonly can: { readonly send: boolean }; send(sessionKey: string, message: string): Promise<HostSessionSendResult> })
+    | undefined
+
   /** Parts of the chat embed that can be left out. */
   export type ChatEmbedHideKey = 'header' | 'attach' | 'stop' | 'queue' | 'toolDetails' | 'followUps'
 

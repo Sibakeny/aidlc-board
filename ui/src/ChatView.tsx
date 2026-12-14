@@ -2,22 +2,24 @@ import type { ChatEmbedProps } from '@kirocrew/app-sdk'
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { failure } from './api'
-import type { Chat, Chats } from './chats'
+import { chatName as name, type Chat, type Chats } from './chats'
 
 interface Props {
   project: string
   /** Missing on a dashboard that cannot open a chat from a page. */
-  chats: Chats | null
+  chats: Pick<Chats, 'list' | 'begun' | 'open'> | null
   /** The dashboard's chat embed; missing on an older dashboard. */
   Embed: ComponentType<ChatEmbedProps> | undefined
   /** Whether this view is the one on show. The list is read each time it comes to the front. */
   shown: boolean
+  /** Changes when the page sent a message to a chat: the list is read again, and that chat is the one shown. */
+  again?: number
+  /** A turn of the chat on show ended: what the project's records say may have changed. */
+  onTurnEnd?: () => void
 }
 
 // A file sent from the embed needs an upload grant this app does not ask for.
 const HIDE = ['attach'] as const
-
-const name = (chat: Chat) => chat.title || '無題のチャット'
 
 /**
  * The chat to show after a reading. The one on show stays while it is in the list, so a
@@ -32,7 +34,7 @@ export function chosen(found: Chat[], current: string | null, begun: string | nu
 }
 
 /** The person's chats on the project, and the chosen one drawn by the dashboard's own chat embed. */
-export function ChatView({ project, chats, Embed, shown }: Props) {
+export function ChatView({ project, chats, Embed, shown, again = 0, onTurnEnd }: Props) {
   const [list, setList] = useState<Chat[] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -75,7 +77,7 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
 
   useEffect(() => {
     if (shown) void load()
-  }, [shown, load])
+  }, [shown, load, again])
 
   const chat = list?.find((one) => one.key === picked)
 
@@ -87,6 +89,7 @@ export function ChatView({ project, chats, Embed, shown }: Props) {
     const before = ran.current?.key === chat.key ? ran.current.running : chat.running
     ran.current = { key: chat.key, running }
     if (before !== running) void load()
+    if (before && !running) onTurnEnd?.()
   }
   // A chat closed somewhere else: read the list, which no longer has it, so nothing is sent to it from here.
   const told = ({ state }: { state: string }) => {

@@ -1,5 +1,5 @@
 // The person's chats on a project: starting AI-DLC in a new one from what the
-// person wants to build, and finding the ones there are.
+// person wants to build, finding the ones there are, and answering in one.
 //
 // The words go to a chat of the person's, as their own message, and nowhere
 // else: not to this app's backend, and so never into a command.
@@ -29,11 +29,16 @@ export interface Chats {
   begin(project: string, wish: string): Promise<'sent' | 'draft'>
   /** The person's chats on the project's folder, the one that moved last first. */
   list(project: string): Promise<Chat[]>
-  /** The chat this page began on the project last, when this browser remembers one. */
+  /** The chat this page began or answered in on the project last, when this browser remembers one. */
   begun(project: string): string | null
+  /** Remember the chat as the one this page answered in last, so it is the one shown next. */
+  answered(project: string, key: string): void
   /** Move the dashboard to the chat's own page. */
   open(key: string): void
 }
+
+/** What a chat is called on the page. */
+export const chatName = (chat: Chat) => chat.title || '無題のチャット'
 
 /** The message that asks for AI-DLC, with the wish as the person wrote it. */
 export function opening(wish: string): string {
@@ -94,6 +99,13 @@ export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: Ch
         return window.localStorage.getItem(BEGUN + folder(project))
       } catch {
         return null
+      }
+    },
+    answered(project, key) {
+      try {
+        window.localStorage.setItem(BEGUN + folder(project), key)
+      } catch {
+        // As for a chat begun here: without the memory the chat is still in the list.
       }
     },
     open(key) {

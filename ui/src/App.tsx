@@ -2,6 +2,7 @@ import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
 import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { board } from './api'
+import { ApprovalsView, type Send } from './ApprovalsView'
 import { ChatView } from './ChatView'
 import { chats } from './chats'
 import { DocumentsView } from './DocumentsView'
@@ -65,6 +66,13 @@ export default function AidlcBoard() {
   const openChat = hostPart<typeof sdk.useChatLauncher>('useChatLauncher')?.().openChat
   const starter = useMemo(() => (openChat ? chats(api, openChat) : null), [api, openChat])
 
+  // The dashboard's way for a page to write in the person's chats, where it has one and this app may use it.
+  const sessions = hostPart<NonNullable<typeof sdk.useHostSessions>>('useHostSessions')?.()
+  const send: Send | undefined = sessions?.can.send ? (key, message) => sessions.send(key, message) : undefined
+  // Counted up when a chat's turn ends (the records may have changed), and when an answer went to a chat (the chat is shown).
+  const [moved, setMoved] = useState(0)
+  const [sent, setSent] = useState(0)
+
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
   const Embed = hostPart<NonNullable<typeof sdk.ChatEmbed>>('ChatEmbed')
@@ -111,7 +119,20 @@ export default function AidlcBoard() {
         {project ? (
           <>
             <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} />
-            <ProgressView key={`progress:${project}`} project={project} board={client} />
+            <ProgressView key={`progress:${project}`} project={project} board={client} again={moved} />
+            <ApprovalsView
+              key={`approvals:${project}`}
+              project={project}
+              board={client}
+              chats={starter}
+              send={send}
+              again={moved}
+              onDocuments={() => show('documents')}
+              onSent={() => {
+                setSent((count) => count + 1)
+                show('chat')
+              }}
+            />
             <div className="ab-tabs" role="tablist" aria-label="見るもの" ref={tabs} onKeyDown={move}>
               {TABS.map(([name, label]) => (
                 <button
@@ -137,7 +158,7 @@ export default function AidlcBoard() {
               {opened.includes('documents') ? <DocumentsView key={`documents:${project}`} project={project} board={client} /> : null}
             </div>
             <div role="tabpanel" id="ab-panel-chat" aria-labelledby="ab-tab-chat" hidden={tab !== 'chat'}>
-              {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} /> : null}
+              {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} again={sent} onTurnEnd={() => setMoved((count) => count + 1)} /> : null}
             </div>
           </>
         ) : null}

@@ -28,6 +28,7 @@ def backend_answers() -> str:
             "files": records.question_files(str(project.path)),
             "file": records.question_file(str(project.path), QUESTIONS),
             "progress": records.progress_records(str(project.path)),
+            "approvals": records.approvals(str(project.path)),
             "documents": records.documents(str(project.path)),
             "older_documents": records.documents(str(project.path), "default", "261105-older"),
             "document": records.document(str(project.path), REQUIREMENTS),
@@ -53,6 +54,9 @@ def backend_answers() -> str:
                 "unread": _set_up(apply=True, **{APPLY.format("claude", plan_token()): "Segmentation fault"})[1],
             },
         }
+        # The same project once AI-DLC has asked for its code plan to be approved.
+        project.ask_about_the_plan()
+        data["approvals_with_plan"] = records.approvals(str(project.path))
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 

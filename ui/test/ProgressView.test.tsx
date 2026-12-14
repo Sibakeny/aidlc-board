@@ -271,6 +271,26 @@ describe('reading the progress', () => {
     expect(progress.mock.calls).toEqual([[PROJECT], [PROJECT]])
   })
 
+  it('reads again when the work may have moved on, and keeps the picked work', async () => {
+    const moved: Progress = { ...OLDER, title: '古い作業（直した）' }
+    const progress = vi.fn(async (_project: string) => (progress.mock.calls.length === 1 ? PROGRESS : [NOW, moved]))
+    const backend = { progress } as unknown as Board
+    const draw = (again?: number) => <ProgressView project={PROJECT} board={backend} again={again} />
+    const { rerender } = render(draw())
+    await section()
+    fireEvent.change(screen.getByRole('combobox', { name: '作業を選ぶ' }), { target: { value: 'default/261105-older' } })
+    rerender(draw(0)) // nothing new: not read again
+    await waitFor(() => expect(screen.getByRole('heading', { name: '古い作業' })).toBeTruthy())
+    expect(progress).toHaveBeenCalledTimes(1)
+
+    rerender(draw(1))
+    expect(await screen.findByRole('heading', { name: '古い作業（直した）' })).toBeTruthy() // the work that was picked, as it is now
+    expect(progress).toHaveBeenCalledTimes(2)
+    rerender(draw(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: '読み直す' }).getAttribute('aria-busy')).toBeNull())
+    expect(progress).toHaveBeenCalledTimes(2)
+  })
+
   it('stops showing what it read before when reading again finds no records', async () => {
     const { container } = view(PROGRESS, refusal(404, 'not_found'))
     fireEvent.click(within(await section()).getByRole('button', { name: '読み直す' }))

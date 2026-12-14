@@ -98,5 +98,12 @@ export const STYLES = `
 .ab-doc-head p { margin: 0 0 4px; }
 .ab-chat { height: min(70vh, 640px); min-height: 360px; display: flex; flex-direction: column; }
 .ab-chat > * { flex: 1 1 auto; min-height: 0; }
+.ab-approvals { margin-bottom: 16px; }
+.ab-approvals .ab-progress-head { margin-bottom: 10px; }
+.ab-reply { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ab-reply > :first-child { margin-top: 0; }
+.ab-reply select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.ab-reply textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }
+.ab-card > .ab-ok, .ab-card > .ab-warn, .ab-card > .ab-muted { margin: 10px 0 0; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `
