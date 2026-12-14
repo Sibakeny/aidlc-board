@@ -69,9 +69,10 @@ export default function AidlcBoard() {
   // The dashboard's way for a page to write in the person's chats, where it has one and this app may use it.
   const sessions = hostPart<NonNullable<typeof sdk.useHostSessions>>('useHostSessions')?.()
   const send: Send | undefined = sessions?.can.send ? (key, message) => sessions.send(key, message) : undefined
-  // Counted up when a chat's turn ends (the records may have changed), and when an answer went to a chat (the chat is shown).
+  // Counted up when a chat's turn ends: the records may have changed.
   const [moved, setMoved] = useState(0)
-  const [sent, setSent] = useState(0)
+  // The chat an answer went to, a new object for each answer: the chat tab shows it.
+  const [sent, setSent] = useState<{ key: string } | null>(null)
 
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
@@ -128,8 +129,8 @@ export default function AidlcBoard() {
               send={send}
               again={moved}
               onDocuments={() => show('documents')}
-              onSent={() => {
-                setSent((count) => count + 1)
+              onAnswered={(key) => {
+                setSent({ key })
                 show('chat')
               }}
             />
@@ -158,7 +159,7 @@ export default function AidlcBoard() {
               {opened.includes('documents') ? <DocumentsView key={`documents:${project}`} project={project} board={client} /> : null}
             </div>
             <div role="tabpanel" id="ab-panel-chat" aria-labelledby="ab-tab-chat" hidden={tab !== 'chat'}>
-              {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} again={sent} onTurnEnd={() => setMoved((count) => count + 1)} /> : null}
+              {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} sent={sent} onTurnEnd={() => setMoved((count) => count + 1)} /> : null}
             </div>
           </>
         ) : null}

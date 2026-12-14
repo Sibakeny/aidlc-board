@@ -78,13 +78,13 @@ function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result
     return result
   })
   const onDocuments = vi.fn()
-  const onSent = vi.fn()
+  const onAnswered = vi.fn()
   const backend = { approvals } as unknown as Board
   const draw = (again: number) => (
-    <ApprovalsView project={PROJECT} board={backend} chats={withChats ? fake : null} send={withSend ? send : undefined} again={again} onDocuments={onDocuments} onSent={onSent} />
+    <ApprovalsView project={PROJECT} board={backend} chats={withChats ? fake : null} send={withSend ? send : undefined} again={again} onDocuments={onDocuments} onAnswered={onAnswered} />
   )
   const drawn = render(draw(0))
-  return { approvals, list, answered: fake.answered, begunAsked: fake.begun, send, onDocuments, onSent, again: (count: number) => drawn.rerender(draw(count)), ...drawn }
+  return { approvals, list, answered: fake.answered, begunAsked: fake.begun, send, onDocuments, onAnswered, again: (count: number) => drawn.rerender(draw(count)), ...drawn }
 }
 
 const section = () => screen.findByRole('region', { name: '承認待ち' })
@@ -261,6 +261,18 @@ describe('what waits for the person', () => {
     expect(approvals).toHaveBeenCalledTimes(3)
   })
 
+  it('does not hand an answer written for one stage to the stage that waits next', async () => {
+    const next: Approvals = { work: APPROVALS.work, approvals: [{ ...GATE, stage: 'user-stories' }] }
+    const { again } = view({ reads: [APPROVALS, next] })
+    write(await answering('直しを頼む'), 'make the second requirement shorter')
+    again(1) // the first stage was approved somewhere else, and the next one waits now
+    const card = await screen.findByRole('article', { name: '「ユーザーストーリー」の承認' })
+    expect(screen.queryByRole('article', { name: '「要件の整理」の承認' })).toBeNull()
+    expect(within(card).queryByRole('form')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(within(card).getByRole('button', { name: '直しを頼む' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('keeps what it read, and an answer being written, when a later reading fails', async () => {
     const { again } = view({ reads: [APPROVALS, refusal(500, 'server_error'), APPROVALS] })
     const card = await answering('直しを頼む')
@@ -335,7 +347,7 @@ describe('what waits for the person', () => {
 
 describe('answering in the person\'s chat', () => {
   it('writes the approval for the person to read, and sends it to the project\'s chat as it stands', async () => {
-    const { list, send, answered, onSent } = view()
+    const { list, send, answered, onAnswered } = view()
     const card = await answering('承認する')
     expect((await form(card)).getAttribute('aria-label')).toBe('「要件の整理」の承認への答え')
     expect(words(card).value).toBe(APPROVE)
@@ -347,7 +359,7 @@ describe('answering in the person\'s chat', () => {
     expect(send).not.toHaveBeenCalled() // nothing goes out until the person sends it
 
     fireEvent.click(sendButton(card))
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onAnswered.mock.calls).toEqual([['a']])) // the page is told the chat, to show it
     expect(send.mock.calls).toEqual([['a', APPROVE]])
     expect(list).toHaveBeenCalledTimes(2) // read again just before sending
     expect(answered.mock.calls).toEqual([[PROJECT, 'a']])
@@ -392,13 +404,13 @@ describe('answering in the person\'s chat', () => {
   })
 
   it('answers a code plan with the choice that was pressed', async () => {
-    const { send, onSent } = view({ reads: [APPROVALS_WITH_PLAN] })
+    const { send, onAnswered } = view({ reads: [APPROVALS_WITH_PLAN] })
     const card = await answering('Approve Plan', await planCard())
     expect((await form(card)).getAttribute('aria-label')).toBe('コードの計画の承認への答え')
     expect(words(card).value).toBe('コードの計画（u1-booking）への答え: Approve Plan')
     expect(card.textContent).not.toContain('何を直してほしいか')
     fireEvent.click(sendButton(card))
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onAnswered).toHaveBeenCalledTimes(1))
     expect(send.mock.calls).toEqual([['a', 'コードの計画（u1-booking）への答え: Approve Plan']])
     expect(within(await gateCard()).queryByRole('status')).toBeNull() // the other card was not answered
   })
@@ -462,7 +474,7 @@ describe('answering in the person\'s chat', () => {
   })
 
   it('does not send while the chat is in a turn', async () => {
-    const { send, answered, onSent } = view({ lists: [[chat('a')], [chat('a', { running: true })], [chat('a')]] })
+    const { send, answered, onAnswered } = view({ lists: [[chat('a')], [chat('a', { running: true })], [chat('a')]] })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     expect((await within(card).findByRole('alert')).textContent).toBe('そのチャットは今動いています。止まってから、もう一度送ってください。')
@@ -472,32 +484,32 @@ describe('answering in the person\'s chat', () => {
     expect(words(card).value).toBe(APPROVE) // still there to send
 
     fireEvent.click(sendButton(card)) // the turn has ended
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onAnswered).toHaveBeenCalledTimes(1))
     expect(send.mock.calls).toEqual([['a', APPROVE]])
     expect(within(card).queryByRole('alert')).toBeNull()
   })
 
   it('does not send to a chat that has gone, and does not pick another for the person without saying', async () => {
-    const { send, onSent } = view({ lists: [[chat('a'), chat('b')], [chat('b')]] })
+    const { send, onAnswered } = view({ lists: [[chat('a'), chat('b')], [chat('b')]] })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     expect((await within(card).findByRole('alert')).textContent).toBe('選んだチャットは、もうありません。送り先を確かめて、もう一度送ってください。')
     expect(send).not.toHaveBeenCalled()
-    expect(onSent).not.toHaveBeenCalled()
+    expect(onAnswered).not.toHaveBeenCalled()
     expect(card.textContent).toContain('送り先のチャット: chat b')
     fireEvent.click(sendButton(card)) // having seen where it goes now
     await waitFor(() => expect(send.mock.calls).toEqual([['b', APPROVE]]))
   })
 
   it('says so when the dashboard refuses the message, and keeps it to send again', async () => {
-    const { send, answered, onSent } = view({ result: { status: 'refused', reason: 'the session is closed' } })
+    const { send, answered, onAnswered } = view({ result: { status: 'refused', reason: 'the session is closed' } })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     expect((await within(card).findByRole('alert')).textContent).toBe('チャットが受け取りませんでした（the session is closed）。')
     expect(send).toHaveBeenCalledTimes(1)
     expect(words(card).value).toBe(APPROVE)
     expect(answered).not.toHaveBeenCalled()
-    expect(onSent).not.toHaveBeenCalled()
+    expect(onAnswered).not.toHaveBeenCalled()
     expect(within(card).queryByRole('status')).toBeNull()
   })
 
@@ -509,37 +521,37 @@ describe('answering in the person\'s chat', () => {
   })
 
   it('says so when the message never left, and keeps it to send again', async () => {
-    const { answered, onSent } = view({ result: { status: 'transport-error' } })
+    const { answered, onAnswered } = view({ result: { status: 'transport-error' } })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     expect((await within(card).findByRole('alert')).textContent).toBe('送れませんでした。もう一度試してください。')
     expect(words(card).value).toBe(APPROVE)
     expect(answered).not.toHaveBeenCalled()
-    expect(onSent).not.toHaveBeenCalled()
+    expect(onAnswered).not.toHaveBeenCalled()
   })
 
   it('does not offer to send again blindly when nothing proves the message did not arrive', async () => {
     for (const status of ['unknown', 'response-late'] as const) {
-      const { answered, onSent, send } = view({ result: { status } })
+      const { answered, onAnswered, send } = view({ result: { status } })
       const card = await answering('承認する')
       fireEvent.click(sendButton(card))
       expect((await within(card).findByRole('alert')).textContent).toBe('送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。')
       expect(within(card).queryByRole('form')).toBeNull() // not one press away from saying it twice
       expect(within(card).queryByRole('status')).toBeNull()
       expect(send).toHaveBeenCalledTimes(1)
-      expect(answered.mock.calls).toEqual([[PROJECT, 'a']]) // the chat to look at
-      expect(onSent).not.toHaveBeenCalled()
+      expect(answered.mock.calls).toEqual([[PROJECT, 'a']])
+      expect(onAnswered.mock.calls).toEqual([['a']]) // the chat to look at
       cleanup()
     }
   })
 
   it('says so when sending throws, and keeps the message', async () => {
-    const { onSent } = view({ result: new Error('the app may not send') })
+    const { onAnswered } = view({ result: new Error('the app may not send') })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     expect((await within(card).findByRole('alert')).textContent).toBe('送れませんでした。通信に失敗しました。もう一度試してください。')
     expect(words(card).value).toBe(APPROVE)
-    expect(onSent).not.toHaveBeenCalled()
+    expect(onAnswered).not.toHaveBeenCalled()
     expect(sendButton(card).getAttribute('aria-busy')).toBeNull()
   })
 
@@ -588,7 +600,7 @@ describe('answering in the person\'s chat', () => {
 
   it('sends once however often the button is pressed while the message is on its way', async () => {
     const slow = later<Result>()
-    const { send, onSent } = view({ result: slow.promise })
+    const { send, onAnswered } = view({ result: slow.promise })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
@@ -598,20 +610,20 @@ describe('answering in the person\'s chat', () => {
     await act(async () => {})
     expect(send).toHaveBeenCalledTimes(1)
     await act(async () => slow.send({ status: 'queued' }))
-    expect(onSent).toHaveBeenCalledTimes(1)
+    expect(onAnswered).toHaveBeenCalledTimes(1)
     expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('does nothing more for a card that left the page while its message was on its way', async () => {
     const slow = later<Result>()
-    const { send, onSent, answered, again } = view({ reads: [APPROVALS, NONE], result: slow.promise })
+    const { send, onAnswered, answered, again } = view({ reads: [APPROVALS, NONE], result: slow.promise })
     const card = await answering('承認する')
     fireEvent.click(sendButton(card))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     again(1)
     await waitFor(() => expect(heading()).toBe('承認待ちはありません'))
     await act(async () => slow.send({ status: 'dispatched' }))
-    expect(onSent).not.toHaveBeenCalled()
+    expect(onAnswered).not.toHaveBeenCalled()
     expect(answered).not.toHaveBeenCalled()
   })
 
@@ -738,6 +750,32 @@ describe('the approvals on the page', () => {
     fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'chat-0' } })
     fireEvent.click(sendButton(card))
     await waitFor(() => expect(embedded()).toEqual(['chat-0']))
+  })
+
+  it('show the chat the answer went to when the person had turned from it to another', async () => {
+    page()
+    fireEvent.change(within(await answering('承認する')).getByRole('combobox'), { target: { value: 'chat-0' } })
+    fireEvent.click(sendButton(await gateCard()))
+    await waitFor(() => expect(embedded()).toEqual(['chat-0'])) // from here on, the chat answered in
+    fireEvent.change(screen.getByRole('combobox', { name: '見るチャット' }), { target: { value: 'chat-1' } })
+    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
+
+    fireEvent.click(sendButton(await answering('承認する'))) // to the chat answered in before: no chat is new to the page
+    await waitFor(() => expect(sends).toEqual([['chat-0', APPROVE], ['chat-0', APPROVE]]))
+    await waitFor(() => expect(embedded()).toEqual(['chat-0']))
+  })
+
+  it('show the chat to look at when nothing proves the answer arrived', async () => {
+    hostSessions.answer = () => ({ status: 'response-late' })
+    page()
+    fireEvent.click(tab('対話'))
+    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
+    const card = await answering('承認する')
+    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'chat-0' } })
+    fireEvent.click(sendButton(card))
+    await waitFor(() => expect(embedded()).toEqual(['chat-0']))
+    expect(tab('対話').getAttribute('aria-selected')).toBe('true')
+    expect(within(card).getByRole('alert').textContent).toContain('送れたかどうかが分かりません')
   })
 
   it('are read again, with the progress, when a turn of the chat on show ends', async () => {

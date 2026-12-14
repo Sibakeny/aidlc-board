@@ -21,8 +21,8 @@ interface Props {
   again: number
   /** The person wants to read the documents. */
   onDocuments: () => void
-  /** An answer went to a chat. */
-  onSent: () => void
+  /** An answer went to this chat, or may have: the page shows the chat. */
+  onAnswered: (key: string) => void
 }
 
 /** The chat an answer goes to: the person's pick while it is in the list, else the one begun or answered in here, else the one that moved last. */
@@ -37,12 +37,12 @@ function asked(time: string): string | null {
   return time && !Number.isNaN(at.getTime()) ? at.toLocaleString('ja-JP') : null
 }
 
-interface CardProps extends Pick<Props, 'project' | 'chats' | 'send' | 'onDocuments' | 'onSent'> {
+interface CardProps extends Pick<Props, 'project' | 'chats' | 'send' | 'onDocuments' | 'onAnswered'> {
   approval: Approval
 }
 
 /** One thing that waits, and the answer to it: written here, read by the person, sent to their chat as their message. */
-function ApprovalCard({ approval, project, chats, send, onDocuments, onSent }: CardProps) {
+function ApprovalCard({ approval, project, chats, send, onDocuments, onAnswered }: CardProps) {
   // The answer being written, when one is.
   const [reply, setReply] = useState<Reply | null>(null)
   const [message, setMessage] = useState('')
@@ -115,15 +115,15 @@ function ApprovalCard({ approval, project, chats, send, onDocuments, onSent }: C
       } else if (came === 'failed') {
         setNotice({ tone: 'error', text: '送れませんでした。もう一度試してください。' })
       } else {
-        // The chat tab shows this chat next, to follow the work or to see whether the message arrived.
         chats.answered(project, chat.key)
         setReply(null)
-        if (came === 'sent') {
-          setNotice({ tone: 'ok', text: '答えを送りました。AI-DLC が読むと、この承認待ちは消えます。続きは「対話」に出ます。' })
-          onSent()
-        } else {
-          setNotice({ tone: 'error', text: '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。' })
-        }
+        setNotice(
+          came === 'sent'
+            ? { tone: 'ok', text: '答えを送りました。AI-DLC が読むと、この承認待ちは消えます。続きは「対話」に出ます。' }
+            : { tone: 'error', text: '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。' },
+        )
+        // The page shows this chat next, to follow the work or to see whether the message arrived.
+        onAnswered(chat.key)
       }
     } catch (error) {
       if (alive.current) setNotice({ tone: 'error', text: `送れませんでした。${failure(error).message}` })
@@ -216,7 +216,7 @@ function ApprovalCard({ approval, project, chats, send, onDocuments, onSent }: C
 }
 
 /** What the work AI-DLC is on waits for the person to approve, each with a way to answer in their chat. */
-export function ApprovalsView({ project, board, chats, send, again, onDocuments, onSent }: Props) {
+export function ApprovalsView({ project, board, chats, send, again, onDocuments, onAnswered }: Props) {
   const [found, setFound] = useState<Approvals | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -268,7 +268,7 @@ export function ApprovalsView({ project, board, chats, send, again, onDocuments,
       {waiting.length ? (
         <div className="ab-cards">
           {waiting.map((approval) => (
-            <ApprovalCard key={approvalId(approval)} approval={approval} project={project} chats={chats} send={send} onDocuments={onDocuments} onSent={onSent} />
+            <ApprovalCard key={approvalId(approval)} approval={approval} project={project} chats={chats} send={send} onDocuments={onDocuments} onAnswered={onAnswered} />
           ))}
         </div>
       ) : null}

@@ -210,7 +210,7 @@ describe('the chat view', () => {
     expect(shown()).toEqual(['newest'])
   })
 
-  it('chooses the chat on show, then one begun here since, then the one begun here, then the first', () => {
+  it('chooses a chat a message went to, then one begun here since, then the chat on show, then the one begun here, then the first', () => {
     const found = [chat('first'), chat('second'), chat('mine')]
     expect(chosen(found, null, null, undefined)).toBe('first') // nothing on show, nothing begun here
     expect(chosen(found, null, 'mine', undefined)).toBe('mine') // the first reading: the one begun here
@@ -222,6 +222,10 @@ describe('the chat view', () => {
     expect(chosen(found, 'closed', 'closed', 'closed')).toBe('first')
     expect(chosen(found, 'second', null, 'mine')).toBe('second')
     expect(chosen([], 'second', 'mine', null)).toBeNull()
+    expect(chosen(found, 'second', 'mine', 'mine', 'mine')).toBe('mine') // a message went to it since the last reading
+    expect(chosen(found, 'second', 'mine', null, 'first')).toBe('first') // and that comes before one begun here since
+    expect(chosen(found, 'second', 'mine', 'mine', 'closed')).toBe('second') // it went to one not in the list
+    expect(chosen([], null, null, null, 'mine')).toBeNull()
   })
 
   it('goes to a chat begun from this page since the last reading', async () => {
@@ -241,27 +245,76 @@ describe('the chat view', () => {
     expect(shown()).toEqual(['mine'])
   })
 
-  it('reads the list again, and shows the chat answered in, when the page sent an answer', async () => {
-    let begun: string | null = null
+  it('reads the list again, and shows the chat an answer went to, when the page sent one', async () => {
     const list = vi.fn(async () => [chat('a'), chat('b')])
-    const fake: Chats = { begin: vi.fn(), list, begun: () => begun, open: vi.fn(), answered: vi.fn() }
-    const draw = (again: number | undefined, front = true) => <ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={front} again={again} />
+    const fake: Chats = { begin: vi.fn(), list, begun: () => 'b', open: vi.fn(), answered: vi.fn() }
+    const draw = (sent: { key: string } | null | undefined, front = true) => <ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={front} sent={sent} />
     const { rerender } = render(draw(undefined))
-    await waitFor(() => expect(shown()).toEqual(['a']))
-    rerender(draw(0)) // nothing sent: not read again
+    await waitFor(() => expect(shown()).toEqual(['b'])) // the one begun here
+    rerender(draw(null)) // nothing sent: not read again
     await act(async () => {})
     expect(list).toHaveBeenCalledTimes(1)
 
-    begun = 'b' // the chat the answer went to
-    rerender(draw(1))
+    fireEvent.change(picker(), { target: { value: 'a' } }) // the person turns to another chat
+    expect(shown()).toEqual(['a'])
+    const first = { key: 'b' }
+    rerender(draw(first)) // and an answer goes to the one begun here: no chat is new, and still it is the one shown
     await waitFor(() => expect(shown()).toEqual(['b']))
     expect(list).toHaveBeenCalledTimes(2)
-
-    rerender(draw(2, false)) // behind another tab: read when it is back in front, once
+    rerender(draw(first)) // drawn again for the same answer: not read again
     await act(async () => {})
     expect(list).toHaveBeenCalledTimes(2)
-    rerender(draw(2))
+
+    fireEvent.change(picker(), { target: { value: 'a' } })
+    fireEvent.click(again()) // a later reading leaves the person's pick alone
     await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+    await act(async () => {})
+    expect(shown()).toEqual(['a'])
+    rerender(draw({ key: 'b' })) // another answer to the same chat: shown once more
+    await waitFor(() => expect(shown()).toEqual(['b']))
+    expect(list).toHaveBeenCalledTimes(4)
+
+    fireEvent.change(picker(), { target: { value: 'a' } })
+    const last = { key: 'b' }
+    rerender(draw(last, false)) // behind another tab: read when it is back in front, once
+    await act(async () => {})
+    expect(list).toHaveBeenCalledTimes(4)
+    expect(shown()).toEqual(['a'])
+    rerender(draw(last))
+    await waitFor(() => expect(shown()).toEqual(['b']))
+    expect(list).toHaveBeenCalledTimes(5)
+
+    fireEvent.change(picker(), { target: { value: 'a' } })
+    rerender(draw(last, false))
+    rerender(draw(last)) // back in front with no new answer: the person's pick stays
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(6))
+    await act(async () => {})
+    expect(shown()).toEqual(['a'])
+  })
+
+  it('shows the chat an answer went to at the next reading that works', async () => {
+    const { fake, rerender } = view([[chat('a'), chat('b')], new Error('offline'), [chat('a'), chat('b')]])
+    await waitFor(() => expect(shown()).toEqual(['a']))
+    rerender(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown sent={{ key: 'b' }} />)
+    expect((await screen.findByRole('alert')).textContent).toContain('チャットの一覧を読み直せませんでした')
+    expect(shown()).toEqual(['a'])
+    fireEvent.click(again())
+    await waitFor(() => expect(shown()).toEqual(['b']))
+  })
+
+  it('shows the chat an answer went to when an older reading comes back first', async () => {
+    const older = later<Chat[]>()
+    const newer = later<Chat[]>()
+    const { fake, list, rerender } = view([[chat('a'), chat('b')], older.promise, newer.promise])
+    await waitFor(() => expect(shown()).toEqual(['a']))
+    fireEvent.click(again())
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    rerender(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown sent={{ key: 'b' }} />)
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+    await act(async () => older.send([chat('a'), chat('b')])) // dropped: it does not use up the chat to show
+    expect(shown()).toEqual(['a'])
+    await act(async () => newer.send([chat('a'), chat('b')]))
+    await waitFor(() => expect(shown()).toEqual(['b']))
   })
 
   it('tells the page when a turn of the chat on show ends, and not when one begins', async () => {

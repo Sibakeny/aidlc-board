@@ -12,8 +12,8 @@ interface Props {
   Embed: ComponentType<ChatEmbedProps> | undefined
   /** Whether this view is the one on show. The list is read each time it comes to the front. */
   shown: boolean
-  /** Changes when the page sent a message to a chat: the list is read again, and that chat is the one shown. */
-  again?: number
+  /** The chat the page sent a message to, a new object for each message: the list is read again, and that chat is the one shown. */
+  sent?: { key: string } | null
   /** A turn of the chat on show ended: what the project's records say may have changed. */
   onTurnEnd?: () => void
 }
@@ -23,18 +23,18 @@ const HIDE = ['attach'] as const
 
 /**
  * The chat to show after a reading. The one on show stays while it is in the list, so a
- * message being written is not taken away because another chat moved. A chat begun from
- * this page since the last reading comes first; with nothing on show, the one begun here,
- * or else the one that moved last.
+ * message being written is not taken away because another chat moved. A chat the page sent
+ * a message to since the last reading comes first, then one begun from this page since
+ * then; with nothing on show, the one begun here, or else the one that moved last.
  */
-export function chosen(found: Chat[], current: string | null, begun: string | null, begunBefore: string | null | undefined): string | null {
+export function chosen(found: Chat[], current: string | null, begun: string | null, begunBefore: string | null | undefined, went: string | null = null): string | null {
   const listed = (key: string | null) => (key !== null && found.some((one) => one.key === key) ? key : null)
-  const fresh = begun !== begunBefore ? listed(begun) : null
+  const fresh = listed(went) ?? (begun !== begunBefore ? listed(begun) : null)
   return fresh ?? listed(current) ?? listed(begun) ?? found[0]?.key ?? null
 }
 
 /** The person's chats on the project, and the chosen one drawn by the dashboard's own chat embed. */
-export function ChatView({ project, chats, Embed, shown, again = 0, onTurnEnd }: Props) {
+export function ChatView({ project, chats, Embed, shown, sent = null, onTurnEnd }: Props) {
   const [list, setList] = useState<Chat[] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -44,6 +44,8 @@ export function ChatView({ project, chats, Embed, shown, again = 0, onTurnEnd }:
   const latest = useRef(0)
   // The chat this page had begun on the project at the last reading; undefined before the first.
   const begunBefore = useRef<string | null | undefined>(undefined)
+  // The chat a message went to that no reading has shown yet. It waits for a reading that works.
+  const went = useRef<string | null>(null)
   // The chats the dashboard said it no longer has: each makes one reading, not one after another.
   const gone = useRef(new Set<string>())
 
@@ -64,8 +66,10 @@ export function ChatView({ project, chats, Embed, shown, again = 0, onTurnEnd }:
       const begun = from.begun(project)
       const before = begunBefore.current
       begunBefore.current = begun
+      const to = went.current
+      went.current = null
       setList(found)
-      setPicked((current) => chosen(found, current, begun, before))
+      setPicked((current) => chosen(found, current, begun, before, to))
     } catch (error) {
       if (turn !== latest.current) return
       // The list read before stays, and with it the chat on show and what is being written in it.
@@ -75,9 +79,14 @@ export function ChatView({ project, chats, Embed, shown, again = 0, onTurnEnd }:
     }
   }, [project, able])
 
+  // Before the reading below, so that reading shows the chat.
+  useEffect(() => {
+    if (sent) went.current = sent.key
+  }, [sent])
+
   useEffect(() => {
     if (shown) void load()
-  }, [shown, load, again])
+  }, [shown, load, sent])
 
   const chat = list?.find((one) => one.key === picked)
 

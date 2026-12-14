@@ -244,7 +244,7 @@ function F(e) {
 	let t = new Date(e);
 	return e && !Number.isNaN(t.getTime()) ? t.toLocaleString("ja-JP") : null;
 }
-function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onSent: c }) {
+function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onAnswered: c }) {
 	let [m, h] = u(null), [g, y] = u(""), [C, w] = u(null), [E, D] = u(null), [O, k] = u(null), [A, j] = u(!1), N = l(!1), I = l(!0);
 	o(() => () => {
 		I.current = !1;
@@ -296,13 +296,13 @@ function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onSent:
 				}) : o === "failed" ? k({
 					tone: "error",
 					text: "送れませんでした。もう一度試してください。"
-				}) : (i.answered(r, t.key), h(null), o === "sent" ? (k({
+				}) : (i.answered(r, t.key), h(null), k(o === "sent" ? {
 					tone: "ok",
 					text: "答えを送りました。AI-DLC が読むと、この承認待ちは消えます。続きは「対話」に出ます。"
-				}), c()) : k({
+				} : {
 					tone: "error",
 					text: "送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。"
-				}));
+				}), c(t.key));
 			} catch (e) {
 				I.current && k({
 					tone: "error",
@@ -440,7 +440,7 @@ function I({ approval: e, project: r, chats: i, send: a, onDocuments: s, onSent:
 		]
 	});
 }
-function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, onSent: d }) {
+function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, onAnswered: d }) {
 	let [m, h] = u(null), [g, v] = u(null), [b, x] = u(!1), S = l(0), C = a(async () => {
 		let n = ++S.current;
 		x(!0), v(null);
@@ -488,7 +488,7 @@ function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, 
 					chats: r,
 					send: i,
 					onDocuments: c,
-					onSent: d
+					onAnswered: d
 				}, y(t)))
 			}) : null
 		]
@@ -496,38 +496,42 @@ function L({ project: e, board: t, chats: r, send: i, again: s, onDocuments: c, 
 }
 // src/ChatView.tsx
 var R = ["attach"];
-function z(e, t, n, r) {
-	let i = (t) => t !== null && e.some((e) => e.key === t) ? t : null;
-	return (n === r ? null : i(n)) ?? i(t) ?? i(n) ?? e[0]?.key ?? null;
+function z(e, t, n, r, i = null) {
+	let a = (t) => t !== null && e.some((e) => e.key === t) ? t : null;
+	return a(i) ?? (n === r ? null : a(n)) ?? a(t) ?? a(n) ?? e[0]?.key ?? null;
 }
-function B({ project: e, chats: t, Embed: r, shown: i, again: s = 0, onTurnEnd: c }) {
-	let [m, h] = u(null), [g, v] = u(null), [y, b] = u(!1), [x, S] = u(null), C = l(0), w = l(void 0), E = l(/* @__PURE__ */ new Set()), D = l(t);
-	D.current = t;
-	let O = t !== null && r !== void 0, k = a(async () => {
-		let t = D.current;
-		if (!t || !O) return;
+function B({ project: e, chats: t, Embed: r, shown: i, sent: s = null, onTurnEnd: c }) {
+	let [m, h] = u(null), [g, v] = u(null), [y, b] = u(!1), [x, S] = u(null), C = l(0), w = l(void 0), E = l(null), D = l(/* @__PURE__ */ new Set()), O = l(t);
+	O.current = t;
+	let k = t !== null && r !== void 0, A = a(async () => {
+		let t = O.current;
+		if (!t || !k) return;
 		let n = ++C.current;
 		b(!0), v(null);
 		try {
 			let r = await t.list(e);
 			if (n !== C.current) return;
 			let i = t.begun(e), a = w.current;
-			w.current = i, h(r), S((e) => z(r, e, i, a));
+			w.current = i;
+			let o = E.current;
+			E.current = null, h(r), S((e) => z(r, e, i, a, o));
 		} catch (e) {
 			if (n !== C.current) return;
 			v(_(e).message);
 		} finally {
 			n === C.current && b(!1);
 		}
-	}, [e, O]);
+	}, [e, k]);
 	o(() => {
-		i && k();
+		s && (E.current = s.key);
+	}, [s]), o(() => {
+		i && A();
 	}, [
 		i,
-		k,
+		A,
 		s
 	]);
-	let A = m?.find((e) => e.key === x), j = l(null);
+	let j = m?.find((e) => e.key === x), M = l(null);
 	return !t || !r ? /* @__PURE__ */ f("p", {
 		className: "ab-notice",
 		children: "この版の Kiro Crew では、チャットをここに出せません。Kiro Crew のチャットのページで見てください。"
@@ -540,22 +544,22 @@ function B({ project: e, chats: t, Embed: r, shown: i, again: s = 0, onTurnEnd: 
 					role: "status",
 					children: m ? `チャット ${m.length} 件` : g ? "" : "読み込んでいます…"
 				}),
-				m && m.length > 1 && A ? /* @__PURE__ */ f("select", {
+				m && m.length > 1 && j ? /* @__PURE__ */ f("select", {
 					"aria-label": "見るチャット",
-					value: A.key,
+					value: j.key,
 					onChange: (e) => S(e.target.value),
 					children: m.map((e) => /* @__PURE__ */ p("option", {
 						value: e.key,
 						children: [T(e), e.running ? "（進行中）" : ""]
 					}, e.key))
 				}) : null,
-				A ? /* @__PURE__ */ f(n, {
-					onClick: () => t.open(A.key),
+				j ? /* @__PURE__ */ f(n, {
+					onClick: () => t.open(j.key),
 					children: "チャットのページで開く"
 				}) : null,
 				/* @__PURE__ */ f(n, {
 					busy: y,
-					onClick: () => void k(),
+					onClick: () => void A(),
 					children: "チャットを読み直す"
 				})
 			]
@@ -570,30 +574,30 @@ function B({ project: e, chats: t, Embed: r, shown: i, again: s = 0, onTurnEnd: 
 			className: "ab-notice",
 			children: "このプロジェクトのチャットは、まだありません。上の「作りたいもの」から始めると、ここに出ます。"
 		}) : null,
-		A?.elsewhere ? /* @__PURE__ */ f("p", {
+		j?.elsewhere ? /* @__PURE__ */ f("p", {
 			className: "ab-warn",
 			children: "このチャットは、ここには出ないカードで止まっています。「チャットのページで開く」を押して、そこで答えてください。"
 		}) : null,
-		A ? /* @__PURE__ */ f("section", {
+		j ? /* @__PURE__ */ f("section", {
 			className: "ab-chat",
-			"aria-label": T(A),
+			"aria-label": T(j),
 			children: /* @__PURE__ */ f(r, {
-				slotKey: A.key,
+				slotKey: j.key,
 				startAtBottom: !0,
 				hide: R,
 				composerMaxHeight: 160,
 				onRead: ({ running: e }) => {
-					if (!A) return;
-					let t = j.current?.key === A.key ? j.current.running : A.running;
-					j.current = {
-						key: A.key,
+					if (!j) return;
+					let t = M.current?.key === j.key ? M.current.running : j.running;
+					M.current = {
+						key: j.key,
 						running: e
-					}, t !== e && k(), t && !e && c?.();
+					}, t !== e && A(), t && !e && c?.();
 				},
 				onStatus: ({ state: e }) => {
-					A && e === "gone" && !E.current.has(A.key) && (E.current.add(A.key), k());
+					j && e === "gone" && !D.current.has(j.key) && (D.current.add(j.key), A());
 				}
-			}, A.key)
+			}, j.key)
 		}) : null
 	] });
 }
@@ -1806,7 +1810,7 @@ function Ne() {
 		e.preventDefault();
 		let n = Q[(Q.findIndex(([e]) => e === y) + t + Q.length) % Q.length][0];
 		w(n), C.current?.querySelector(`#ab-tab-${n}`)?.focus();
-	}, E = $("useChatLauncher")?.().openChat, D = c(() => E ? k(t, E) : null, [t, E]), O = $("useHostSessions")?.(), A = O?.can.send ? (e, t) => O.send(e, t) : void 0, [j, M] = u(0), [N, P] = u(0), F = ($("APP_SDK_LEVEL") ?? 0) >= 7 ? $("ProjectPicker") : void 0, I = $("ChatEmbed"), R = (e) => {
+	}, E = $("useChatLauncher")?.().openChat, D = c(() => E ? k(t, E) : null, [t, E]), O = $("useHostSessions")?.(), A = O?.can.send ? (e, t) => O.send(e, t) : void 0, [j, M] = u(0), [N, P] = u(null), F = ($("APP_SDK_LEVEL") ?? 0) >= 7 ? $("ProjectPicker") : void 0, I = $("ChatEmbed"), R = (e) => {
 		o(e), m(!1);
 		try {
 			window.localStorage.setItem(Z, e);
@@ -1870,8 +1874,8 @@ function Ne() {
 					send: A,
 					again: j,
 					onDocuments: () => w("documents"),
-					onSent: () => {
-						P((e) => e + 1), w("chat");
+					onAnswered: (e) => {
+						P({ key: e }), w("chat");
 					}
 				}, `approvals:${a}`),
 				/* @__PURE__ */ f("div", {
@@ -1922,7 +1926,7 @@ function Ne() {
 						chats: D,
 						Embed: I,
 						shown: y === "chat",
-						again: N,
+						sent: N,
 						onTurnEnd: () => M((e) => e + 1)
 					}, `chat:${a}`) : null
 				})
