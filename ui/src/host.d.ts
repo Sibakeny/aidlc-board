@@ -39,6 +39,29 @@ declare module '@kirocrew/app-sdk' {
   /** Moves the dashboard to the chat page. */
   export function useChatLauncher(): { openChat: (options?: ChatLaunchOptions) => void }
 
+  /** Parts of the chat embed that can be left out. */
+  export type ChatEmbedHideKey = 'header' | 'attach' | 'stop' | 'queue' | 'toolDetails' | 'followUps' | 'thinking'
+
+  export interface ChatEmbedProps {
+    /** The chat the embed reads and sends to. */
+    slotKey: string
+    /** Opens at the newest row and stays there as rows arrive. */
+    startAtBottom?: boolean
+    /** Parts not to mount. */
+    hide?: readonly ChatEmbedHideKey[]
+    /** How tall the message box may grow, in pixels, for an embed in a box of fixed height. */
+    composerMaxHeight?: number
+    /** Called once for each read of the chat that lands; `running` is that read's own. */
+    onRead?: (read: { at: number; running: boolean }) => void
+  }
+
+  /**
+   * The dashboard's own transcript and message box for one chat. It reads and sends through
+   * the page's scoped client, so the app's `permissions.api` must cover the chat paths.
+   * Missing on an older dashboard.
+   */
+  export const ChatEmbed: ComponentType<ChatEmbedProps> | undefined
+
   /** Missing on a dashboard older than SDK level 7. */
   export const APP_SDK_LEVEL: number | undefined
   export const ProjectPicker: ComponentType<ProjectPickerProps> | undefined

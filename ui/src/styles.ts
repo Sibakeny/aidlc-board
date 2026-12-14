@@ -96,5 +96,7 @@ export const STYLES = `
 .ab-doc { min-height: 96px; overflow-wrap: anywhere; }
 .ab-doc-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .ab-doc-head p { margin: 0 0 4px; }
+.ab-chat { height: min(70vh, 640px); min-height: 360px; display: flex; flex-direction: column; }
+.ab-chat > * { flex: 1 1 auto; min-height: 0; }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

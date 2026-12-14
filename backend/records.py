@@ -156,7 +156,7 @@ def document(project: str, relative: str) -> dict:
     if place is None:
         raise NotFound("no such document")
     raw = _read(path, "document")
-    return {"path": relative, "space": parts[1], "intent": parts[3], **place, "title": _title(raw), "text": _text(raw)}
+    return {"path": relative, "space": parts[1], "intent": parts[3], **place, "title": _title(raw), "text": _text(raw).removeprefix("\ufeff")}
 
 
 def _records(root: Path) -> list[dict]:
@@ -182,6 +182,8 @@ def _documents(root: Path, record: dict) -> tuple[list[dict], bool]:
     """The `.md` files under the work's phase folders, in the order the work goes, and whether the list was cut."""
     found: list[dict] = []
     for phase in _phases(record):
+        if os.path.islink(record["folder"] / phase):
+            continue  # a folder that is a link is not walked: a phase's own folder no more than one inside it
         try:
             top = _under(root, record["folder"] / phase)
         except NotFound:
@@ -250,17 +252,21 @@ def _in_order(record: dict, found: list[dict]) -> list[dict]:
 
 def _title(raw: bytes) -> str:
     """The document's first top heading (`# ...`), when it is within the first TITLE_BYTES. A line in a code block is not a heading."""
-    lines = raw[:TITLE_BYTES].decode("utf-8", errors="replace").split("\n")
+    lines = raw[:TITLE_BYTES].decode("utf-8", errors="replace").removeprefix("\ufeff").split("\n")
     if len(raw) > TITLE_BYTES:
         lines = lines[:-1]  # the last line may be cut short
-    fenced = None
+    fenced = None  # the marks that opened the code block the line is in
     for line in lines:
         line = line.rstrip("\r")
-        fence = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if fence and (fenced is None or line.strip().startswith(fenced)):
-            fenced = fence[1] if fenced is None else None
+        fence = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if fence and fenced is None:
+            if not (fence[1][0] == "`" and "`" in fence[2]):  # ```code``` on one line opens nothing
+                fenced = fence[1]
+                continue
+        elif fence and fence[1][0] == fenced[0] and len(fence[1]) >= len(fenced) and not fence[2].strip():
+            fenced = None  # closed by the same marks, as many or more, with nothing after them
             continue
-        heading = re.fullmatch(r"# +(.*?)(?: +#+)? *", line) if fenced is None else None
+        heading = re.fullmatch(r" {0,3}# +(.*?)(?: +#+)? *", line) if fenced is None else None
         if heading and heading[1] and "\ufffd" not in heading[1]:
             return heading[1][:MAX_TITLE_LENGTH]
     return ""

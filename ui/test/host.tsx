@@ -1,7 +1,7 @@
 // A stand-in for what the Kiro Crew dashboard gives an app at run time:
 // `@kirocrew/app-sdk` and `@kirocrew/app-sdk/ui`. Only what the app uses.
 
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useLayoutEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export const APP_SDK_LEVEL = 7
 
@@ -32,6 +32,24 @@ export const launches: Launch[] = []
 
 export function useChatLauncher(): { openChat: (options?: Launch) => void } {
   return { openChat: (options = {}) => void launches.push(options) }
+}
+
+export interface EmbedRead {
+  at: number
+  running: boolean
+}
+
+/** The chats the page has an embed for now, by key: what each was asked to hide, and a way to tell it a read landed. */
+export const embeds = new Map<string, { hide: readonly string[]; read: (read: EmbedRead) => void }>()
+
+/** The real one draws the chat's transcript and message box. Here it says which chat it was given. */
+export function ChatEmbed({ slotKey, hide = [], onRead }: { slotKey: string; startAtBottom?: boolean; hide?: readonly string[]; composerMaxHeight?: number; onRead?: (read: EmbedRead) => void }) {
+  // Known from the moment it is on the page, so a test that sees it can speak to it.
+  useLayoutEffect(() => {
+    embeds.set(slotKey, { hide, read: (read) => onRead?.(read) })
+    return () => void embeds.delete(slotKey)
+  })
+  return <div data-chat-embed={slotKey} />
 }
 
 export function ProjectPicker({ open, onSelect }: { open: boolean; onSelect: (path: string) => void }) {

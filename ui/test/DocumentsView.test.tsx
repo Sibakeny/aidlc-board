@@ -500,11 +500,17 @@ describe('the page', () => {
     expect(document.activeElement).toBe(tab('文書'))
     expect([tab('質問').tabIndex, tab('文書').tabIndex]).toEqual([-1, 0])
     await nav()
-    fireEvent.keyDown(tab('文書'), { key: 'ArrowRight' }) // round to the first
+    fireEvent.keyDown(tab('文書'), { key: 'ArrowRight' })
+    expect(tab('対話').getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tab('対話'), { key: 'ArrowRight' }) // round to the first
     expect(tab('質問').getAttribute('aria-selected')).toBe('true')
     fireEvent.keyDown(tab('質問'), { key: 'ArrowLeft' }) // and back round to the last
+    expect(tab('対話').getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(tab('対話'))
+    fireEvent.keyDown(tab('対話'), { key: 'ArrowLeft' })
     expect(tab('文書').getAttribute('aria-selected')).toBe('true')
     fireEvent.keyDown(tab('文書'), { key: 'a' })
     expect(tab('文書').getAttribute('aria-selected')).toBe('true')
+    expect([tab('質問').tabIndex, tab('文書').tabIndex, tab('対話').tabIndex]).toEqual([-1, 0, -1])
   })
 })

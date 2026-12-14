@@ -28,6 +28,9 @@ next, is in [docs/spec.md](docs/spec.md).
 - Write what you want to build and press start: the page opens a new chat on
   the project and sends your words there as your message. AI-DLC takes it from
   there, and its questions come back to this page.
+- Follow the project's chats without leaving the page: the chat tab shows one
+  of them with the dashboard's own chat part, where you can read and reply.
+  For this the page asks for leave to read your chats and send in your name.
 
 ## How it is put together
 
@@ -39,7 +42,7 @@ next, is in [docs/spec.md](docs/spec.md).
 | Project files | `backend/records.py` | Finds, reads and writes question files, and reads each piece of work's `aidlc-state.md` and its documents (the `.md` files under its phase folders), only inside `<project>/aidlc/`. |
 | Progress | `backend/progress.py` | Reads the text of an `aidlc-state.md`: each stage's box and plan, the phases, the current stage. No file or network access of its own. |
 | Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder is refused. |
-| Start | `ui/src/chats.ts` | Opens a chat on the project (`POST /api/chat/slots`, the one dashboard chat path the app may call) and hands your words to the dashboard's chat. The words never reach this app's backend. |
+| Start and chat | `ui/src/chats.ts`, `ui/src/ChatView.tsx` | Opens a chat on the project (`POST /api/chat/slots`) and hands your words to the dashboard's chat. Finds the project's chats in the dashboard's list and shows one with the dashboard's own `ChatEmbed`. Your words and the chat's text never reach this app's backend. The page may call `/api/chat/slots` and the one path `=/api/chat`, and so not `/api/chat/mode`. |
 | Caller check | `backend/proxy_auth.py` | Accepts only requests Kiro Crew signed. Answering a question and running `aidlc` also need the person's own dashboard session, so an agent cannot do either through the app. |
 
 The page gets `@kirocrew/app-sdk` and React from the dashboard at run time; they are not installed from npm.

@@ -11,7 +11,7 @@ interface Props {
   project: string
   board: Board
   /** Absent on a dashboard that cannot open a chat for an app. */
-  chats?: Chats | null
+  chats?: Pick<Chats, 'begin'> | null
 }
 
 /**

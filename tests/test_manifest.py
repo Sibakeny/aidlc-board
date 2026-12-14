@@ -20,16 +20,25 @@ class ManifestTest(unittest.TestCase):
         for path in ("/api/browse-dirs", "/api/recent-projects", "/api/favorite-projects"):
             self.assertIn(path, allowed)  # every path the dashboard's project picker sends
 
-    def test_the_page_may_open_a_chat_and_reach_no_chats_content(self):
+    def test_the_page_may_reach_the_persons_chats_and_not_the_chat_settings(self):
         allowed = MANIFEST["permissions"]["api"]
-        self.assertIn("=/api/chat/slots", allowed)  # that one path: a new chat for the person
-        self.assertFalse([path for path in allowed if "chat" in path and path != "=/api/chat/slots"])
+        # What the dashboard's chat embed calls: the list of chats, a new chat, one chat's rows and cards ...
+        self.assertIn("/api/chat/slots", allowed)
+        # ... and a message, sent as the person. That one path and no child: not /api/chat/mode, which sets how much a chat may do unasked.
+        self.assertIn("=/api/chat", allowed)
+        self.assertEqual(sorted(path for path in allowed if "chat" in path), ["/api/chat/slots", "=/api/chat"])
+        for wide in ("/api/chat", "/api/chat*", "/api/chat/*", "/api", "/api/*", "/"):
+            self.assertNotIn(wide, allowed)
+
+    def test_the_backend_gets_no_say_in_a_chat(self):
+        # Approving a tool or answering a question in a chat is for the person at the page.
+        self.assertNotIn("sessionApproval", MANIFEST["permissions"])
 
     def test_the_page_asks_for_nothing_else(self):
         # A new permission is shown to the person at the trust prompt: add it here on purpose.
         self.assertEqual(
             sorted(MANIFEST["permissions"]["api"]),
-            sorted([f"/apps/{NAME}/api", "/api/browse-dirs", "/api/recent-projects", "/api/favorite-projects", "=/api/chat/slots"]),
+            sorted([f"/apps/{NAME}/api", "/api/browse-dirs", "/api/recent-projects", "/api/favorite-projects", "=/api/chat", "/api/chat/slots"]),
         )
         self.assertEqual(set(MANIFEST["permissions"]), {"api"})
 
