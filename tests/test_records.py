@@ -72,6 +72,7 @@ class ReadTest(unittest.TestCase):
             "../outside-questions.md",
             "../../outside-questions.md",
             "spaces/../../outside-questions.md",
+            QUESTIONS.replace("/inception/", "/ideation/../inception/"),  # it would lead to a real question file
             "/etc/passwd-questions.md",
             "spaces//x-questions.md",
             "./x-questions.md",

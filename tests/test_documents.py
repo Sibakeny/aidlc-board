@@ -1,5 +1,7 @@
 """Finding and reading the documents of a piece of AI-DLC work."""
+import contextlib
 import os
+import signal
 import sys
 import unittest
 from pathlib import Path
@@ -26,6 +28,22 @@ def places(project, *work):
 
 def paths(project, *work):
     return [file["path"] for file in listed(project, *work)]
+
+
+@contextlib.contextmanager
+def no_longer_than(seconds: int):
+    """Fails the test when the work inside waits longer, as it would on a pipe nobody writes to."""
+
+    def late(_signal, _frame):
+        raise AssertionError(f"still waiting after {seconds} s")
+
+    before = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
 
 
 class ListTest(unittest.TestCase):
@@ -125,6 +143,9 @@ class ListTest(unittest.TestCase):
 
             (record / "inception").rename(record / "inception-moved")
             (record / "inception").symlink_to(outside, target_is_directory=True)  # a phase folder that is a link out
+            self.assertEqual([path for path in paths(project) if "/inception/" in path], [])
+            (record / "inception").unlink()
+            (record / "inception").symlink_to(record / "audit", target_is_directory=True)  # and one that leads to a folder that is no phase
             self.assertEqual([path for path in paths(project) if "/inception/" in path], [])
 
     def test_a_link_inside_the_aidlc_folder_is_listed_by_the_path_that_leads_to_it(self):
@@ -236,6 +257,11 @@ class TitleTest(unittest.TestCase):
             ("```\n# コード\n```\n", ""),
             ("~~~text\n# コード\n```\n# まだコード\n~~~\n# 題\n", "題"),
             ("````\n```\n# まだコード\n````\n# 題\n", "題"),
+            ("```python\n# コード\n```python\n# まだコード\n```\n# 題\n", "題"),  # a fence with a word after it closes nothing
+            ("```\n# コード\n~~~\n# まだコード\n", ""),  # nor do the other marks
+            ("```a`b```\n# 一行のコードは囲みではない\n", "一行のコードは囲みではない"),
+            ("   # 少しの字下げ\n", "少しの字下げ"),
+            ("\ufeff# 印のあとの題\n", "印のあとの題"),
             ("", ""),
         ):
             with self.subTest(text=text):
@@ -273,6 +299,12 @@ class ReadTest(unittest.TestCase):
                 "folder": "", "name": "requirements", "kind": "document", "title": "要件", "text": DOCUMENTS[REQUIREMENTS],
             },
         )
+
+    def test_a_mark_at_the_head_of_the_file_is_not_part_of_the_text(self):
+        with SampleProject() as project:
+            (project.records / RECORD / "ideation" / "intent-capture" / "marked.md").write_bytes("\ufeff# 印つき\n本文\n".encode("utf-8"))
+            read = records.document(str(project.path), f"{RECORD}/ideation/intent-capture/marked.md")
+            self.assertEqual((read["title"], read["text"]), ("印つき", "# 印つき\n本文\n"))
 
     def test_every_listed_document_can_be_read_and_sits_where_the_list_says(self):
         with SampleProject() as project:
@@ -373,8 +405,9 @@ class ReadTest(unittest.TestCase):
         with SampleProject() as project:
             pipe = project.records / RECORD / "ideation" / "intent-capture" / "pipe.md"
             os.mkfifo(pipe)  # opening it would wait for a writer for ever
-            self.assertNotIn(f"{RECORD}/ideation/intent-capture/pipe.md", paths(project))
-            with self.assertRaises(records.NotFound):
+            with no_longer_than(5):
+                self.assertNotIn(f"{RECORD}/ideation/intent-capture/pipe.md", paths(project))
+            with no_longer_than(5), self.assertRaises(records.NotFound):
                 records.document(str(project.path), f"{RECORD}/ideation/intent-capture/pipe.md")
 
 

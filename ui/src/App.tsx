@@ -2,6 +2,7 @@ import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
 import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { board } from './api'
+import { ChatView } from './ChatView'
 import { chats } from './chats'
 import { DocumentsView } from './DocumentsView'
 import { ProgressView } from './ProgressView'
@@ -15,6 +16,7 @@ const REMEMBERED = 'aidlc-board:project'
 const TABS = [
   ['questions', '質問'],
   ['documents', '文書'],
+  ['chat', '対話'],
 ] as const
 type Tab = (typeof TABS)[number][0]
 
@@ -40,13 +42,13 @@ export default function AidlcBoard() {
   const [typed, setTyped] = useState('')
   const browse = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<Tab>('questions')
-  // The documents are read once someone looks at them; from then on they stay as they were left while the questions are shown.
-  const [read, setRead] = useState(false)
+  // The documents and the chats are read once someone looks at them; from then on they stay as they were left while another tab is shown.
+  const [opened, setOpened] = useState<readonly Tab[]>(['questions'])
   const tabs = useRef<HTMLDivElement>(null)
 
   const show = (next: Tab) => {
     setTab(next)
-    if (next === 'documents') setRead(true)
+    setOpened((before) => (before.includes(next) ? before : [...before, next]))
   }
 
   // Arrow keys move between the tabs, as they do in a tab list.
@@ -65,6 +67,7 @@ export default function AidlcBoard() {
 
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
+  const Embed = hostPart<NonNullable<typeof sdk.ChatEmbed>>('ChatEmbed')
 
   const open = (path: string) => {
     setProject(path)
@@ -126,12 +129,15 @@ export default function AidlcBoard() {
                 </button>
               ))}
             </div>
-            {/* Both stay on the page once opened, so a half-written answer survives a look at a document. */}
+            {/* Each stays on the page once opened, so a half-written answer survives a look at a document or a chat. */}
             <div role="tabpanel" id="ab-panel-questions" aria-labelledby="ab-tab-questions" hidden={tab !== 'questions'}>
               <QuestionsView key={project} project={project} board={client} />
             </div>
             <div role="tabpanel" id="ab-panel-documents" aria-labelledby="ab-tab-documents" hidden={tab !== 'documents'}>
-              {read ? <DocumentsView key={`documents:${project}`} project={project} board={client} /> : null}
+              {opened.includes('documents') ? <DocumentsView key={`documents:${project}`} project={project} board={client} /> : null}
+            </div>
+            <div role="tabpanel" id="ab-panel-chat" aria-labelledby="ab-tab-chat" hidden={tab !== 'chat'}>
+              {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} /> : null}
             </div>
           </>
         ) : null}

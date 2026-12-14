@@ -5,7 +5,7 @@ import { MAX_WISH_LENGTH, type Chats } from './chats'
 
 interface Props {
   project: string
-  chats: Chats
+  chats: Pick<Chats, 'begin'>
 }
 
 const REFUSALS: Record<string, string> = {

@@ -110,7 +110,7 @@ describe('starting from what you want to build', () => {
   })
 
   it('is offered only where AI-DLC is set up, and only when the dashboard can open a chat', async () => {
-    const begin: Chats = { begin: vi.fn() }
+    const begin: Pick<Chats, 'begin'> = { begin: vi.fn() }
     for (const [state, starter, offered] of [
       [SETUP.chosen, begin, true],
       [SETUP.fresh, begin, true],
