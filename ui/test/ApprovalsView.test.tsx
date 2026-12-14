@@ -813,6 +813,22 @@ describe('the approvals on the page', () => {
     expect(sends).toEqual([])
   })
 
+  it('do not take the chat an answer went to along to another project', async () => {
+    const rows: unknown[] = [row('chat-1', { last_activity_ts: 2 }), row('chat-0', { last_activity_ts: 1 })]
+    page({ rows })
+    const card = await answering('承認する')
+    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'chat-0' } })
+    fireEvent.click(sendButton(card))
+    await waitFor(() => expect(embedded()).toEqual(['chat-0']))
+
+    // The chat answered in now works on the other project, where another chat moved last.
+    const there = { project: '/work/picked' }
+    rows.splice(0, rows.length, row('other', { ...there, last_activity_ts: 3 }), row('chat-0', { ...there, last_activity_ts: 1 }))
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトを選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'pick /work/picked' }))
+    await waitFor(() => expect(embedded()).toEqual(['other'])) // no answer was sent for this project
+  })
+
   it('start afresh on another project', async () => {
     const { get } = page({ reads: [APPROVALS, APPROVALS] }) // the other project waits on a stage of the same name
     const card = await answering('直しを頼む')

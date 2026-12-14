@@ -1811,7 +1811,7 @@ function Ne() {
 		let n = Q[(Q.findIndex(([e]) => e === y) + t + Q.length) % Q.length][0];
 		w(n), C.current?.querySelector(`#ab-tab-${n}`)?.focus();
 	}, E = $("useChatLauncher")?.().openChat, D = c(() => E ? k(t, E) : null, [t, E]), O = $("useHostSessions")?.(), A = O?.can.send ? (e, t) => O.send(e, t) : void 0, [j, M] = u(0), [N, P] = u(null), F = ($("APP_SDK_LEVEL") ?? 0) >= 7 ? $("ProjectPicker") : void 0, I = $("ChatEmbed"), R = (e) => {
-		o(e), m(!1);
+		o(e), m(!1), P(null);
 		try {
 			window.localStorage.setItem(Z, e);
 		} catch {}
