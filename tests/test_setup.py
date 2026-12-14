@@ -676,6 +676,23 @@ class SetUpTest(unittest.TestCase):
                 self.assertEqual(changing(calls), [self.dry_run])
                 calls.unlink()
 
+    def test_the_token_of_a_plan_that_is_not_ready_is_not_kept(self):
+        counts = json.loads(recorded("plan-install.json"))["data"]["counts"]
+        not_ready = {
+            "a conflict": plan_with(counts={**counts, "conflict": 1}),
+            "the tool said no": json.dumps({**json.loads(plan_with()), "ok": False}),
+            "no counts": plan_with(counts=None),
+        }
+        for name, printed in not_ready.items():  # each still carries a token of the right shape
+            with self.subTest(plan=name):
+                cli, calls = self.cli(**{PLAN.format("claude"): printed})
+                self.assertIs(cli.plan(str(self.project), "claude")["ready"], False)
+                with self.assertRaises(aidlc_cli.Stopped) as stopped:
+                    cli.install(str(self.project), "claude")
+                self.assertEqual(stopped.exception.code, "no_plan")
+                self.assertEqual(changing(calls), [self.dry_run])
+                calls.unlink()
+
     def test_the_tools_refusal_of_a_changed_folder_is_passed_on(self):
         cli, calls = self.cli(**{APPLY.format("claude", plan_token()): recorded("plan-changed.json")})
         cli.plan(str(self.project), "claude")
