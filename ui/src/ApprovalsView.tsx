@@ -1,14 +1,10 @@
-import type { HostSessionSendResult } from '@kirocrew/app-sdk'
 import { Badge, Btn } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { failure, type Board } from './api'
 import { MAX_REPLY_LENGTH, approvalId, outcome, replies, saysMore, type Reply } from './approvals'
-import { chatName, type Chat, type Chats } from './chats'
+import { chatName, type Chat, type Chats, type Send } from './chats'
 import type { Approval, Approvals } from './types'
 import { stageName } from './words'
-
-/** Sends a message to one of the person's chats, in their name. */
-export type Send = (key: string, message: string) => Promise<HostSessionSendResult>
 
 interface Props {
   project: string

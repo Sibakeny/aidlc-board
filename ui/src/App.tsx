@@ -2,9 +2,9 @@ import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
 import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { board } from './api'
-import { ApprovalsView, type Send } from './ApprovalsView'
+import { ApprovalsView } from './ApprovalsView'
 import { ChatView } from './ChatView'
-import { chats } from './chats'
+import { chats, type Send } from './chats'
 import { DocumentsView } from './DocumentsView'
 import { ProgressView } from './ProgressView'
 import { QuestionsView } from './QuestionsView'
@@ -62,17 +62,24 @@ export default function AidlcBoard() {
     tabs.current?.querySelector<HTMLElement>(`#ab-tab-${next}`)?.focus()
   }
 
-  // A hook the dashboard has or lacks for the whole life of the page, so the calls stay in one order.
+  // Hooks the dashboard has or lacks for the whole life of the page, so the calls stay in one order.
   const openChat = hostPart<typeof sdk.useChatLauncher>('useChatLauncher')?.().openChat
-  const starter = useMemo(() => (openChat ? chats(api, openChat) : null), [api, openChat])
-
   // The dashboard's way for a page to write in the person's chats, where it has one and this app may use it.
   const sessions = hostPart<NonNullable<typeof sdk.useHostSessions>>('useHostSessions')?.()
-  const send: Send | undefined = sessions?.can.send ? (key, message) => sessions.send(key, message) : undefined
+  const latest = useRef(sessions)
+  latest.current = sessions
+  const maySend = sessions?.can.send === true
+  // One function for as long as the app may send, so what is made from it is not made again at every drawing.
+  const send = useMemo<Send | undefined>(() => (maySend ? (key, message) => latest.current!.send(key, message) : undefined), [maySend])
+  const starter = useMemo(() => (openChat ? chats(api, openChat, send) : null), [api, openChat, send])
   // Counted up when a chat's turn ends: the records may have changed.
   const [moved, setMoved] = useState(0)
-  // The chat an answer went to, a new object for each answer: the chat tab shows it.
+  // The chat a message went to from the page, a new object for each message: the chat tab shows it.
   const [sent, setSent] = useState<{ key: string } | null>(null)
+  const lead = (key: string) => {
+    setSent({ key })
+    show('chat')
+  }
 
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
@@ -121,7 +128,7 @@ export default function AidlcBoard() {
         </div>
         {project ? (
           <>
-            <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} />
+            <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} onBegun={lead} />
             <ProgressView key={`progress:${project}`} project={project} board={client} again={moved} />
             <ApprovalsView
               key={`approvals:${project}`}
@@ -131,10 +138,7 @@ export default function AidlcBoard() {
               send={send}
               again={moved}
               onDocuments={() => show('documents')}
-              onAnswered={(key) => {
-                setSent({ key })
-                show('chat')
-              }}
+              onAnswered={lead}
             />
             <div className="ab-tabs" role="tablist" aria-label="見るもの" ref={tabs} onKeyDown={move}>
               {TABS.map(([name, label]) => (
@@ -155,7 +159,7 @@ export default function AidlcBoard() {
             </div>
             {/* Each stays on the page once opened, so a half-written answer survives a look at a document or a chat. */}
             <div role="tabpanel" id="ab-panel-questions" aria-labelledby="ab-tab-questions" hidden={tab !== 'questions'}>
-              <QuestionsView key={project} project={project} board={client} />
+              <QuestionsView key={project} project={project} board={client} again={moved} />
             </div>
             <div role="tabpanel" id="ab-panel-documents" aria-labelledby="ab-tab-documents" hidden={tab !== 'documents'}>
               {opened.includes('documents') ? <DocumentsView key={`documents:${project}`} project={project} board={client} /> : null}

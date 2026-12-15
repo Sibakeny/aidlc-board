@@ -1,11 +1,13 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { useId, useState, type FormEvent } from 'react'
 import { failure } from './api'
-import { MAX_WISH_LENGTH, type Chats } from './chats'
+import { MAX_WISH_LENGTH, type Begun, type Chats } from './chats'
 
 interface Props {
   project: string
   chats: Pick<Chats, 'begin'>
+  /** The wish went to this chat, or may have, and the page is still here to show it. */
+  onBegun?: (key: string) => void
 }
 
 const REFUSALS: Record<string, string> = {
@@ -14,13 +16,13 @@ const REFUSALS: Record<string, string> = {
   workspace_overlaps_data_home: 'このフォルダではチャットを開けません。',
 }
 
-/** Write what you want to build; it goes to a new chat on the project, where AI-DLC starts. */
-export function StartPanel({ project, chats }: Props) {
+/** Write what you want to build; it goes to a new chat on the project, where AI-DLC starts. The page stays. */
+export function StartPanel({ project, chats, onBegun }: Props) {
   const field = useId()
   const [wish, setWish] = useState('')
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [draft, setDraft] = useState(false)
+  const [went, setWent] = useState<Begun | null>(null)
   const ready = wish.trim() !== '' && !sending
 
   const begin = async (event: FormEvent) => {
@@ -28,11 +30,13 @@ export function StartPanel({ project, chats }: Props) {
     if (!ready) return
     setSending(true)
     setProblem(null)
-    setDraft(false)
+    setWent(null)
     try {
-      // The words stay in the box. When the dashboard opens the chat this page
-      // goes away; when it does not (a hidden page), nothing is lost.
-      if ((await chats.begin(project, wish)) === 'draft') setDraft(true)
+      const begun = await chats.begin(project, wish)
+      setWent(begun)
+      // Only a wish known to be in the chat leaves the box: of any other, nothing is lost.
+      if (begun.how === 'sent') setWish('')
+      if (begun.how === 'sent' || begun.how === 'unsure') onBegun?.(begun.key)
     } catch (error) {
       const refused = failure(error)
       setProblem(REFUSALS[refused.code] ?? refused.message)
@@ -54,16 +58,31 @@ export function StartPanel({ project, chats }: Props) {
       />
       <div className="ab-foot">
         <Btn primary type="submit" busy={sending} disabled={wish.trim() === ''}>
-          チャットで始める
+          AI-DLC を始める
         </Btn>
-        <span className="ab-muted">このプロジェクトの新しいチャットに送ります。続きは AI-DLC が質問します。</span>
+        <span className="ab-muted">このプロジェクトの新しいチャットに送ります。「質問には、質問ファイルに書いて答える」と添えます。質問には、この画面の「質問」で答えます。</span>
       </div>
       {problem ? (
         <p className="ab-warn" role="alert">
           チャットを開けませんでした。{problem}
         </p>
       ) : null}
-      {draft ? (
+      {went?.how === 'sent' ? (
+        <p className="ab-notice" role="status">
+          始めました。AI-DLC の動きは「対話」に出ます。質問ができたら「質問」で答えます。
+        </p>
+      ) : null}
+      {went?.how === 'unsure' ? (
+        <p className="ab-warn" role="alert">
+          文が届いたか確かめられませんでした。「対話」で確かめてください。届いていれば、もう一度送らないでください。
+        </p>
+      ) : null}
+      {went?.how === 'unsent' ? (
+        <p className="ab-warn" role="alert">
+          チャットに文を送れませんでした。{went.reason ? `${went.reason} ` : ''}空のチャットが 1 つ残りました。もう一度押すと、新しいチャットで送ります。
+        </p>
+      ) : null}
+      {went?.how === 'draft' ? (
         <p className="ab-warn" role="alert">
           チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。
         </p>

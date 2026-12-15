@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
-import { setApi } from './host'
+import { embeds, setApi } from './host'
 import { FILE, FILES, SETUP, answered } from './sample'
 
 const PROJECT = '/work/demo'
@@ -117,6 +117,37 @@ describe('answering from the page', () => {
     await waitFor(() => expect(within(card(title)).getByText('回答済み')).toBeTruthy())
     await act(async () => older.send(FILE)) // the file as it was before the answer
     expect(within(card(title)).getByText('回答済み')).toBeTruthy()
+  })
+
+  it('reads the questions again when a turn of a chat ends, and keeps what is being picked', async () => {
+    const backend = fakeBackend()
+    let lists = 0
+    const older = backend.get.getMockImplementation()!
+    backend.get.mockImplementation(async (path: string) => {
+      if (path === '/api/chat/slots') return [{ key: 'chat-1', project: PROJECT }]
+      // AI-DLC wrote one more question into each file while its turn ran.
+      if (path === LIST && ++lists > 1) return { project: PROJECT, files: FILES.map((file) => ({ ...file, total: file.total + 1, unanswered: file.unanswered + 1 })) }
+      return older(path)
+    })
+    setApi(backend)
+    render(<App />)
+    const question = () => within(card('見本の設定ファイルはこの形でよいですか？'))
+    await waitFor(() => question())
+    fireEvent.click(question().getByRole('radio', { name: /変えたい/ })) // picked, not saved
+
+    fireEvent.click(screen.getByRole('tab', { name: '対話' }))
+    await waitFor(() => expect(embeds.has('chat-1')).toBe(true))
+    const asked = (path: string) => backend.get.mock.calls.filter(([one]) => one === path).length
+    act(() => embeds.get('chat-1')!.read({ at: 1, running: true }))
+    await act(async () => {})
+    expect([asked(LIST), asked(READ)]).toEqual([1, 1]) // a turn that runs has written nothing yet
+
+    act(() => embeds.get('chat-1')!.read({ at: 2, running: false }))
+    await waitFor(() => expect(screen.getByText('未回答 4 件')).toBeTruthy())
+    await waitFor(() => expect([asked(LIST), asked(READ)]).toEqual([2, 2]))
+    fireEvent.click(screen.getByRole('tab', { name: '質問' })) // back to the questions: the pick is as it was left
+    expect((question().getByRole('radio', { name: /変えたい/ }) as HTMLInputElement).checked).toBe(true)
+    expect(backend.post).not.toHaveBeenCalled()
   })
 
   it('says so when the project has no AI-DLC records yet', async () => {
