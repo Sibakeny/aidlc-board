@@ -1,13 +1,16 @@
 """The check that a request came through the Kiro Crew gateway."""
+import base64
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import proxy_auth  # noqa: E402
+from deep_json import TooDeep  # noqa: E402
 from signing import SECRET, encode_claim, gateway_headers  # noqa: E402
 
 METHOD, TARGET, BODY = "POST", "/api/questions/answer?x=%E3%81%82", b'{"a":1}'
@@ -133,6 +136,16 @@ class CallerTest(unittest.TestCase):
                 self.assertIsNone(proxy_auth._claim(encode_claim(claim)))
         self.assertIsNone(proxy_auth._claim("not base64 json"))
         self.assertEqual(proxy_auth._claim(encode_claim(good)), good)
+
+    def test_a_claim_nested_too_deep_to_read_names_nobody(self):
+        good = {"issuedAt": NOW, "kind": "owner-session", "ownerId": "o", "requestId": "a" * 32, "version": 1}
+        # As deep as a header may be long: whatever this Python makes of it, it is no claim.
+        deep = base64.urlsafe_b64encode(b"[" * 3000).decode("ascii").rstrip("=")
+        self.assertLessEqual(len(deep), proxy_auth.MAX_HEADER_LENGTH)
+        self.assertIsNone(proxy_auth._claim(deep))
+        # A Python that gives up on such text gives no claim, and no error that would become a 500.
+        with mock.patch.object(proxy_auth, "json", TooDeep):
+            self.assertIsNone(proxy_auth._claim(encode_claim(good)))
 
 
 if __name__ == "__main__":

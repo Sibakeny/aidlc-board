@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
+from deep_json import DEEP, TooDeep  # noqa: E402
 from fake_aidlc import (  # noqa: E402
     APPLY,
     PLAN,
@@ -93,6 +94,14 @@ class ReadStateTest(unittest.TestCase):
                 self.assertEqual(state["scope"], {"value": None, "source": ""})
                 self.assertEqual(state["models"]["preset"], "minimal")  # the readable part still counts
                 self.assertIs(state["installed"], True)  # the other answer names the harness
+
+    def test_output_nested_too_deep_to_read_is_named_too(self):
+        good = answers_for("chosen")
+        answers = {"version": good["version --json"], "flags": DEEP, "models": good["config models --show --json"]}
+        self.assertEqual(aidlc_cli.read_state(answers)["problems"], ["flags"])  # whatever this Python makes of it
+        # A Python that gives up on such text: every answer is then one that cannot be read, and none becomes an error.
+        with mock.patch.object(aidlc_cli, "json", TooDeep):
+            self.assertIsNone(aidlc_cli._object(good["version --json"]))
 
     def test_whether_ai_dlc_is_set_up_is_unknown_when_no_answer_says(self):
         version = answers_for("chosen")["version --json"]

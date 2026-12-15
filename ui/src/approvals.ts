@@ -23,7 +23,14 @@ export interface Reply {
   /** Which chat the message is for, where not every chat of the project will do: said where there are chats to choose from. */
   where?: string
   /** What to do where no chat of the project will do: said whatever chats there are. */
-  elsewhere?: string
+  elsewhere?: Typed
+}
+
+/** A sentence with something to type in it. What is typed is shown as one piece: a line never ends inside it. */
+export interface Typed {
+  before: string
+  typed: string
+  after: string
 }
 
 /**
@@ -49,7 +56,7 @@ export const CONTINUE: Reply = {
   words: 'AI-DLC の続きをお願いします。',
   wordsNeeded: false,
   where: '送り先は、この作業で AI-DLC を動かしていたチャットにしてください。',
-  elsewhere: '新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。',
+  elsewhere: { before: '新しいチャットで続けるときは、そこで「', typed: '/aidlc --resume', after: '」と打ちます。' },
 }
 
 /** AI-DLC's three ways to answer, by its own labels, in the page's words. The first is the one this page is made for. */

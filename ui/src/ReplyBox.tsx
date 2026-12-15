@@ -191,7 +191,13 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
               {(list.length > 1 && reply.where) || reply.elsewhere ? (
                 <p className="ab-muted">
                   {list.length > 1 ? reply.where : null}
-                  {reply.elsewhere}
+                  {reply.elsewhere ? (
+                    <>
+                      {reply.elsewhere.before}
+                      <code className="ab-typed">{reply.elsewhere.typed}</code>
+                      {reply.elsewhere.after}
+                    </>
+                  ) : null}
                 </p>
               ) : null}
               <label className="ab-note">

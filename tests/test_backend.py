@@ -19,6 +19,7 @@ MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
 from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded, unhurried  # noqa: E402
 from project import DOCUMENTS, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, REQUIREMENTS, SampleProject  # noqa: E402
+from deep_json import DEEP, TooDeep  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
 
@@ -97,6 +98,27 @@ class BasicsTest(BackendCase):
         self.assertEqual(self.call("POST", "/api/progress", {})[0], 405)
         self.assertEqual(self.call("POST", "/api/approvals", {})[0], 405)
         self.assertEqual(self.call("GET", "/api/setup/install")[0], 405)
+
+
+class DeepJsonTest(BackendCase):
+    """A body nested deeper than this Python follows is refused as a bad request: it is not answered with a 500."""
+
+    POSTS = ("/api/questions/answer", "/api/setup/choices", "/api/setup/install")
+
+    def test_a_deep_body_is_400_whatever_this_python_makes_of_it(self):
+        self.assertLess(len(DEEP), self.server_module.MAX_BODY_BYTES)  # it is read, not turned away for its size
+        for target in self.POSTS:
+            with self.subTest(target=target):
+                status, body = self.call("POST", target, DEEP.encode("utf-8"))
+                self.assertEqual((status, body["error"]), (400, "bad_request"))
+
+    def test_json_this_python_cannot_follow_is_not_json(self):
+        with mock.patch.object(self.server_module, "json", TooDeep):
+            for read in (self.server_module._answer_request, self.server_module._choices_request):
+                with self.subTest(read=read.__name__):
+                    with self.assertRaises(self.server_module.Refused) as refused:
+                        read(b"[]")
+                    self.assertEqual((refused.exception.status, refused.exception.code), (400, "bad_request"))
 
 
 class GatewayOnlyTest(BackendCase):

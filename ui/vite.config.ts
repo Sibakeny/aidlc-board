@@ -13,7 +13,7 @@ export default defineConfig({
     rollupOptions: {
       external: [
         'react', 'react-dom', 'react/jsx-runtime',
-        '@kirocrew/app-sdk', '@kirocrew/app-sdk/ui', 'lucide-react',
+        '@kirocrew/app-sdk', '@kirocrew/app-sdk/ui',
       ],
     },
   },

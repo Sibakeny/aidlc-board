@@ -196,7 +196,7 @@ def _answer_request(body: bytes) -> dict:
     """The fields of an answer request, each in the one shape it may have."""
     try:
         data = json.loads(body.decode("utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):  # nested deeper than this Python follows: not read either
         raise Refused(400, "bad_request", "the request is not JSON") from None
     if not isinstance(data, dict):
         raise Refused(400, "bad_request", "the request is not a JSON object")
@@ -221,7 +221,7 @@ def _choices_request(body: bytes) -> tuple[str, dict]:
     """The project and the choices of a request. Whether a value is on its list is aidlc_cli's to say."""
     try:
         data = json.loads(body.decode("utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):  # nested deeper than this Python follows: not read either
         raise Refused(400, "bad_request", "the request is not JSON") from None
     if not isinstance(data, dict) or not isinstance(data.get("project"), str) or not data["project"]:
         raise Refused(400, "bad_request", "the request is a JSON object with the project as text")

@@ -543,12 +543,12 @@ class LongLinesTest(unittest.TestCase):
     blanks again from every place in it.
     """
 
-    LIMIT = 2.0  # seconds
+    LIMIT = 2.0  # seconds of this process's own work: a machine that is busy elsewhere does not count
 
     def quick(self, text):
-        begun = time.perf_counter()
+        begun = time.process_time()
         read = progress.read(text)
-        self.assertLess(time.perf_counter() - begun, self.LIMIT)
+        self.assertLess(time.process_time() - begun, self.LIMIT)
         return read
 
     def test_a_phase_heading_of_blanks(self):

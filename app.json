@@ -5,12 +5,6 @@
   "description": "AI-DLC の質問と承認に画面で答え、進みぐあい・文書・対話を見て、設定を選び、作りたいものから始める。",
   "author": "dev",
   "iconPath": "assets/icon.png",
-  "agents": [
-    "agents/sample-agent.json"
-  ],
-  "skills": [
-    "skills/sample-skill"
-  ],
   "tags": [],
   "permissions": {
     "api": [
