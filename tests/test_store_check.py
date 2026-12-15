@@ -1,6 +1,7 @@
 """The parts of scripts/store_check.py that need no network."""
 import importlib.util
 import json
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -43,6 +44,12 @@ class StoreCheckTest(unittest.TestCase):
 
     def test_a_key_that_came_or_went_is_a_change(self):
         self.assertEqual(store_check.changed_keys({"a": 1, "b": 2, "c": 3}, {"a": 1, "b": 4, "d": 5}), ["b", "c", "d"])
+
+    def test_a_failed_run_shows_its_reason_and_not_only_its_last_line(self):
+        said = "error: the minimum version is not out yet\nFAILED: 1 error(s)\n"
+        failed = store_check.outcome(subprocess.CompletedProcess([], 1, said, ""))
+        self.assertIn("not out yet", failed)
+        self.assertEqual(store_check.outcome(subprocess.CompletedProcess([], 0, "one\nOK\n", "")), "OK")
 
 
 if __name__ == "__main__":

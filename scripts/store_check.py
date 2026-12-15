@@ -10,6 +10,7 @@ Needs network, git, and Python 3.12 or later. Not part of scripts/check.sh: it r
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -91,9 +92,10 @@ def must(args: list, cwd: Path) -> str:
     return done.stdout
 
 
-def last_line(done: subprocess.CompletedProcess) -> str:
+def outcome(done: subprocess.CompletedProcess) -> str:
+    """The last line of a run that passed. Of one that failed, the last few: the reason stands above the closing line."""
     lines = (done.stdout + done.stderr).strip().splitlines()
-    return lines[-1] if lines else ""
+    return "\n        ".join(lines[-8:]) if done.returncode else "".join(lines[-1:])
 
 
 def main(argv: list[str]) -> int:
@@ -111,6 +113,9 @@ def main(argv: list[str]) -> int:
         if row is None:
             sys.exit(f"stopped: the catalog does not list {APP}")
         url, old = row["source"]["url"], row["source"]["ref"]
+        # Read from another repository: an address and a commit, and nothing git could take for something else.
+        if not url.startswith("https://") or not re.fullmatch(r"[0-9a-f]{40}", old):
+            sys.exit(f"stopped: the catalog's entry is not an https address and a commit: {url} {old}")
 
         # From GitHub and not from this folder: the store installs what is there.
         must(["git", "clone", "-q", url, app], work)
@@ -149,12 +154,12 @@ def main(argv: list[str]) -> int:
         ):
             done = run([python, *args], catalog)
             about_us = [line for line in done.stdout.splitlines() if "warning" in line and APP in line]
-            report.check(what, done.returncode == 0 and not about_us, "; ".join(about_us) or last_line(done))
+            report.check(what, done.returncode == 0 and not about_us, "; ".join(about_us) or outcome(done))
         touched = json.loads(must([python, "tools/changed_entries.py", "--base", work / "base.json", "--head", registry], catalog))
         report.check("no other app's entry changes", [t["name"] for t in touched] == [APP])
         done = run([python, "-c", BAKE, registry, APP], catalog)
         if done.returncode:
-            report.check("the store entry builds", False, last_line(done))
+            report.check("the store entry builds", False, outcome(done))
         else:
             built = json.loads(done.stdout.splitlines()[-1])
             said = built["errors"] + built["warnings"]
@@ -166,6 +171,8 @@ def main(argv: list[str]) -> int:
             report.check("the icon, the hero and every screenshot are in it", whole, art)
 
         print("\nTo read (no program can judge these):")
+        tags = must(["git", "tag", "--points-at", new], app).split()
+        print(f"- tag on the commit: {', '.join(tags) or 'none'}")
         print(f"- app.json changed in: {', '.join(changed_keys(was, now))}")
         for key in ("permissions", "backend", "setup", "dependencies", "minKiroCrewVersion"):
             print(f"  {key}: {'CHANGED' if was.get(key) != now.get(key) else 'same'}")
