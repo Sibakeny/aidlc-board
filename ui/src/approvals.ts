@@ -33,6 +33,12 @@ export const ANSWER_WAY = "質問には、質問ファイルに直接書いて�
 /** What tells AI-DLC, which waits for such a word, that the answers are in the file. */
 export const ANSWERS_WRITTEN = '質問ファイルに答えを書きました。ファイルの答えを読んで、続けてください（done）。'
 
+/**
+ * What asks AI-DLC to go on with the work in hand, where it stands still: set aside, or stopped with nothing asked.
+ * AI-DLC reads where the work is from its own records, so the message says no more.
+ */
+export const CONTINUE: Reply = { label: '続きを頼む', words: 'AI-DLC の続きをお願いします。', wordsNeeded: false }
+
 /** AI-DLC's three ways to answer, by its own labels, in the page's words. The first is the one this page is made for. */
 const WAYS: Array<{ choice: string; label: string; means: string }> = [
   { choice: "I'll edit the file", label: 'この画面で答える', means: '質問ファイルに直接書いて答えます' },
@@ -55,10 +61,10 @@ export function staged(stage: string, unit = ''): string {
 /**
  * What to write when asking for changes at an approval of several stages, the first of which is `first`.
  * AI-DLC reads from the person's words which unit and stage to take again; with neither named, the change is to the first stage.
- * Under a document the page writes both into the message itself, which is the easier way.
+ * Under a document the page writes both into the message itself, which is the easier way: the hint names the button that leads there.
  */
 export function togetherHint(first: string): string {
-  return `どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「${stageName(first)}」の直しになります。文書を開いて、その下で頼むと、ユニットと段階が文に入ります。`
+  return `どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「${stageName(first)}」の直しになります。「文書を読む」で開いた文書の下で頼むと、ユニットと段階が文に入ります。`
 }
 
 /** The stages an approval of several is about, in the page's words, for the line under the heading. */

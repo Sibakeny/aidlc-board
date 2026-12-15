@@ -1,5 +1,5 @@
 import { Badge } from '@kirocrew/app-sdk/ui'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
 import type { Chats } from './chats'
 import { InstallOutcome, InstallPanel } from './InstallPanel'
@@ -14,19 +14,32 @@ interface Props {
   chats?: Pick<Chats, 'begin'> | null
   /** A chat was begun from the page, and the page is still here to show it. */
   onBegun?: (key: string) => void
+  /** How AI-DLC is set up, each time that is read or changes; null while it is not known. */
+  onState?: (state: SetupState | null) => void
+  /** Work is in hand: the set-up and the start of new work are put away under one line, to be opened when wanted. */
+  folded?: boolean
 }
 
 /**
  * Asks the backend how AI-DLC is set up in the project, and shows it. Where it
  * is not set up, it can be; where it is, work can start.
  */
-export function SetupPanel({ project, board, chats, onBegun }: Props) {
+export function SetupPanel({ project, board, chats, onBegun, onState, folded = false }: Props) {
   const [state, setState] = useState<SetupState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   /** How the set-up asked for from this page went. */
   const [done, setDone] = useState<Installed | null>(null)
   /** Counts the times the state was asked for again. */
   const [turn, setTurn] = useState(0)
+  /** Whether what is put away is shown. */
+  const [open, setOpen] = useState(false)
+  const body = useId()
+  // The page may hand a new function at any drawing: the state is told when it changes, not when the function does.
+  const tell = useRef(onState)
+  tell.current = onState
+  useEffect(() => {
+    tell.current?.(state)
+  }, [state])
 
   useEffect(() => {
     let current = true
@@ -46,24 +59,42 @@ export function SetupPanel({ project, board, chats, onBegun }: Props) {
     if (answer) setState(answer.state)
   }
 
-  if (problem) {
-    return (
-      <section className="ab-setup" aria-label="AI-DLC のセットアップ">
-        <p role="alert">セットアップの状態を読めませんでした。{problem}</p>
-      </section>
-    )
-  }
+  // The line that stands for what is put away says the few facts that matter while work goes on.
+  const facts = problem
+    ? '状態を読めませんでした'
+    : state === null
+      ? '読んでいます…'
+      : state.installed
+        ? [`スコープ ${state.problems.includes('flags') ? NOT_READ : (state.scope.value ?? NOT_CHOSEN)}`, `モデルの決まり ${state.problems.includes('models') ? NOT_READ : (state.models.preset ?? NOT_CHOSEN)}`].join('・')
+        : ''
   return (
-    <>
-      <SetupStatus state={state}>
-        {state && done ? <InstallOutcome done={done} /> : null}
-        {state?.installed ? <SetupChoices project={project} board={board} state={state} onChanged={setState} /> : null}
-        {state?.installed === false && state.cli.found ? (
-          <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
-        ) : null}
-      </SetupStatus>
-      {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} onBegun={onBegun} /> : null}
-    </>
+    <div className="ab-more" data-folded={folded ? '' : undefined}>
+      {folded ? (
+        <button type="button" className="ab-fold" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+          <span className="ab-fold-name">設定と、新しい作業</span>
+          {facts ? <span className="ab-fold-facts">{facts}</span> : null}
+        </button>
+      ) : null}
+      {/* What is put away stays on the page: a wish half written is there when it is opened again. */}
+      <div id={body} hidden={folded && !open}>
+        {problem ? (
+          <section className="ab-setup" aria-label="AI-DLC のセットアップ">
+            <p role="alert">セットアップの状態を読めませんでした。{problem}</p>
+          </section>
+        ) : (
+          <>
+            <SetupStatus state={state}>
+              {state && done ? <InstallOutcome done={done} /> : null}
+              {state?.installed ? <SetupChoices project={project} board={board} state={state} onChanged={setState} /> : null}
+              {state?.installed === false && state.cli.found ? (
+                <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
+              ) : null}
+            </SetupStatus>
+            {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} onBegun={onBegun} /> : null}
+          </>
+        )}
+      </div>
+    </div>
   )
 }
 

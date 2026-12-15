@@ -318,28 +318,37 @@ function WaitingCard(props: CardProps) {
   }
 }
 
-/** What the work AI-DLC is on waits for the person to do, each with a way to answer in their chat. */
+/**
+ * What the work AI-DLC is on waits for the person to do, each with a way to answer in their chat.
+ * It is read when the page says the work may have moved on (`again`): the button for that is at the top of the page.
+ */
 export function ApprovalsView({ project, board, chats, send, again, onDocuments, onQuestions, onChat, onAnswered, onFound }: Props) {
   const [found, setFound] = useState<Approvals | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
   // An answer that comes back late, after a newer reading began, is dropped.
   const latest = useRef(0)
   // The page may hand a new function at any drawing: a reading does not start again for that.
   const tell = useRef(onFound)
   tell.current = onFound
+  // A reading that ends after the view is gone is of a project no longer shown: nothing is told of it.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const load = useCallback(async () => {
     const turn = ++latest.current
-    setLoading(true)
     setProblem(null)
     try {
       const read = await board.approvals(project)
-      if (turn !== latest.current) return
+      if (turn !== latest.current || !alive.current) return
       setFound(read)
       tell.current?.(read)
     } catch (error) {
-      if (turn !== latest.current) return
+      if (turn !== latest.current || !alive.current) return
       const refused = failure(error)
       if (refused.code === 'not_found') {
         setFound(null) // a project without AI-DLC's records: nothing waits, and the questions list says so already
@@ -348,8 +357,6 @@ export function ApprovalsView({ project, board, chats, send, again, onDocuments,
         // What was read before stays, and with it an answer being written.
         setProblem(refused.message)
       }
-    } finally {
-      if (turn === latest.current) setLoading(false)
     }
   }, [board, project])
 
@@ -357,30 +364,20 @@ export function ApprovalsView({ project, board, chats, send, again, onDocuments,
     void load()
   }, [load, again])
 
-  if (!found && !problem) return null
   // What only needs a word comes first; things of one kind stay in the order they were read in.
   const waiting = (found?.approvals ?? []).map((approval, place) => ({ approval, place })).sort((a, b) => ORDER[a.approval.kind] - ORDER[b.approval.kind] || a.place - b.place).map(({ approval }) => approval)
+  // With nothing that waits there is nothing to draw: the line at the top of the page says whose move it is.
+  if (waiting.length === 0 && !problem) return null
 
   return (
     <section className="ab-approvals" aria-label="あなたを待っているもの">
       <div className="ab-progress-head">
-        <h3 className="ab-progress-title">{found ? (waiting.length ? `あなたを待っているものが ${waiting.length} 件あります` : '今、あなたを待っているものはありません') : 'あなたを待っているもの'}</h3>
-        <Btn busy={loading} onClick={() => void load()}>
-          待っているものを読み直す
-        </Btn>
+        <h3 className="ab-progress-title">{waiting.length ? `あなたを待っているものが ${waiting.length} 件あります` : 'あなたを待っているもの'}</h3>
       </div>
       {problem ? (
         <p className="ab-notice" data-tone="error" role="alert">
           {found ? '待っているものを読み直せませんでした。前に読んだままです。' : '待っているものを読めませんでした。'}
           {problem}
-        </p>
-      ) : null}
-      {found?.work && waiting.length === 0 && onChat ? (
-        <p className="ab-muted">
-          AI-DLC が何をしているかは、「対話」で見られます。{' '}
-          <button type="button" className="ab-link" onClick={onChat}>
-            対話を見る
-          </button>
         </p>
       ) : null}
       {waiting.length ? (

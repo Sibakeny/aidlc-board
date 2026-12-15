@@ -29,7 +29,10 @@ function later<T>() {
   return { promise, send }
 }
 
-/** The view on a backend that gives `answers`, one for each time it is asked; the last one from then on. */
+/**
+ * The view on a backend that gives `answers`, one for each time it is asked; the last one from then on.
+ * `again` tells the view that the work may have moved on, as the page does when its button at the top is pressed.
+ */
 function view(...answers: Array<Progress[] | Error | Promise<Progress[]>>) {
   let asked = 0
   const progress = vi.fn(async (_project: string) => {
@@ -37,8 +40,12 @@ function view(...answers: Array<Progress[] | Error | Promise<Progress[]>>) {
     if (answer instanceof Error) throw answer
     return answer
   })
-  const drawn = render(<ProgressView project={PROJECT} board={{ progress } as unknown as Board} />)
-  return { progress, ...drawn }
+  const onFound = vi.fn()
+  const backend = { progress } as unknown as Board
+  let turn = 0
+  const drawn = render(<ProgressView project={PROJECT} board={backend} again={turn} onFound={onFound} />)
+  const again = () => drawn.rerender(<ProgressView project={PROJECT} board={backend} again={++turn} onFound={onFound} />)
+  return { progress, onFound, again, ...drawn }
 }
 
 const section = () => screen.findByRole('region', { name: '進みぐあい' })
@@ -596,20 +603,13 @@ describe('reading the progress', () => {
     expect(progress).toHaveBeenCalledTimes(2)
   })
 
-  it('reads again when asked, keeps the picked work, and shows what the file says now', async () => {
-    const moved: Progress = { ...OLDER, title: '古い作業（直した）', counts: { planned: 21, completed: 9 } }
-    const { progress } = view(PROGRESS, [NOW, moved])
-    await section()
-    fireEvent.change(screen.getByRole('combobox', { name: '作業を選ぶ' }), { target: { value: 'default/261105-older' } })
-
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
-    expect(await screen.findByRole('heading', { name: '古い作業（直した）' })).toBeTruthy()
-    expect((await section()).textContent).toContain('やる段階 21 のうち 9 が済み') // whatever the backend counted
-    expect(progress.mock.calls).toEqual([[PROJECT], [PROJECT]])
+  it('has no button of its own to read again while it shows the work: the page has one for everything', async () => {
+    view(PROGRESS)
+    expect(within(await section()).queryByRole('button', { name: '読み直す' })).toBeNull()
   })
 
-  it('reads again when the work may have moved on, and keeps the picked work', async () => {
-    const moved: Progress = { ...OLDER, title: '古い作業（直した）' }
+  it('reads again when the work may have moved on, keeps the picked work, and shows what the file says now', async () => {
+    const moved: Progress = { ...OLDER, title: '古い作業（直した）', counts: { planned: 21, completed: 9 } }
     const progress = vi.fn(async (_project: string) => (progress.mock.calls.length === 1 ? PROGRESS : [NOW, moved]))
     const backend = { progress } as unknown as Board
     const draw = (again?: number) => <ProgressView project={PROJECT} board={backend} again={again} />
@@ -622,32 +622,47 @@ describe('reading the progress', () => {
 
     rerender(draw(1))
     expect(await screen.findByRole('heading', { name: '古い作業（直した）' })).toBeTruthy() // the work that was picked, as it is now
+    expect((await section()).textContent).toContain('やる段階 21 のうち 9 が済み') // whatever the backend counted
     expect(progress).toHaveBeenCalledTimes(2)
     rerender(draw(1))
-    await waitFor(() => expect(screen.getByRole('button', { name: '読み直す' }).getAttribute('aria-busy')).toBeNull())
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(progress).toHaveBeenCalledTimes(2)
   })
 
   it('stops showing what it read before when reading again finds no records', async () => {
-    const { container } = view(PROGRESS, refusal(404, 'not_found'))
-    fireEvent.click(within(await section()).getByRole('button', { name: '読み直す' }))
+    const { container, again } = view(PROGRESS, refusal(404, 'not_found'))
+    await section()
+    again()
     await waitFor(() => expect(container.innerHTML).toBe(''))
   })
 
-  it('keeps what is shown while it reads again, and refuses a second press meanwhile', async () => {
+  it('keeps what is shown while it reads again', async () => {
     const slow = later<Progress[]>()
-    const { progress } = view(PROGRESS, slow.promise)
+    const { progress, again } = view(PROGRESS, slow.promise)
     await section()
-    const again = () => screen.getByRole('button', { name: '読み直す' })
-    fireEvent.click(again())
-    await waitFor(() => expect(again().getAttribute('aria-busy')).toBe('true'))
-    fireEvent.click(again())
-    expect(progress).toHaveBeenCalledTimes(2)
+    again()
+    await waitFor(() => expect(progress).toHaveBeenCalledTimes(2))
     expect(screen.getByRole('heading', { name: NOW.title })).toBeTruthy()
 
     slow.send([work({ title: '読み直した答え' })])
     expect(await screen.findByRole('heading', { name: '読み直した答え' })).toBeTruthy()
-    expect(again().getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('tells the page what it read each time, nothing for what could not be read, and nothing once it is gone', async () => {
+    const slow = later<Progress[]>()
+    const { onFound, again, unmount } = view(PROGRESS, refusal(500, 'server_error'), slow.promise)
+    await section()
+    expect(onFound.mock.calls).toEqual([[PROGRESS]])
+
+    again()
+    await screen.findByRole('alert')
+    expect(onFound.mock.calls).toEqual([[PROGRESS], [[]]]) // what was read before is no longer known to be so
+
+    again()
+    unmount() // another project is shown: an answer for this one says nothing about it
+    slow.send([work({ title: '前のプロジェクトの作業' })])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(onFound).toHaveBeenCalledTimes(2)
   })
 
   it('shows nothing of the last project while the next one is read, and starts on its current work', async () => {
@@ -687,7 +702,6 @@ describe('reading the progress', () => {
     expect(screen.getByRole('heading', { name: '今のプロジェクトの作業' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: '前のプロジェクトの作業' })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('button', { name: '読み直す' }).getAttribute('aria-busy')).toBeNull()
   })
 
   it('asks the backend for the project\'s progress and takes the list out of the answer', async () => {

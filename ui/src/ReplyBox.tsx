@@ -1,5 +1,5 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { failure } from './api'
 import { MAX_REPLY_LENGTH, outcome, saysMore, type Reply } from './approvals'
 import { chatName, type Chat, type Chats, type Send } from './chats'
@@ -12,6 +12,8 @@ interface Props {
   send: Send | undefined
   /** What is answered, for the form's name: `<name>への答え`. */
   name: string
+  /** The form's whole name, where what is sent is not an answer. */
+  called?: string
   /** The answers to offer, each a button; the first is the one made to stand out. */
   options: Reply[]
   /** What comes before the answers on their row, such as a way to read first. */
@@ -37,7 +39,8 @@ function target(found: Chat[], current: string | null, begun: string | null): st
  * The answers to something that waits, and the sending of one: the message is written here,
  * read by the person, and sent to one of their chats on the project as their own message.
  */
-export function ReplyBox({ project, chats, send, name, options, before, quiet = false, sent, onAnswered }: Props) {
+export function ReplyBox({ project, chats, send, name, called, options, before, quiet = false, sent, onAnswered }: Props) {
+  const hint = useId()
   // The answer being written, when one is.
   const [reply, setReply] = useState<Reply | null>(null)
   const [message, setMessage] = useState('')
@@ -156,7 +159,7 @@ export function ReplyBox({ project, chats, send, name, options, before, quiet = 
       </div>
       {able ? null : <p className="ab-muted">この版の Kiro Crew では、ここから答えを送れません。AI-DLC を動かしているチャットで答えてください。</p>}
       {reply && able ? (
-        <form className="ab-reply" aria-label={`${name}への答え`} onSubmit={(event) => void submit(event)}>
+        <form className="ab-reply" aria-label={called ?? `${name}への答え`} onSubmit={(event) => void submit(event)}>
           {list === null ? (
             busy ? <p className="ab-muted">チャットを読んでいます…</p> : null
           ) : list.length === 0 ? (
@@ -183,9 +186,21 @@ export function ReplyBox({ project, chats, send, name, options, before, quiet = 
               )}
               <label className="ab-note">
                 チャットへ送る文（あなたの文として送ります。書き足したり、書きかえたりできます）
-                <textarea ref={box} rows={4} maxLength={MAX_REPLY_LENGTH} value={message} onChange={(event) => setMessage(event.target.value)} />
+                {/* What is still to be written is said to whoever is in the box, not only shown under it. */}
+                <textarea
+                  ref={box}
+                  rows={4}
+                  maxLength={MAX_REPLY_LENGTH}
+                  value={message}
+                  aria-describedby={reply.wordsNeeded && !saysMore(message, reply) ? hint : undefined}
+                  onChange={(event) => setMessage(event.target.value)}
+                />
               </label>
-              {reply.wordsNeeded && !saysMore(message, reply) ? <p className="ab-muted">{reply.hint ?? '何を直してほしいかを、文に書き足してください。'}</p> : null}
+              {reply.wordsNeeded && !saysMore(message, reply) ? (
+                <p className="ab-muted" id={hint}>
+                  {reply.hint ?? '何を直してほしいかを、文に書き足してください。'}
+                </p>
+              ) : null}
               <div className="ab-foot">
                 <Btn type="submit" primary busy={busy} disabled={!complete}>
                   チャットへ送る

@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SetupPanel, SetupStatus } from '../src/SetupPanel'
 import type { Board } from '../src/api'
 import { SETUP } from './sample'
@@ -82,5 +82,56 @@ describe('the setup state', () => {
     const board = { setup: async () => Promise.reject(refused) } as unknown as Board
     render(<SetupPanel project="/work/demo" board={board} />)
     expect((await screen.findByRole('alert')).textContent).toMatch('本人だけ')
+  })
+
+  it('tells the page the state each time it is read, and that it is not known while it is not', async () => {
+    const onState = vi.fn()
+    const board = { setup: async () => SETUP.chosen } as unknown as Board
+    render(<SetupPanel project="/work/demo" board={board} onState={onState} />)
+    await screen.findByText('導入済み')
+    expect(onState.mock.calls).toEqual([[null], [SETUP.chosen]])
+  })
+})
+
+describe('the set-up put away while work is in hand', () => {
+  const fold = () => screen.getByRole('button', { name: /^設定と、新しい作業/ })
+
+  it('is one line with the scope and the model preset, opened and closed by a press, and has no such line otherwise', async () => {
+    const board = { setup: async () => SETUP.chosen } as unknown as Board
+    const { rerender } = render(<SetupPanel project="/work/demo" board={board} folded />)
+    await waitFor(() => expect(fold().textContent).toBe('設定と、新しい作業スコープ poc・モデルの決まり minimal'))
+    const body = document.getElementById(fold().getAttribute('aria-controls') as string) as HTMLElement
+    expect([fold().getAttribute('aria-expanded'), body.hidden]).toEqual(['false', true])
+    expect(screen.queryByRole('region', { name: 'AI-DLC のセットアップ' })).toBeNull() // put away, though read
+
+    fireEvent.click(fold())
+    expect([fold().getAttribute('aria-expanded'), body.hidden]).toEqual(['true', false])
+    expect(within(screen.getByRole('region', { name: 'AI-DLC のセットアップ' })).getByText('導入済み')).toBeTruthy()
+    fireEvent.click(fold())
+    expect(body.hidden).toBe(true)
+
+    rerender(<SetupPanel project="/work/demo" board={board} />) // no work in hand any more: nothing is put away
+    expect(screen.queryByRole('button', { name: /^設定と、新しい作業/ })).toBeNull()
+    expect(body.hidden).toBe(false)
+  })
+
+  it('says on its line what is not chosen, what could not be read, and that the state is still being read', async () => {
+    const slow = { setup: () => new Promise<never>(() => {}) } as unknown as Board
+    render(<SetupPanel project="/work/demo" board={slow} folded />)
+    expect(fold().textContent).toBe('設定と、新しい作業読んでいます…')
+    cleanup()
+
+    render(<SetupPanel project="/work/demo" board={{ setup: async () => SETUP.fresh } as unknown as Board} folded />)
+    await waitFor(() => expect(fold().textContent).toBe('設定と、新しい作業スコープ 決めていません・モデルの決まり 決めていません'))
+    cleanup()
+
+    const unread = { ...SETUP.chosen, problems: ['flags', 'models'] }
+    render(<SetupPanel project="/work/demo" board={{ setup: async () => unread } as unknown as Board} folded />)
+    await waitFor(() => expect(fold().textContent).toBe('設定と、新しい作業スコープ 読めませんでした・モデルの決まり 読めませんでした'))
+    cleanup()
+
+    const refused = Object.assign(new Error('API 500'), { status: 500, body: JSON.stringify({ error: 'server_error', message: 'x' }) })
+    render(<SetupPanel project="/work/demo" board={{ setup: async () => Promise.reject(refused) } as unknown as Board} folded />)
+    await waitFor(() => expect(fold().textContent).toBe('設定と、新しい作業状態を読めませんでした')) // a failure is not hidden behind the line
   })
 })

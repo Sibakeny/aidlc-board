@@ -37,21 +37,26 @@ function view(read: Approvals | Error, { withSend = true }: { withSend?: boolean
   const fake = { list: vi.fn(async (_project: string) => [chat('a')]), begun: vi.fn((_project: string) => null), answered: vi.fn() }
   const send = vi.fn(async (_key: string, _message: string): ReturnType<Send> => ({ status: 'dispatched' }) as never)
   const on = { documents: vi.fn(), questions: vi.fn(), chat: vi.fn(), answered: vi.fn(), found: vi.fn() }
-  const drawn = render(
+  const backend = { approvals } as unknown as Board
+  const draw = (again: number) => (
     <ApprovalsView
       project={PROJECT}
-      board={{ approvals } as unknown as Board}
+      board={backend}
       chats={fake}
       send={withSend ? send : undefined}
-      again={0}
+      again={again}
       onDocuments={on.documents}
       onQuestions={on.questions}
       onChat={on.chat}
       onAnswered={on.answered}
       onFound={on.found}
-    />,
+    />
   )
-  return { approvals, send, list: fake.list, on, ...drawn }
+  let turn = 0
+  const drawn = render(draw(turn))
+  /** The page says the work may have moved on: what waits is read again. */
+  const again = () => drawn.rerender(draw(++turn))
+  return { approvals, send, list: fake.list, on, again, ...drawn }
 }
 
 const card = (name: string) => screen.findByRole('article', { name })
@@ -282,7 +287,7 @@ describe('a question AI-DLC asked in the chat', () => {
       expect(within(found).getByRole('button', { name: 'まとめをたたむ' })).toBeTruthy()
       // AI-DLC wrote the summary again: what waits is read again.
       shown.approvals.mockImplementation(async () => ({ ...WAITING.summary, approvals: [{ ...SUMMARY, summary: `${SUMMARY.summary}\n- 追加: 書き直した` }] }))
-      fireEvent.click(screen.getByRole('button', { name: '待っているものを読み直す' }))
+      shown.again()
       const summary = () => within(screen.getByRole('article', { name: approvalTitle(SUMMARY) })).getByRole('group', { name: '答えのまとめ' })
       await waitFor(() => expect(summary().textContent).toContain('書き直した'))
       expect(state(summary())).toEqual([true, '320px'])
@@ -452,23 +457,6 @@ describe('a stage that waits for approval', () => {
     const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: [{ ...plan, units: [] }] })
     press(await card('コードの計画の承認'), '文書を読む')
     expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: '', name: 'code-generation-plan', label: '計画の文書' }]])
-  })
-})
-
-describe('nothing that waits', () => {
-  it('says where to see what AI-DLC is doing', async () => {
-    const { on } = view({ ...WAITING.one, approvals: [] })
-    const shown = await screen.findByRole('region', { name: 'あなたを待っているもの' })
-    expect(shown.querySelector('.ab-progress-title')?.textContent).toBe('今、あなたを待っているものはありません')
-    expect(shown.textContent).toContain('AI-DLC が何をしているかは、「対話」で見られます。')
-    fireEvent.click(within(shown).getByRole('button', { name: '対話を見る' }))
-    expect(on.chat).toHaveBeenCalledTimes(1)
-  })
-
-  it('says nothing of AI-DLC where it is on no piece of work', async () => {
-    view({ work: null, way: null, approvals: [] })
-    const shown = await screen.findByRole('region', { name: 'あなたを待っているもの' })
-    expect(shown.textContent).not.toContain('対話')
   })
 })
 

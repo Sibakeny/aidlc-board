@@ -11,10 +11,12 @@ interface Props {
   again?: number
   /** The file another part of the page asks to see, a new object for each asking. */
   open?: { path: string } | null
+  /** How many questions have no answer, each time that changes. */
+  onCount?: (unanswered: number) => void
 }
 
 /** The project's question files on the left, the chosen file's questions as cards on the right. */
-export function QuestionsView({ project, board, again = 0, open = null }: Props) {
+export function QuestionsView({ project, board, again = 0, open = null, onCount }: Props) {
   const [files, setFiles] = useState<FileSummary[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [file, setFile] = useState<QuestionFile | null>(null)
@@ -117,6 +119,12 @@ export function QuestionsView({ project, board, again = 0, open = null }: Props)
   }
 
   const waiting = (files ?? []).reduce((sum, entry) => sum + entry.unanswered, 0)
+  // The page may hand a new function at any drawing: the number is told when it changes, not when the function does.
+  const tell = useRef(onCount)
+  tell.current = onCount
+  useEffect(() => {
+    tell.current?.(waiting)
+  }, [waiting])
 
   return (
     <>
