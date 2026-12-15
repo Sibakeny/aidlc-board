@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -467,6 +468,106 @@ class RecordsTest(unittest.TestCase):
                     records.progress_records(bad)
             os.rename(project.records / "spaces", project.records / "spaces-gone")
             self.assertEqual(records.progress_records(str(project.path)), [])  # an aidlc folder with no work in it yet
+
+
+class LineReadingTest(unittest.TestCase):
+    """Headings and fields, line by line: what each kind of line is read as, at its edges."""
+
+    def test_a_section_heading_is_its_words_without_the_blanks_around_them(self):
+        for line, words in (
+            ("## Stage Progress", "Stage Progress"),
+            ("##   Stage Progress  \t", "Stage Progress"),
+            ("## a  b", "a  b"),
+            ("## \tname", "\tname"),  # only spaces come off the front
+            ("## ", ""),
+            ("##    ", ""),
+            ("## \t", ""),
+            ("##", None),
+            ("##name", None),
+            ("### name", None),
+            (" ## name", None),
+            ("# name", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(progress._heading(line), words)
+
+    def test_a_phase_heading_is_the_name_before_the_word(self):
+        for line, name in (
+            ("### INCEPTION PHASE", "INCEPTION"),
+            ("###   INCEPTION   PHASE  ", "INCEPTION"),
+            ("### INCEPTION\tPHASE\t", "INCEPTION"),
+            ("### A B PHASE", "A B"),
+            ("### A PHASE PHASE", "A PHASE"),
+            ("###  PHASE", ""),  # a space after the marks and a blank before the word, with no name between
+            ("### \tPHASE", ""),
+            ("### PHASE", None),  # one space cannot be both
+            ("### INCEPTIONPHASE", None),
+            ("###INCEPTION PHASE", None),
+            ("### INCEPTION PHASES", None),
+            ("### INCEPTION phase", None),
+            ("### INCEPTION PHASE x", None),
+            ("## INCEPTION PHASE", None),
+            ("#### INCEPTION PHASE", None),
+            ("###", None),
+            ("### ", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(progress._phase(line), name)
+
+    def test_a_field_is_its_name_and_its_value(self):
+        for line, field in (
+            ("- **Project**: demo", ("Project", "demo")),
+            ("- **Project**:demo", ("Project", "demo")),
+            ("- **Project**: \t demo  \t", ("Project", "demo")),
+            ("- **Project**:", ("Project", "")),
+            ("- **Project**:   ", ("Project", "")),
+            ("- **a**:b**:c", ("a", "b**:c")),  # the name ends at the first such mark
+            ("- ***a**: v", ("*a", "v")),
+            ("- **a b**: v w", ("a b", "v w")),
+            ("- ****: v", None),  # a name is one character or more
+            ("- **Project** demo", None),
+            ("**Project**: demo", None),
+            ("-  **Project**: demo", None),
+            ("- *Project*: demo", None),
+            ("- **Project", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(progress._field(line), field)
+
+
+class LongLinesTest(unittest.TestCase):
+    """The time to read a state file grows with its length, whatever is in it: one long line does not keep the backend busy.
+
+    Each of these files took more than five seconds, and far longer when
+    made longer, while its lines were read with patterns that try a run of
+    blanks again from every place in it.
+    """
+
+    LIMIT = 2.0  # seconds
+
+    def quick(self, text):
+        begun = time.perf_counter()
+        read = progress.read(text)
+        self.assertLess(time.perf_counter() - begun, self.LIMIT)
+        return read
+
+    def test_a_phase_heading_of_blanks(self):
+        read = self.quick("## Stage Progress\n### " + " " * 2500 + "x\n- [x] workspace-detection — EXECUTE\n")
+        self.assertEqual([(stage["phase"], stage["name"]) for stage in read["stages"]], [("", "workspace-detection")])
+        named = self.quick("## Stage Progress\n###" + " " * 200_000 + "INCEPTION" + " " * 200_000 + "PHASE" + " " * 200_000 + "\n- [x] workspace-detection — EXECUTE\n")
+        self.assertEqual([(stage["phase"], stage["name"]) for stage in named["stages"]], [("inception", "workspace-detection")])
+
+    def test_a_section_heading_of_blanks(self):
+        blanks = " " * 40_000
+        read = self.quick("## Stage Progress" + blanks + "x" + blanks + "\n- [x] workspace-detection — EXECUTE\n")
+        self.assertEqual(read["stages"], [])  # the heading names another section
+        read = self.quick("##" + blanks + "Stage Progress" + blanks + "\n- [x] workspace-detection — EXECUTE\n")
+        self.assertEqual([stage["name"] for stage in read["stages"]], ["workspace-detection"])
+
+    def test_a_field_of_blanks(self):
+        blanks = " " * 40_000
+        read = self.quick("## Project Information\n- **Project**:" + blanks + "demo" + blanks + "app" + blanks + "\n")
+        self.assertEqual(read["title"], ("demo" + blanks + "app")[: progress.MAX_TITLE_LENGTH])
 
 
 if __name__ == "__main__":

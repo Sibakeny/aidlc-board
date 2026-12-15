@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 
 QUESTION = "question"
@@ -45,11 +45,13 @@ OTHER = "X"
 MAX_NOTE_LENGTH = 2000
 
 _LINE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+\Z")
-_SECTION = re.compile(r"^## (?P<title>.+?)\s*\Z")
+# Headings and option lines are read with `_section`, `_letter_option` and
+# `_dash_option`, not with patterns: a pattern that may give up blanks to what
+# follows them (such as `(.+?)\s*`) tries a long run of blanks again from every
+# place in it, and one very long line would keep the backend busy for hours.
 _ANY_TOP_HEADING = re.compile(r"^#{1,2} ")
 _NUMBERED = re.compile(r"^Q(?P<number>\d+)\.\s*(?:\[(?P<tag>[^\]]*)\]\s*)?(?P<title>.*)\Z")
-_LETTER_OPTION = re.compile(r"^(?P<key>[A-Z])\. (?P<text>.+?)\s*\Z")
-_DASH_OPTION = re.compile(r"^- (?P<text>.+?)\s*\Z")
+_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _ANSWER = re.compile(r"^\[Answer\]:(?P<value>[^\r\n]*)(?P<eol>\r\n|\n|\r|)\Z")
 # A `[Title Case Name]: value` line AI-DLC writes beside the answer, such as
 # `[Approval Fingerprint]: sha256:…`. A Markdown link reference is not one: its
@@ -230,13 +232,14 @@ def _sections(lines: list[str]) -> list[tuple[int, int]]:
     starts: list[int] = []
     bounds: list[int] = []
     for index in _outside_fences(lines, 0, len(lines)):
-        if _SECTION.match(lines[index]):
-            starts.append(index)
+        if _section(lines[index]) is not None:
+            starts.append(len(bounds))
             bounds.append(index)
         elif _ANY_TOP_HEADING.match(lines[index]):
             bounds.append(index)
     bounds.append(len(lines))
-    return [(start, next(b for b in bounds if b > start)) for start in starts]
+    # A section ends at the next heading of its level or above, whichever kind that is.
+    return [(bounds[place], bounds[place + 1]) for place in starts]
 
 
 def _outside_fences(lines: list[str], start: int, end: int) -> list[int]:
@@ -272,7 +275,7 @@ def _item(
     answer_line = answer_lines[0]
     answer = _ANSWER.match(lines[answer_line]).group("value").strip()
 
-    heading = _SECTION.match(lines[start]).group("title")
+    heading = _section(lines[start])
     numbered = _NUMBERED.match(heading)
     before_answer = [i for i in body if i < answer_line]
 
@@ -284,10 +287,10 @@ def _item(
     else:
         kind = QUESTION if numbered else CONFIRMATION
         if not numbered:
-            option_lines = _trailing_run(lines, before_answer, _DASH_OPTION)
+            option_lines = _trailing_run(lines, before_answer, _dash_option)
             options = tuple(
                 Option(text, text)
-                for text in (_DASH_OPTION.match(lines[i]).group("text") for i in option_lines)
+                for text in (_dash_option(lines[i]) for i in option_lines)
             )
         if not option_lines:
             option_lines = _lettered_options(lines, before_answer)
@@ -295,8 +298,7 @@ def _item(
             ends = option_lines[1:] + [answer_line]
             options = tuple(
                 Option(
-                    _LETTER_OPTION.match(lines[i]).group("key"),
-                    _LETTER_OPTION.match(lines[i]).group("text"),
+                    *_letter_option(lines[i]),
                     "".join(lines[i + 1 : stop]).strip(),
                 )
                 for i, stop in zip(option_lines, ends)
@@ -346,14 +348,15 @@ def _lettered_options(lines: list[str], before_answer: list[int]) -> list[int]:
     of the option above it.
     """
     lettered = [
-        (i, _LETTER_OPTION.match(lines[i]).group("key"))
-        for i in before_answer
-        if _LETTER_OPTION.match(lines[i])
+        (i, option[0])
+        for i, option in ((i, _letter_option(lines[i])) for i in before_answer)
+        if option
     ]
     starts = [n for n, (_, key) in enumerate(lettered) if key == "A"]
     if not starts:
         return []
-    followed_by_b = [n for n in starts if any(key == "B" for _, key in lettered[n + 1 :])]
+    last_b = max((n for n, (_, key) in enumerate(lettered) if key == "B"), default=-1)
+    followed_by_b = [n for n in starts if n < last_b]
     first = (followed_by_b or starts)[-1]
     kept = [lettered[first][0]]
     last = "A"
@@ -366,7 +369,7 @@ def _lettered_options(lines: list[str], before_answer: list[int]) -> list[int]:
     return kept
 
 
-def _trailing_run(lines: list[str], before_answer: list[int], option: re.Pattern[str]) -> list[int]:
+def _trailing_run(lines: list[str], before_answer: list[int], option: Callable[[str], object]) -> list[int]:
     """The last run of option lines right above the answer line.
 
     Blank lines between the run and the answer are skipped. An indented line
@@ -378,7 +381,7 @@ def _trailing_run(lines: list[str], before_answer: list[int], option: re.Pattern
         if not line.strip():
             if run:
                 break
-        elif option.match(line):
+        elif option(line) is not None:
             run.append(index)
         elif line[0] not in " \t":
             break
@@ -405,6 +408,36 @@ def _selected(lettered: bool, options: tuple[Option, ...], answer: str) -> tuple
         if option.key.casefold() == plain:
             return (option.key,), ""
     return (), answer
+
+
+def _words(rest: str) -> str | None:
+    """What a line says after its mark, without the blanks and the line end after it; None when the line says nothing.
+
+    A line of blanks alone says its first blank: there is a line, with
+    nothing in it to tell apart.
+    """
+    words = rest.rstrip()
+    if words:
+        return words
+    return rest[0] if rest and rest[0] != "\n" else None
+
+
+def _section(line: str) -> str | None:
+    """The heading of a `## ` line; None for any other line."""
+    return _words(line[3:]) if line.startswith("## ") else None
+
+
+def _letter_option(line: str) -> tuple[str, str] | None:
+    """The letter and the words of an `A. ` line; None for any other line."""
+    if len(line) < 3 or line[0] not in _LETTERS or line[1:3] != ". ":
+        return None
+    words = _words(line[3:])
+    return None if words is None else (line[0], words)
+
+
+def _dash_option(line: str) -> str | None:
+    """The words of a `- ` line; None for any other line."""
+    return _words(line[2:]) if line.startswith("- ") else None
 
 
 def _blank(answer: str) -> bool:

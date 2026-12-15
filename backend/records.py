@@ -466,10 +466,27 @@ def _title(raw: bytes) -> str:
         elif fence and fence[1][0] == fenced[0] and len(fence[1]) >= len(fenced) and not fence[2].strip():
             fenced = None  # closed by the same marks, as many or more, with nothing after them
             continue
-        heading = re.fullmatch(r" {0,3}# +(.*?)(?: +#+)? *", line) if fenced is None else None
-        if heading and heading[1] and "\ufffd" not in heading[1]:
-            return heading[1][:MAX_TITLE_LENGTH]
+        heading = _top_heading(line) if fenced is None else None
+        if heading and "\ufffd" not in heading:
+            return heading[:MAX_TITLE_LENGTH]
     return ""
+
+
+def _top_heading(line: str) -> str | None:
+    """The words of a `# ` heading line; None for any other line.
+
+    The mark may be indented by up to three spaces. A run of `#` at the end
+    that a space sets off closes the heading, and is not of its words.
+    Written without a pattern, so that a long run of spaces is read once.
+    """
+    indent = len(line) - len(line.lstrip(" "))
+    if indent > 3 or not line.startswith("# ", indent):
+        return None
+    words = line[indent + 2:].strip(" ")
+    bare = words.rstrip("#")
+    if bare != words and bare.endswith(" "):
+        return bare.rstrip(" ")
+    return words
 
 
 def _folders(parent: Path) -> list[Path]:
