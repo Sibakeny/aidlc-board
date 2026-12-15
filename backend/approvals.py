@@ -22,6 +22,10 @@ guessed. A step AI-DLC itself would call out of date (the state file changed
 after it) is not told apart here, so a question can be shown a little longer
 than it is open.
 
+Other steps are questions too, of AI-DLC's own: which plan to follow, which
+piece of work a request belongs to, and the like. Their words are in no file,
+only in the chat, so of those only the type is read (`asked_in_chat`).
+
 Nothing is answered here. The answer is the person's own message in their
 chat, which AI-DLC reads there.
 """
@@ -38,6 +42,12 @@ MAX_CHOICES = 8
 MAX_CHOICE_LENGTH = 200
 MAX_UNITS = 50
 MAX_NAME_LENGTH = 100
+# The questions AI-DLC asks as a step of its own, other than the code plan question, by its names for them.
+CHAT_ASKS = frozenset({
+    "scope-confirm", "compose-offer", "intent-pick", "unit-paused", "new-work-routing", "project-type",
+    "construction-staffing", "repo-scope", "units-repos", "unit-plan-change", "guard-recovery", "unit-claim",
+    "legacy-plan-approval-recovery", "team-handover", "ai-dlc-update",
+})
 
 _ASK_ID = re.compile(r"[a-f0-9]{32}")
 
@@ -51,6 +61,17 @@ def asked_of(step: str) -> str | None:
     if work is None:
         return NO_WORK_ID
     return work if isinstance(work, str) and _bytes(work) is not None else None
+
+
+def asked_in_chat(step: str) -> dict | None:
+    """The question of AI-DLC's own the step is, when only the chat shows its words: its type and its stage. None for any other step."""
+    marker = _object(step)
+    if marker is None or _number(marker.get("version")) != 2 or marker.get("kind") != "ask":
+        return None
+    kind, stage = marker.get("ask_type"), marker.get("stage")
+    if not isinstance(kind, str) or kind not in CHAT_ASKS:
+        return None
+    return {"type": kind, "stage": stage[:MAX_NAME_LENGTH] if isinstance(stage, str) else ""}
 
 
 def ask_file(work: str) -> str:

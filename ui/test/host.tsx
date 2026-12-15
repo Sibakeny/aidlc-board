@@ -105,9 +105,9 @@ export function ProjectPicker({ open, onSelect }: { open: boolean; onSelect: (pa
 }
 
 export const Btn = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; danger?: boolean; busy?: boolean }>(
-  function Btn({ primary: _primary, danger: _danger, busy, type = 'button', onClick, ...rest }, ref) {
-    // Like the dashboard's button: a busy one stays focusable and refuses its own press.
-    return <button ref={ref} type={type} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={busy ? undefined : onClick} {...rest} />
+  function Btn({ primary, danger: _danger, busy, type = 'button', onClick, ...rest }, ref) {
+    // Like the dashboard's button: a busy one stays focusable and refuses its own press. `data-primary` marks the one made to stand out.
+    return <button ref={ref} type={type} data-primary={primary || undefined} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={busy ? undefined : onClick} {...rest} />
   },
 )
 

@@ -1,12 +1,32 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { failure, type Board } from './api'
-import type { DocumentFile, DocumentList, DocumentText } from './types'
+import { approvalTitle, replies } from './approvals'
+import type { Chats, Send } from './chats'
+import { ReplyBox } from './ReplyBox'
+import type { DocumentFile, DocumentList, DocumentText, GateApproval } from './types'
 import { phaseName, stageName } from './words'
+
+/** What it takes to answer a stage's gate from beside its documents. */
+export interface Review {
+  /** The piece of work AI-DLC is on: only its stages wait for an answer. */
+  work: { space: string; intent: string } | null
+  /** The stages of that work whose gate is open. */
+  gates: GateApproval[]
+  chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
+  send: Send | undefined
+  onAnswered: (key: string) => void
+}
 
 interface Props {
   project: string
   board: Board
+  /** Missing where nothing is known to wait: the documents are only read. */
+  review?: Review
+  /** Changes each time the work may have moved on: the list is read again then. */
+  again?: number
+  /** A stage of the work in hand whose documents another part of the page asks to see: a new object for each asking. */
+  show?: { stage: string; unit: string } | null
 }
 
 type Work = { space: string; intent: string }
@@ -21,8 +41,14 @@ function where(file: Pick<DocumentFile, 'phase' | 'unit' | 'stage' | 'folder'>):
   return [phaseName(file.phase), file.unit, file.stage ? stageName(file.stage) : '', file.folder].filter(Boolean).join(' › ')
 }
 
+/** The open gate a document is under: its stage's, for the unit the gate is of, in the work AI-DLC is on. */
+function gateOf(file: Pick<DocumentFile, 'stage' | 'unit'>, work: Work | undefined, review: Review | undefined): GateApproval | undefined {
+  if (!review?.work || !work || key(review.work) !== key(work) || !file.stage) return undefined
+  return review.gates.find((gate) => gate.stage === file.stage && (gate.unit === '' || gate.unit === file.unit))
+}
+
 /** The documents of a piece of work on the left, the chosen one drawn on the right. */
-export function DocumentsView({ project, board }: Props) {
+export function DocumentsView({ project, board, review, again = 0, show = null }: Props) {
   const [list, setList] = useState<DocumentList | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -37,6 +63,8 @@ export function DocumentsView({ project, board }: Props) {
   // An answer that comes back late, for a list or a document no longer asked for, is dropped.
   const latest = useRef(0)
   const latestRead = useRef(0)
+  // The stage asked for from elsewhere on the page, until a list of the work in hand is read.
+  const wanted = useRef<{ stage: string; unit: string } | null>(null)
 
   const load = useCallback(
     async (work?: Work) => {
@@ -54,7 +82,11 @@ export function DocumentsView({ project, board }: Props) {
         }
         if (turn !== latest.current) return
         setList(found)
-        setOpen((current) => (current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
+        // The stage asked for is one of the work in hand, the list read without a work named: its first document is opened.
+        const stage = work ? null : wanted.current
+        if (!work) wanted.current = null
+        const asked = stage ? found.documents.find((file) => file.kind === 'document' && file.stage === stage.stage && (stage.unit === '' || file.unit === stage.unit)) : undefined
+        setOpen((current) => (asked ? { project, path: asked.path } : current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
       } catch (error) {
         if (turn !== latest.current) return
         const problem = failure(error)
@@ -90,8 +122,15 @@ export function DocumentsView({ project, board }: Props) {
     )
   }, [board, project, path, round])
 
+  useEffect(() => {
+    if (!show) return
+    // The list on the page may be of another piece of work, or from before the documents were written: the work in hand is read again.
+    wanted.current = show
+    void load()
+  }, [show, load])
+
   const shown = list && list.intent ? { space: list.space, intent: list.intent } : undefined
-  const again = () => {
+  const again_ = () => {
     void load(shown)
     setRound((before) => before + 1)
   }
@@ -100,8 +139,20 @@ export function DocumentsView({ project, board }: Props) {
     if (work) void load({ space: work.space, intent: work.intent })
   }
 
+  // Read again when the work may have moved on: AI-DLC may have written or changed documents. The open document stays open.
+  const first = useRef(true)
+  const reread = useRef(again_)
+  reread.current = again_
+  useEffect(() => {
+    if (first.current) first.current = false
+    else reread.current()
+    // Only a change of `again` reads again; a change of project is read by the effect above.
+  }, [again])
+
   const visible = (list?.documents ?? []).filter((file) => everything || file.kind === 'document' || file.kind === 'review')
   const held = (list?.documents.length ?? 0) - visible.length
+  // The gate the open document is under, when it is a stage's own output of the work AI-DLC is on.
+  const gate = text && text.kind === 'document' ? gateOf(text, { space: text.space, intent: text.intent }, review) : undefined
 
   return (
     <>
@@ -123,7 +174,7 @@ export function DocumentsView({ project, board }: Props) {
           <input type="checkbox" checked={everything} onChange={(event) => setEverything(event.target.checked)} />
           質問とメモも出す
         </label>
-        <Btn busy={loading} onClick={again}>
+        <Btn busy={loading} onClick={again_}>
           一覧を読み直す
         </Btn>
       </div>
@@ -143,7 +194,14 @@ export function DocumentsView({ project, board }: Props) {
         <div className="ab-layout">
           <nav className="ab-files" aria-label="文書の一覧">
             {visible.map((file, index) => (
-              <Row key={file.path} file={file} before={visible[index - 1]} current={file.path === path} onOpen={(next) => setOpen({ project, path: next })} />
+              <Row
+                key={file.path}
+                file={file}
+                before={visible[index - 1]}
+                current={file.path === path}
+                waits={file.kind === 'document' && gateOf(file, shown, review) !== undefined}
+                onOpen={(next) => setOpen({ project, path: next })}
+              />
             ))}
           </nav>
           <article className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
@@ -161,6 +219,16 @@ export function DocumentsView({ project, board }: Props) {
                   <p className="ab-path">aidlc/{text.path}</p>
                 </header>
                 {text.text.trim() ? <MarkdownRenderer content={text.text} readOnlyCode /> : <p className="ab-muted">この文書は空です。</p>}
+                {gate && review ? (
+                  <ReviewBox
+                    project={project}
+                    gate={gate}
+                    review={review}
+                    text={text}
+                    others={visible.filter((file) => file.kind === 'document' && file.path !== text.path && gateOf(file, shown, review) === gate)}
+                    onOpen={(next) => setOpen({ project, path: next })}
+                  />
+                ) : null}
               </>
             ) : null}
           </article>
@@ -170,8 +238,42 @@ export function DocumentsView({ project, board }: Props) {
   )
 }
 
+/**
+ * The answer to the stage's gate, under the document: approve, or ask for changes to what was just read.
+ * The answer is for the stage, so the stage's other documents are named beside it.
+ */
+function ReviewBox({ project, gate, review, text, others, onOpen }: { project: string; gate: GateApproval; review: Review; text: DocumentText; others: DocumentFile[]; onOpen: (path: string) => void }) {
+  const called = text.title || text.name
+  // A request for changes made here begins with the document it is about.
+  const options = replies(gate).map((one) => (one.wordsNeeded ? { ...one, words: `${one.words}文書「${called}」（${text.name}.md）について:\n` } : one))
+  return (
+    <section className="ab-review" aria-label="この文書のレビュー">
+      <h3 className="ab-title">「{stageName(gate.stage)}」は、あなたの承認を待っています。読み終えたら、ここで答えられます。</h3>
+      {others.length > 0 ? (
+        <p className="ab-muted">
+          承認は、この段階の文書ぜんぶへの答えです。ほかの文書:{' '}
+          {others.map((file) => (
+            <button key={file.path} type="button" className="ab-link" onClick={() => onOpen(file.path)}>
+              {file.title || file.name}
+            </button>
+          ))}
+        </p>
+      ) : null}
+      <ReplyBox
+        project={project}
+        chats={review.chats}
+        send={review.send}
+        name={approvalTitle(gate)}
+        options={options}
+        sent="答えを送りました。AI-DLC が読むと、この承認待ちは消えます。続きは「対話」に出ます。"
+        onAnswered={review.onAnswered}
+      />
+    </section>
+  )
+}
+
 /** One document in the list, under the heading of its phase and of its unit and stage when those change. */
-function Row({ file, before, current, onOpen }: { file: DocumentFile; before: DocumentFile | undefined; current: boolean; onOpen: (path: string) => void }) {
+function Row({ file, before, current, waits, onOpen }: { file: DocumentFile; before: DocumentFile | undefined; current: boolean; waits: boolean; onOpen: (path: string) => void }) {
   const stage = [file.unit, file.stage ? stageName(file.stage) : ''].filter(Boolean).join(' / ') || 'そのほか'
   const newPhase = !before || before.phase !== file.phase
   const newStage = newPhase || before.unit !== file.unit || before.stage !== file.stage
@@ -184,7 +286,7 @@ function Row({ file, before, current, onOpen }: { file: DocumentFile; before: Do
           {file.title || file.name}
           <span className="ab-file-sub">{[file.folder, `${file.name}.md`].filter(Boolean).join('/')}</span>
         </span>
-        {KINDS[file.kind] ? <Badge variant="muted">{KINDS[file.kind]}</Badge> : null}
+        {waits ? <Badge variant="warn">承認待ち</Badge> : KINDS[file.kind] ? <Badge variant="muted">{KINDS[file.kind]}</Badge> : null}
       </button>
     </>
   )

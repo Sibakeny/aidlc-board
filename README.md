@@ -26,15 +26,23 @@ next, is in [docs/spec.md](docs/spec.md).
 - Pick the default scope and the model preset from a list and save: the `aidlc`
   tool records them in the project's settings.
 - Write what you want to build and press start: the page opens a new chat on
-  the project and sends your words there as your message. AI-DLC takes it from
-  there, and its questions come back to this page.
+  the project and sends your words there as your message, with the default
+  scope you chose and the word that you answer in the question files. AI-DLC
+  takes it from there, and its questions come back to this page.
 - Follow the project's chats without leaving the page: the chat tab shows one
   of them with the dashboard's own chat part, where you can read and reply.
   For this the page asks for leave to read your chats and send in your name.
-- See what AI-DLC waits for you to approve: a stage whose documents are ready,
-  or its question before it builds from a code plan. Pick an answer, read the
+- See what AI-DLC waits for you to do: approve a stage whose documents are
+  ready, answer its question before it builds from a code plan, answer what it
+  asked in the chat (how you want to answer, whether its summary of your
+  answers is right, a question of the stage), or tell it that every question
+  is answered. The card of the summary question shows the summary itself, and
+  the card of a stage opens that stage's document. Pick an answer, read the
   message the page wrote for you, change it if you like, and send it to your
   chat. AI-DLC reads it there as your reply. The app itself approves nothing.
+- Review where you read: a document of a stage that waits for approval is
+  marked in the list, and the two answers (approve, ask for changes) are under
+  its text.
 
 ## How it is put together
 
@@ -44,7 +52,7 @@ next, is in [docs/spec.md](docs/spec.md).
 | Backend | `backend/server.py` | Listens on `127.0.0.1` only. Kiro Crew forwards `/apps/aidlc-board/api/<path>` to it as `/api/<path>`. |
 | Question files | `backend/questions.py` | Reads a question file and changes one answer line. No file or network access of its own. |
 | Project files | `backend/records.py` | Finds, reads and writes question files, and reads each piece of work's `aidlc-state.md` and its documents (the `.md` files under its phase folders), only inside `<project>/aidlc/`. |
-| Approvals | `backend/approvals.py`, `ui/src/approvals.ts`, `ui/src/ApprovalsView.tsx` | Reads what the work in hand waits for: stages whose box is `[?]`, and the code plan question from two of AI-DLC's working files, shown only in the shape read there. Nothing is written. The answer is a message the person sends to their own chat through the dashboard (`useHostSessions().send`, the path `=/api/chat`), never to a running turn and never through this app's backend. |
+| What waits | `backend/approvals.py`, `backend/decisions.py`, `ui/src/approvals.ts`, `ui/src/ApprovalsView.tsx`, `ui/src/ReplyBox.tsx` | Reads what the work in hand waits for: stages whose box is `[?]`, the code plan question from two of AI-DLC's working files, the question asked in the chat and not yet answered from the work's audit log (`decisions.py`, which has no file or network access of its own), and whether every question of the stage is answered. Shown only in the shape read there. Nothing is written. The answer is a message the person sends to their own chat through the dashboard (`useHostSessions().send`, the path `=/api/chat`), never to a running turn and never through this app's backend. |
 | Progress | `backend/progress.py` | Reads the text of an `aidlc-state.md`: each stage's box and plan, the phases, the current stage. No file or network access of its own. |
 | Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder is refused. |
 | Start and chat | `ui/src/chats.ts`, `ui/src/ChatView.tsx` | Opens a chat on the project (`POST /api/chat/slots`) and hands your words to the dashboard's chat. Finds the project's chats in the dashboard's list and shows one with the dashboard's own `ChatEmbed`. Your words and the chat's text never reach this app's backend. The page may call `/api/chat/slots` and the one path `=/api/chat`, and so not `/api/chat/mode`. |

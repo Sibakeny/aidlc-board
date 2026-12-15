@@ -1,6 +1,6 @@
 import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
-import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { board } from './api'
 import { ApprovalsView } from './ApprovalsView'
 import { ChatView } from './ChatView'
@@ -10,6 +10,7 @@ import { ProgressView } from './ProgressView'
 import { QuestionsView } from './QuestionsView'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
+import type { Approvals, GateApproval } from './types'
 
 const REMEMBERED = 'aidlc-board:project'
 
@@ -80,6 +81,22 @@ export default function AidlcBoard() {
     setSent({ key })
     show('chat')
   }
+  // What the work in hand waits for, as the list of it last read; the documents show which of them wait.
+  const [waiting, setWaiting] = useState<Approvals | null>(null)
+  const found = useCallback((read: Approvals | null) => setWaiting(read), [])
+  const gates = useMemo(() => (waiting?.approvals ?? []).filter((one): one is GateApproval => one.kind === 'gate'), [waiting])
+  // The question file another part of the page asked to see, a new object for each asking.
+  const [asked, setAsked] = useState<{ path: string } | null>(null)
+  const questions = (path?: string) => {
+    if (path) setAsked({ path })
+    show('questions')
+  }
+  // The stage whose documents another part of the page asked to see, a new object for each asking.
+  const [toRead, setToRead] = useState<{ stage: string; unit: string } | null>(null)
+  const documents = (of?: { stage: string; unit: string }) => {
+    if (of) setToRead({ ...of })
+    show('documents')
+  }
 
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
@@ -90,6 +107,9 @@ export default function AidlcBoard() {
     setPicking(false)
     // An answer went to a chat of the project left behind: the next project's chat tab is not led by it.
     setSent(null)
+    setWaiting(null)
+    setAsked(null)
+    setToRead(null)
     try {
       window.localStorage.setItem(REMEMBERED, path)
     } catch {
@@ -137,8 +157,11 @@ export default function AidlcBoard() {
               chats={starter}
               send={send}
               again={moved}
-              onDocuments={() => show('documents')}
+              onDocuments={documents}
+              onQuestions={questions}
+              onChat={() => show('chat')}
               onAnswered={lead}
+              onFound={found}
             />
             <div className="ab-tabs" role="tablist" aria-label="見るもの" ref={tabs} onKeyDown={move}>
               {TABS.map(([name, label]) => (
@@ -159,10 +182,19 @@ export default function AidlcBoard() {
             </div>
             {/* Each stays on the page once opened, so a half-written answer survives a look at a document or a chat. */}
             <div role="tabpanel" id="ab-panel-questions" aria-labelledby="ab-tab-questions" hidden={tab !== 'questions'}>
-              <QuestionsView key={project} project={project} board={client} again={moved} />
+              <QuestionsView key={project} project={project} board={client} again={moved} open={asked} />
             </div>
             <div role="tabpanel" id="ab-panel-documents" aria-labelledby="ab-tab-documents" hidden={tab !== 'documents'}>
-              {opened.includes('documents') ? <DocumentsView key={`documents:${project}`} project={project} board={client} /> : null}
+              {opened.includes('documents') ? (
+                <DocumentsView
+                  key={`documents:${project}`}
+                  project={project}
+                  board={client}
+                  again={moved}
+                  show={toRead}
+                  review={{ work: waiting?.work ?? null, gates, chats: starter, send, onAnswered: lead }}
+                />
+              ) : null}
             </div>
             <div role="tabpanel" id="ab-panel-chat" aria-labelledby="ab-tab-chat" hidden={tab !== 'chat'}>
               {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} sent={sent} onTurnEnd={() => setMoved((count) => count + 1)} /> : null}

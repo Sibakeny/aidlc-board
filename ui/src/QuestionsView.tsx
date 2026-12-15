@@ -9,10 +9,12 @@ interface Props {
   board: Board
   /** Changes each time the work may have moved on: the questions are read again then. */
   again?: number
+  /** The file another part of the page asks to see, a new object for each asking. */
+  open?: { path: string } | null
 }
 
 /** The project's question files on the left, the chosen file's questions as cards on the right. */
-export function QuestionsView({ project, board, again = 0 }: Props) {
+export function QuestionsView({ project, board, again = 0, open = null }: Props) {
   const [files, setFiles] = useState<FileSummary[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [file, setFile] = useState<QuestionFile | null>(null)
@@ -23,6 +25,8 @@ export function QuestionsView({ project, board, again = 0 }: Props) {
   const latest = useRef(0)
   const latestRead = useRef(0)
   const shown = useRef<string | null>(null)
+  // The file asked for from elsewhere on the page, until a list that has it is read.
+  const wanted = useRef<string | null>(null)
 
   const loadFiles = useCallback(async () => {
     const turn = ++latest.current
@@ -31,10 +35,10 @@ export function QuestionsView({ project, board, again = 0 }: Props) {
       const found = await board.files(project)
       if (turn !== latest.current) return
       setFiles(found)
+      const asked = wanted.current !== null && found.some((entry) => entry.path === wanted.current) ? wanted.current : null
+      if (asked !== null) wanted.current = null
       setPath((current) =>
-        current && found.some((entry) => entry.path === current)
-          ? current
-          : (found.find((entry) => entry.unanswered > 0) ?? found[0])?.path ?? null,
+        asked ?? (current && found.some((entry) => entry.path === current) ? current : (found.find((entry) => entry.unanswered > 0) ?? found[0])?.path ?? null),
       )
     } catch (error) {
       if (turn !== latest.current) return
@@ -71,6 +75,13 @@ export function QuestionsView({ project, board, again = 0 }: Props) {
     setFailed(null)
     if (path) void loadFile(path)
   }, [path, loadFile])
+
+  useEffect(() => {
+    if (!open) return
+    // The list on the page may be from before the file was written: it is read again, and the file is opened once it is listed.
+    wanted.current = open.path
+    void loadFiles()
+  }, [open, loadFiles])
 
   const refresh = () => {
     void loadFiles()

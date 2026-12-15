@@ -128,11 +128,61 @@ export interface PlanApproval {
   asked: string
 }
 
-export type Approval = GateApproval | PlanApproval
+/**
+ * A question AI-DLC asked in the chat and has no answer to yet, as its log of the work tells it.
+ * The words are AI-DLC's own: they are shown, never run.
+ */
+export interface AskedApproval {
+  kind: 'ask'
+  /** AI-DLC's word for the kind of question: `answer-mode`, `summary-confirmation`, `stage-question`, and others. */
+  type: string
+  phase: string
+  stage: string
+  /** The unit of work the question is about, or '' when it is about none. */
+  unit: string
+  question: string
+  /** The answers AI-DLC offered, in its own words; sometimes only the letters of the choices in the question file. */
+  choices: string[]
+  /** The question file the question is about, by its path under `aidlc/`; '' when it names none. */
+  file: string
+  /** When AI-DLC asked, as it wrote the time. */
+  asked: string
+  /** How many other questions wait on the same reply. */
+  more: number
+  /** AI-DLC's summary of the stage's answers, as Markdown, when it asks whether they look correct and the question file holds it; else ''. */
+  summary: string
+}
 
-/** What the piece of work AI-DLC is on waits for a person to approve. `work` is null when AI-DLC is on none. */
+/** Every question of the stage's question file has its answer, and AI-DLC has yet to be told so. */
+export interface AnswersApproval {
+  kind: 'answers'
+  phase: string
+  stage: string
+  unit: string
+  /** The question file, by its path under `aidlc/`. */
+  path: string
+  /** How many questions the file has. */
+  total: number
+}
+
+/** A question of AI-DLC's own whose words are in no file: only the chat shows it. */
+export interface ChatApproval {
+  kind: 'chat'
+  /** AI-DLC's name for the question, such as `scope-confirm`. */
+  type: string
+  stage: string
+}
+
+export type Approval = GateApproval | PlanApproval | AskedApproval | AnswersApproval | ChatApproval
+
+/** How the person answers a stage's questions: asked one by one in the chat, written in the question file, or talked through in the chat. */
+export type Way = 'guide' | 'file' | 'chat'
+
+/** What the piece of work AI-DLC is on waits for a person to do. `work` is null when AI-DLC is on none. */
 export interface Approvals {
   work: { space: string; intent: string; title: string } | null
+  /** The way the person said they answer; null when the work's log names none. */
+  way: Way | null
   approvals: Approval[]
 }
 
