@@ -92,3 +92,7 @@ kirocrew app enable aidlc-board
 ```
 
 Kiro Crew asks you to trust the app before it is enabled: the backend runs on your machine.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
