@@ -219,7 +219,8 @@ describe('work taken one unit at a time', () => {
     const shown = await section()
     expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階「機能の設計」の承認を待っています。')
     expect(steps(phases()[3])[0].textContent).toBe('12-16機能の設計承認待ち')
-    expect(shown.textContent).toContain('今のユニット: u2-booking')
+    // Put right after a change was asked for, a unit is at a stage of its own again: the file's unit and its stage are both said.
+    expect([...shown.querySelectorAll('p')].map((one) => one.textContent)).toContain('今のユニット: u2-booking（機能の設計）')
   })
 
   it('says the same of a single stage the work came back to', async () => {

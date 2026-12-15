@@ -36,6 +36,12 @@ const KINDS: Record<DocumentFile['kind'], string> = { document: '', review: 'レ
 
 const key = (work: Work) => `${work.space}/${work.intent}`
 
+/**
+ * The stages whose documents AI-DLC writes outside the work's record, and the folder of the space it writes them in:
+ * reverse-engineering writes into the space's code knowledge base, which this page does not list.
+ */
+const OUTSIDE: Record<string, string> = { 'reverse-engineering': 'codekb' }
+
 /** Where a document sits in its work, in the page's words. */
 function where(file: Pick<DocumentFile, 'phase' | 'unit' | 'stage' | 'folder'>): string {
   return [phaseName(file.phase), file.unit, file.stage ? stageName(file.stage) : '', file.folder].filter(Boolean).join(' › ')
@@ -67,6 +73,9 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   const wanted = useRef<StageDocuments | null>(null)
   // The stage asked for whose documents are not written yet: said where a document would be.
   const [missing, setMissing] = useState<StageDocuments | null>(null)
+  // Where a document is drawn, and a count of the askings from elsewhere that were answered: what was asked for is brought into view.
+  const pane = useRef<HTMLElement>(null)
+  const [answered, setAnswered] = useState(0)
 
   const load = useCallback(
     async (work?: Work) => {
@@ -89,9 +98,11 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
         if (!inHand) wanted.current = null
         const stage = wanted.current
         const own = stage ? found.documents.filter((file) => file.kind === 'document' && file.stage === stage.stage && (stage.unit === '' || file.unit === stage.unit)) : []
-        // The document named, when the stage has it; its first document otherwise.
-        const asked = own.find((file) => file.name === stage?.name && file.folder === '') ?? own[0]
-        if (asked) wanted.current = null
+        // The document named and no other, when one is named: another document is not shown as if it were that one. The stage's first document otherwise.
+        const asked = stage?.name ? own.find((file) => file.name === stage.name && file.folder === '') : own[0]
+        // A stage whose documents are written outside the record is not looked for again.
+        if (asked || (stage && OUTSIDE[stage.stage])) wanted.current = null
+        if (stage) setAnswered((count) => count + 1)
         // A stage without documents is said to have none, and is looked for again each time the list is read; the document that was open is not shown as if it were the stage's.
         setMissing(stage && !asked ? stage : null)
         setOpen((current) => (asked ? { project, path: asked.path } : !stage && current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
@@ -139,6 +150,11 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
     wanted.current = show
     void load()
   }, [show, load])
+
+  // In a narrow page the document is under the list: what was asked for, or the word that it is not there, is brought into view.
+  useEffect(() => {
+    if (answered > 0) pane.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [answered])
 
   const shown = list && list.intent ? { space: list.space, intent: list.intent } : undefined
   const again_ = () => {
@@ -221,10 +237,21 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
               />
             ))}
           </nav>
-          <article className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
+          <article ref={pane} className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
             {path === null && missing ? (
               <p className="ab-muted" role="status">
-                {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。
+                {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の
+                {OUTSIDE[missing.stage] ? (
+                  <>
+                    文書は、この作業の記録の外（<code>aidlc/spaces/{list?.space || '<スペース>'}/{OUTSIDE[missing.stage]}/</code>）に書かれます。この画面には出ません。
+                  </>
+                ) : missing.name ? (
+                  <>
+                    文書「{missing.name}」は、まだありません。書かれたら、「一覧を読み直す」で出ます。
+                  </>
+                ) : (
+                  '文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。'
+                )}
               </p>
             ) : null}
             {path === null && !missing ? <p className="ab-muted">一覧から文書を選ぶと、ここに出ます。</p> : null}
