@@ -263,6 +263,14 @@ class TitleTest(unittest.TestCase):
             ("   # 少しの字下げ\n", "少しの字下げ"),
             ("\ufeff# 印のあとの題\n", "印のあとの題"),
             ("", ""),
+            ("# 閉じる印 ###   \n", "閉じる印"),
+            ("# 題#\n", "題#"),  # a mark that no space sets off is of the words
+            ("# 題 # #\n", "題 #"),  # only the last run closes
+            ("# ###\n", "###"),  # marks alone are the words
+            ("# \n# 空の題の次\n", "空の題の次"),
+            ("#\t題ではない\n", ""),  # a space follows the mark, not a tab
+            ("# 題\t \n", "題\t"),  # only spaces come off
+            ("# " + " " * 1500 + "長い空白のあと" + " " * 1500 + "#" + " " * 900 + "\n", "長い空白のあと"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(records._title(text.encode("utf-8")), title)
