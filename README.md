@@ -93,8 +93,17 @@ bash scripts/check.sh
 
 It type-checks, tests and builds the page, runs the Python tests, and validates the specs in `dev-agents/`.
 
-`dev-agents/` holds the specs of the three review agents used while this app is worked on (code, AI-DLC behaviour, and the page as a person meets it).
+`dev-agents/` holds the specs of the four review agents used while this app is worked on: code, AI-DLC behaviour, the page as a person meets it, and a new version as the App Store's maintainers meet it.
 They are not part of the app: `app.json` lists no agent and no skill, so installing the app registers none.
+
+The App Store installs the one commit its [catalog](https://github.com/kirodotdev/KiroCrewApps) names, so a new version reaches people only once a pull request there moves that commit.
+Before opening one, run what the catalog's maintainers run:
+
+```bash
+python3 scripts/store_check.py
+```
+
+It clones the catalog and this repository into a temporary folder, runs the catalog's own tests and tools on the head of `main`, and lists what a person still has to read. It posts nothing.
 
 ## Install
 
