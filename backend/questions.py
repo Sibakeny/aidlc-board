@@ -21,8 +21,11 @@ option's exact words ("Looks correct"). Its summary bullets are told from the
 options by the blank line (or the sentence) in between; with neither, the
 whole run reads as options. Without such a run, its lettered lines are read.
 
-A section whose heading says "(select all that apply)" takes several letters,
-written `A, C`. Free text goes after the letters: `X. my own idea`.
+A section that says "(select all that apply)" takes several letters, written
+`A, C`. AI-DLC adds those words "to the question text": they are read in the
+heading and in the lines under it, up to the first option, in any letter case.
+A file written in Japanese has them in full-width brackets; those count too.
+Free text goes after the letters: `X. my own idea`.
 """
 from __future__ import annotations
 
@@ -36,7 +39,8 @@ CONFIRMATION = "confirmation"
 RECORD = "record"
 
 SEVERAL_ANSWERS = "several-answers"
-SELECT_ALL = "(select all that apply)"
+# Read in text made plain first (NFKC, case folded), so `（Select all that apply）` is the same words.
+_SELECT_ALL = re.compile(r"\(\s*select all that apply\s*\)")
 OTHER = "X"
 MAX_NOTE_LENGTH = 2000
 
@@ -313,13 +317,18 @@ def _item(
         context=context,
         options=options,
         lettered=lettered,
-        multiple=lettered and SELECT_ALL in title.casefold(),
+        multiple=lettered and _says_select_all(title, context),
         answer=answer,
         selected=selected,
         note=note,
         problem=SEVERAL_ANSWERS if len(answer_lines) > 1 else None,
         answer_line=answer_line,
     )
+
+
+def _says_select_all(*texts: str) -> bool:
+    """Whether the question's heading or its text carries AI-DLC's mark for several answers."""
+    return any(_SELECT_ALL.search(unicodedata.normalize("NFKC", text).casefold()) for text in texts)
 
 
 def _is_marker(line: str) -> bool:
