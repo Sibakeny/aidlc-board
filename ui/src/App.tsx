@@ -10,7 +10,7 @@ import { ProgressView } from './ProgressView'
 import { QuestionsView } from './QuestionsView'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
-import type { Approvals, GateApproval } from './types'
+import type { Approvals, GateApproval, StageDocuments } from './types'
 
 const REMEMBERED = 'aidlc-board:project'
 
@@ -92,8 +92,8 @@ export default function AidlcBoard() {
     show('questions')
   }
   // The stage whose documents another part of the page asked to see, a new object for each asking.
-  const [toRead, setToRead] = useState<{ stage: string; unit: string } | null>(null)
-  const documents = (of?: { stage: string; unit: string }) => {
+  const [toRead, setToRead] = useState<StageDocuments | null>(null)
+  const documents = (of?: StageDocuments) => {
     if (of) setToRead({ ...of })
     show('documents')
   }

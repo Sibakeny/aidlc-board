@@ -4,7 +4,7 @@ import { failure, type Board } from './api'
 import { approvalTitle, replies } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
-import type { DocumentFile, DocumentList, DocumentText, GateApproval } from './types'
+import type { DocumentFile, DocumentList, DocumentText, GateApproval, StageDocuments } from './types'
 import { phaseName, stageName } from './words'
 
 /** What it takes to answer a stage's gate from beside its documents. */
@@ -26,7 +26,7 @@ interface Props {
   /** Changes each time the work may have moved on: the list is read again then. */
   again?: number
   /** A stage of the work in hand whose documents another part of the page asks to see: a new object for each asking. */
-  show?: { stage: string; unit: string } | null
+  show?: StageDocuments | null
 }
 
 type Work = { space: string; intent: string }
@@ -63,8 +63,10 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   // An answer that comes back late, for a list or a document no longer asked for, is dropped.
   const latest = useRef(0)
   const latestRead = useRef(0)
-  // The stage asked for from elsewhere on the page, until a list of the work in hand is read.
-  const wanted = useRef<{ stage: string; unit: string } | null>(null)
+  // The stage asked for from elsewhere on the page, until a list of the work in hand has a document of it, or the person turns to something else.
+  const wanted = useRef<StageDocuments | null>(null)
+  // The stage asked for whose documents are not written yet: said where a document would be.
+  const [missing, setMissing] = useState<StageDocuments | null>(null)
 
   const load = useCallback(
     async (work?: Work) => {
@@ -82,16 +84,23 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
         }
         if (turn !== latest.current) return
         setList(found)
-        // The stage asked for is one of the work in hand, the list read without a work named: its first document is opened.
-        const stage = work ? null : wanted.current
-        if (!work) wanted.current = null
-        const asked = stage ? found.documents.find((file) => file.kind === 'document' && file.stage === stage.stage && (stage.unit === '' || file.unit === stage.unit)) : undefined
-        setOpen((current) => (asked ? { project, path: asked.path } : current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
+        // The stage asked for is one of the work in hand: the list read without a work named, or the list of that work read again.
+        const inHand = !work || found.records.some((record) => record.active && record.space === found.space && record.intent === found.intent)
+        if (!inHand) wanted.current = null
+        const stage = wanted.current
+        const own = stage ? found.documents.filter((file) => file.kind === 'document' && file.stage === stage.stage && (stage.unit === '' || file.unit === stage.unit)) : []
+        // The document named, when the stage has it; its first document otherwise.
+        const asked = own.find((file) => file.name === stage?.name && file.folder === '') ?? own[0]
+        if (asked) wanted.current = null
+        // A stage without documents is said to have none, and is looked for again each time the list is read; the document that was open is not shown as if it were the stage's.
+        setMissing(stage && !asked ? stage : null)
+        setOpen((current) => (asked ? { project, path: asked.path } : !stage && current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
       } catch (error) {
         if (turn !== latest.current) return
         const problem = failure(error)
         setList(null)
         setOpen(null)
+        setMissing(null)
         setNotice(problem.code === 'not_found' ? 'このプロジェクトには AI-DLC の記録（aidlc フォルダ）がまだありません。' : problem.message)
       } finally {
         if (turn === latest.current) setLoading(false)
@@ -102,6 +111,8 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
 
   useEffect(() => {
     setList(null)
+    wanted.current = null
+    setMissing(null)
     void load()
   }, [load])
 
@@ -137,6 +148,12 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   const pick = (value: string) => {
     const work = list?.records.find((record) => key(record) === value)
     if (work) void load({ space: work.space, intent: work.intent })
+  }
+  // A document the person opens: the stage asked for from elsewhere is no longer what they look for.
+  const openFile = (next: string) => {
+    wanted.current = null
+    setMissing(null)
+    setOpen({ project, path: next })
   }
 
   // Read again when the work may have moved on: AI-DLC may have written or changed documents. The open document stays open.
@@ -200,12 +217,17 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
                 before={visible[index - 1]}
                 current={file.path === path}
                 waits={file.kind === 'document' && gateOf(file, shown, review) !== undefined}
-                onOpen={(next) => setOpen({ project, path: next })}
+                onOpen={openFile}
               />
             ))}
           </nav>
           <article className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
-            {path === null ? <p className="ab-muted">一覧から文書を選ぶと、ここに出ます。</p> : null}
+            {path === null && missing ? (
+              <p className="ab-muted" role="status">
+                {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。
+              </p>
+            ) : null}
+            {path === null && !missing ? <p className="ab-muted">一覧から文書を選ぶと、ここに出ます。</p> : null}
             {path !== null && unread ? (
               <p className="ab-warn" role="alert">
                 {unread}
@@ -226,7 +248,7 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
                     review={review}
                     text={text}
                     others={visible.filter((file) => file.kind === 'document' && file.path !== text.path && gateOf(file, shown, review) === gate)}
-                    onOpen={(next) => setOpen({ project, path: next })}
+                    onOpen={openFile}
                   />
                 ) : null}
               </>

@@ -177,7 +177,8 @@ describe('work taken one unit at a time', () => {
     const first = view([walking(null)])
     const shown = await section()
     expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階の途中です。どのユニットのどこかは、この画面では分かりません。')
-    expect(steps(phases()[3])[0].textContent).toBe('12-16ユニットごとの段階進行中')
+    // The box of the file's current stage says "in progress": it is not the unit's, and is not repeated.
+    expect([steps(phases()[3])[0].textContent, badge(steps(phases()[3])[0]).dataset.variant]).toEqual(['12-16ユニットごとの段階途中', 'muted'])
     expect(shown.querySelector('.ab-stage[aria-current]')).toBeNull()
     expect(shown.querySelector('[data-next]')).toBeNull()
     first.unmount()
@@ -185,28 +186,49 @@ describe('work taken one unit at a time', () => {
     view([walking({ name: 'u2-booking', stage: 'Something Else', state: 'in-progress' }, '')])
     const again = await section()
     expect(again.querySelector('[data-now]')?.textContent).toBe('今は、ユニット「u2-booking」の、ユニットごとの段階の途中です。')
-    expect(steps(phases()[3])[0].textContent).toBe('12-16ユニットごとの段階u2-booking進行中')
+    expect(steps(phases()[3])[0].textContent).toBe('12-16ユニットごとの段階u2-booking途中')
     expect(again.textContent).not.toContain('今のユニット') // the sentence names it
   })
 
-  it('says that the stages wait for approval, or are put right, as a whole when the box of the first says so', async () => {
-    // Once every unit is through, AI-DLC may ask for one approval of all of them, on the first: no unit is in work then.
+  it('says that the stage whose box says so waits for approval, or is put right, and claims no more', async () => {
+    // Once every unit is through, AI-DLC may ask for one approval of all those stages, on the first, or of that one alone: the box does not say which.
     for (const [state, sentence, words] of [
-      ['awaiting-approval', '今は「機能の設計」など、ユニットごとの段階の承認を待っています。', '承認待ち'],
-      ['revising', '今は「機能の設計」など、ユニットごとの段階を直しています。', '直し中'],
+      ['awaiting-approval', '今は、ユニットごとの段階「機能の設計」の承認を待っています。', '承認待ち'],
+      ['revising', '今は、ユニットごとの段階「機能の設計」を直しています。', '直し中'],
     ] as const) {
       const waiting = walking(null)
       const drawn = view([{ ...waiting, stages: waiting.stages.map((one) => (one.name === 'functional-design' ? { ...one, state } : one)) }])
       const shown = await section()
       expect(shown.querySelector('[data-now]')?.textContent).toBe(sentence)
       const now = steps(phases()[3])[0]
-      expect([now.textContent, badge(now).dataset.variant]).toEqual([`12-16ユニットごとの段階${words}`, 'warn'])
+      expect([now.textContent, badge(now).dataset.variant]).toEqual([`12-16機能の設計${words}`, 'warn'])
       // The list shows the box that asks, and marks it: the card under the progress names that stage.
       expect([...shown.querySelectorAll('.ab-stage[aria-current="step"]')]).toEqual([stage('functional-design')])
       expect(BLOCK.map((name) => badge(stage(name)).textContent)).toEqual([words, 'ユニットごと', 'ユニットごと', 'ユニットごと', 'ユニットごと'])
+      // Every unit may be through by then: the list does not say that it cannot tell which are.
+      expect(shown.querySelector('[data-by-unit]')?.textContent).toBe('番号 12-16 の段階は、ユニットごとに順に通ります。')
       expect(shown.querySelector('[data-next]')).toBeNull()
+      expect(shown.textContent).not.toContain('今のユニット')
       drawn.unmount()
     }
+  })
+
+  it('names the unit of the file beside a stage that asks, without saying the asking is about that unit', async () => {
+    const waiting = walking({ name: 'u2-booking', stage: 'functional-design', state: 'in-progress' })
+    view([{ ...waiting, stages: waiting.stages.map((one) => (one.name === 'functional-design' ? { ...one, state: 'awaiting-approval' as const } : one)) }])
+    const shown = await section()
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階「機能の設計」の承認を待っています。')
+    expect(steps(phases()[3])[0].textContent).toBe('12-16機能の設計承認待ち')
+    expect(shown.textContent).toContain('今のユニット: u2-booking')
+  })
+
+  it('says the same of a single stage the work came back to', async () => {
+    const back = stages.map((one): Stage => (BLOCK.includes(one.name) ? { ...one, state: one.name === 'code-generation' ? 'revising' : 'completed' } : one))
+    view([work({ stages: back, unit: null, walk: { stages: ['code-generation'], stage: '' }, current: { ...NOW.current, phase: 'construction', stage: 'code-generation', next: 'build-and-test' }, counts: { planned: 18, completed: done + 4 } })])
+    const shown = await section()
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階「コードを書く」を直しています。')
+    expect(steps(phases()[3])[4].textContent).toBe('16コードを書く直し中')
+    expect(shown.querySelector('[data-by-unit]')?.textContent).toBe('番号 16 の段階は、ユニットごとに通ります。')
   })
 
   it('says in the list, once, that those stages are gone through by unit', async () => {
@@ -227,7 +249,7 @@ describe('work taken one unit at a time', () => {
     const shown = await section()
     const own = steps(phases()[3])
     expect(own.map((step) => step.dataset.step)).toEqual(['done', 'done', 'done', 'done', 'now', 'todo', 'todo'])
-    expect(own[4].textContent).toBe('16コードを書く進行中')
+    expect(own[4].textContent).toBe('16コードを書く途中')
     expect(shown.querySelector('[data-by-unit]')?.textContent).toBe('番号 16 の段階は、ユニットごとに通ります。どのユニットが済んだかは、この画面では分かりません。')
     expect(badge(stage('functional-design')).textContent).toBe('済み')
   })

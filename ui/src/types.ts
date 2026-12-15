@@ -110,6 +110,15 @@ export interface DocumentList {
   cut: boolean
 }
 
+/** A stage of the work in hand whose documents one part of the page asks another to show. */
+export interface StageDocuments {
+  stage: string
+  /** The unit of work the stage is run for, or '' when it is run for the whole work. */
+  unit: string
+  /** The document to open, by its name without `.md`, when the stage has it; the stage's first document otherwise. */
+  name?: string
+}
+
 /** A stage of the work in hand whose documents are ready: AI-DLC waits for the person to approve them or ask for changes. */
 export interface GateApproval {
   kind: 'gate'

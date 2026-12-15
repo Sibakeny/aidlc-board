@@ -216,8 +216,9 @@ describe('the documents of a stage asked for from elsewhere on the page', () => 
     const board = { documents, document } as unknown as Board
     const review: Review = { work: WORK, gates: [GATE], chats: null, send: undefined, onAnswered: vi.fn() }
     const drawn = render(<DocumentsView project={PROJECT} board={board} review={review} show={null} />)
-    const show = (stage: string, unit = '') => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={{ stage, unit }} />)
-    return { documents, document, show, ...drawn }
+    const show = (stage: string, unit = '', name?: string) => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={{ stage, unit, name }} />)
+    const again = (round: number) => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={null} again={round} />)
+    return { documents, document, show, again, ...drawn }
   }
   const current = () => [...screen.getByRole('navigation', { name: '文書の一覧' }).querySelectorAll('button')].filter((one) => one.getAttribute('aria-current') === 'true').map(sub)
 
@@ -251,14 +252,52 @@ describe('the documents of a stage asked for from elsewhere on the page', () => 
     await waitFor(() => expect(current()).toEqual(['requirements.md']))
   })
 
-  it('leaves what is open when the stage has no document yet', async () => {
+  it('says that the stage has no document yet, and does not show another stage\'s as if it were its own', async () => {
     const { show, documents } = asking()
     await nav()
     fireEvent.click(row('constraint-register.md'))
     await waitFor(() => expect(current()).toEqual(['constraint-register.md']))
     show('user-stories')
     await waitFor(() => expect(documents).toHaveBeenCalledTimes(2))
-    expect(current()).toEqual(['constraint-register.md'])
+    await waitFor(() => expect(current()).toEqual([]))
+    expect(within(screen.getByRole('article')).getByRole('status').textContent).toBe('「ユーザーストーリー」の文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。')
+    // A document the person opens instead is theirs: the stage is no longer looked for.
+    fireEvent.click(row('constraint-register.md'))
+    await waitFor(() => expect(current()).toEqual(['constraint-register.md']))
+    expect(within(screen.getByRole('article')).queryByRole('status')).toBeNull()
+  })
+
+  it('names the unit whose stage has no document yet', async () => {
+    const { show } = asking()
+    await nav()
+    show('code-generation', 'u9-none')
+    expect((await within(screen.getByRole('article')).findByRole('status')).textContent).toBe('ユニット「u9-none」の「コードを書く」の文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。')
+  })
+
+  it('opens the stage\'s document once it is written and the list is read again', async () => {
+    const written: DocumentFile = { ...file(REQUIREMENTS), stage: 'user-stories', name: 'stories', path: REQUIREMENTS.replace('requirements-analysis/requirements.md', 'user-stories/stories.md') }
+    const lists = [DOCUMENTS]
+    const documents = vi.fn(async () => lists[0])
+    const document = vi.fn(async (_project: string, path: string) => textOf([...lists[0].documents].find((one) => one.path === path) as DocumentFile))
+    const board = { documents, document } as unknown as Board
+    const review: Review = { work: WORK, gates: [], chats: null, send: undefined, onAnswered: vi.fn() }
+    const drawn = render(<DocumentsView project={PROJECT} board={board} review={review} show={null} />)
+    await nav()
+    drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={{ stage: 'user-stories', unit: '' }} />)
+    await within(screen.getByRole('article')).findByRole('status')
+    lists[0] = { ...DOCUMENTS, documents: [...DOCUMENTS.documents, written] }
+    fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+    await waitFor(() => expect(document.mock.calls.map(([, path]) => path).at(-1)).toBe(written.path))
+    expect(within(screen.getByRole('article')).queryByRole('status')).toBeNull()
+  })
+
+  it('opens the document named, when the stage has it, and the first one otherwise', async () => {
+    const { show, document } = asking()
+    await nav()
+    show('functional-design', 'u1-booking', 'functional-spec')
+    await waitFor(() => expect(document.mock.calls.map(([, path]) => path).at(-1)).toBe(called('functional-spec').path))
+    show('requirements-analysis', '', 'code-generation-plan')
+    await waitFor(() => expect(current()).toEqual(['requirements.md']))
   })
 
   it('goes back to the work in hand when another piece of work is shown', async () => {
