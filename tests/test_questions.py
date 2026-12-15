@@ -303,6 +303,44 @@ class OddFilesTest(unittest.TestCase):
         self.assertTrue(item.multiple)
         self.assertEqual(item.selected, ("A", "C"))
 
+    def test_the_mark_for_several_answers_is_read_in_the_question_text_too(self):
+        # AI-DLC adds the words "to the question text". A file written in Japanese has them
+        # under the heading, in full-width brackets.
+        shapes = {
+            "under the heading": "## Q3. [プロダクト] 困っていること\n\n何に困っていますか。(select all that apply)\n\n",
+            "in full-width brackets": "## Q3. [プロダクト] 困っていること\n\n何に困っていますか。（select all that apply）\n\n",
+            "full-width, in the heading": "## Q3. 困っていること（select all that apply）\n\n",
+            "in other letter case": "## Q3. Which?\n\nPick them. (Select All That Apply)\n\n",
+            "with room inside the brackets": "## Q3. Which?\n\nPick them. ( select all that apply )\n\n",
+            "on a later line of the text": "## Q3. Which?\n\nFirst line.\n\nSecond line.\n(select all that apply)\n\n",
+        }
+        for name, head in shapes.items():
+            with self.subTest(name):
+                text = head + "A. a\nB. b\nC. c\n\n[Answer]: A, C\n"
+                (item,) = questions.parse(text)
+                self.assertTrue(item.multiple)
+                self.assertEqual(item.selected, ("A", "C"))
+                self.assertEqual(questions.compose_answer(item, ["C", "A"], ""), "A, C")
+
+    def test_words_that_are_not_the_mark_leave_a_question_with_one_answer(self):
+        shapes = {
+            "no brackets": "## Q3. Which?\n\nselect all that apply\n\nA. a\nB. b\n\n[Answer]:\n",
+            "other words": "## Q3. Which?\n\n(select one)\n\nA. a\nB. b\n\n[Answer]:\n",
+            "in an option": "## Q3. Which?\n\nA. a (select all that apply)\nB. b\n\n[Answer]:\n",
+            "under an option": "## Q3. Which?\n\nA. a\n   (select all that apply)\nB. b\n\n[Answer]:\n",
+        }
+        for name, text in shapes.items():
+            with self.subTest(name):
+                (item,) = questions.parse(text)
+                self.assertFalse(item.multiple)
+                with self.assertRaises(questions.QuestionFileError):
+                    questions.compose_answer(item, ["A", "B"], "")
+
+    def test_the_mark_does_not_make_options_of_dashes_take_several(self):
+        text = "## Summary (select all that apply)\n\n- Looks correct\n- Request changes\n\n[Answer]:\n"
+        (item,) = questions.parse(text)
+        self.assertFalse(item.multiple)
+
     def test_dash_options_right_above_the_answer_win_over_lettered_lines(self):
         text = (
             "## Consolidated Summary Confirmation\n\nA. 朝にまとめて送る (Q1)\nB. その日は止める (Q2)\n\n"
