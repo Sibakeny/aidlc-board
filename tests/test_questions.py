@@ -536,12 +536,12 @@ class LongLinesTest(unittest.TestCase):
     and without looking at every other heading for each one.
     """
 
-    LIMIT = 2.0  # seconds
+    LIMIT = 2.0  # seconds of this process's own work: a machine that is busy elsewhere does not count
 
     def quick(self, text):
-        begun = time.perf_counter()
+        begun = time.process_time()
         items = questions.parse(text)
-        self.assertLess(time.perf_counter() - begun, self.LIMIT)
+        self.assertLess(time.process_time() - begun, self.LIMIT)
         return items
 
     def test_a_heading_of_blanks(self):

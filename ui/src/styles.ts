@@ -75,7 +75,7 @@ export const STYLES = `
 .ab-plan .ab-facts { margin-top: 8px; }
 .ab-paths { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .ab-said { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
-.ab-typed { font-family: var(--mono, monospace); font-size: 12px; white-space: nowrap; }
+.ab-typed { font-family: var(--mono, monospace); font-size: 12px; white-space: nowrap; letter-spacing: 0.06em; padding: 0 5px; border-radius: 4px; background: var(--bg-hover); color: var(--text); }
 .ab-start { border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); box-shadow: var(--shadow-sm, none); display: flex; flex-direction: column; gap: 6px; }
 .ab-start label { font-size: 12px; color: var(--muted); }
 .ab-start textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }

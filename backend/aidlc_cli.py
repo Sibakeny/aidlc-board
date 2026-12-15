@@ -398,7 +398,7 @@ def read_state(outputs: Mapping[str, str | None]) -> dict:
 def _object(output: str | None) -> dict | None:
     try:
         value = json.loads(output or "")
-    except ValueError:
+    except (ValueError, RecursionError):  # nested deeper than this Python follows: not read either
         return None
     return value if isinstance(value, dict) else None
 

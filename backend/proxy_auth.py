@@ -119,7 +119,7 @@ def _claim(encoded: str) -> dict | None:
     try:
         raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
         claim = json.loads(raw.decode("utf-8"))
-    except (ValueError, binascii.Error):
+    except (ValueError, binascii.Error, RecursionError):  # nested deeper than this Python follows: no claim either
         return None
     if not isinstance(claim, dict) or set(claim) != _CLAIM_KEYS:
         return None

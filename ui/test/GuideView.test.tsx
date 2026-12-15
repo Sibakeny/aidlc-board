@@ -187,6 +187,8 @@ describe('asking AI-DLC to go on', () => {
     const typed = [...form.querySelectorAll('code')].map((code) => [code.textContent, code.className])
     expect(typed).toEqual([['/aidlc --resume', 'ab-typed']])
     expect(STYLES).toMatch(/\.ab-typed \{[^}]*white-space: nowrap;/)
+    // Two hyphens side by side read as one long dash in some fonts: they are set apart.
+    expect(STYLES).toMatch(/\.ab-typed \{[^}]*letter-spacing: 0\.06em;/)
 
     fireEvent.click(within(form).getByRole('button', { name: 'チャットへ送る' }))
     await waitFor(() => expect(send.mock.calls).toEqual([['a', CONTINUE]]))
