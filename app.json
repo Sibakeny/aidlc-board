@@ -1,6 +1,6 @@
 {
   "name": "aidlc-board",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "AI-DLC Board",
   "description": "A Japanese-language page for AI-DLC work: see what AI-DLC needs from you and what comes next, and answer its questions and approvals in one place. Follow the stages, documents and chats of the work, choose the settings, and start from what you want to build.",
   "author": "Sibakeny",
@@ -12,8 +12,8 @@
     ]
   },
   "iconPath": "assets/icon.png",
-  "heroImage": "assets/hero-light.svg",
-  "heroImageDark": "assets/hero-dark.svg",
+  "heroImage": "assets/hero-light.png",
+  "heroImageDark": "assets/hero-dark.png",
   "screenshots": [
     "assets/screenshots/board-light.png",
     "assets/screenshots/questions-light.png",

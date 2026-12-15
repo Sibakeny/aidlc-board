@@ -2,12 +2,12 @@ import { Btn } from '@kirocrew/app-sdk/ui'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { failure } from './api'
 import { MAX_REPLY_LENGTH, outcome, saysMore, type Answered, type Reply } from './approvals'
-import { chatName, type Chat, type Chats, type Send } from './chats'
+import { chatName, RESUME, type Chat, type Chats, type Send } from './chats'
 
 interface Props {
   project: string
   /** Missing on a dashboard that cannot open a chat from a page. */
-  chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
+  chats: Pick<Chats, 'list' | 'begun' | 'answered' | 'resume'> | null
   /** Missing where the dashboard cannot send for a page, or this app may not. */
   send: Send | undefined
   /** What is answered, for the form's name: `<name>への答え`. */
@@ -22,6 +22,10 @@ interface Props {
   after?: ReactNode
   /** None of the answers is made to stand out: what comes before them is the thing to do first. */
   quiet?: boolean
+  /** What is answered is a question AI-DLC asked in a chat, which it asks again in a new one. Not so for written answers, or a word to go on. */
+  asksAgain?: boolean
+  /** What is said once a new chat was asked to go on, where nothing is asked again. */
+  resumed?: string
   /** What is said once the message is in the chat. */
   sent: string
   /** An answer went to this chat, or may have: the page shows the chat. */
@@ -41,7 +45,7 @@ function target(found: Chat[], current: string | null, begun: string | null): st
  * The answers to something that waits, and the sending of one: the message is written here,
  * read by the person, and sent to one of their chats on the project as their own message.
  */
-export function ReplyBox({ project, chats, send, name, called, options, before, after, quiet = false, sent, onAnswered }: Props) {
+export function ReplyBox({ project, chats, send, name, called, options, before, after, quiet = false, asksAgain = true, resumed = '続きは「対話」に出ます。', sent, onAnswered }: Props) {
   const hint = useId()
   // The answer being written, when one is.
   const [reply, setReply] = useState<Reply | null>(null)
@@ -68,7 +72,7 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
     working.current = true
     setBusy(true)
     try {
-      const found = await chats.list(project)
+      const found = await listed()
       if (!alive.current) return
       setList(found)
       setTo((current) => target(found, current, chats.begun(project)))
@@ -100,6 +104,10 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
     element.scrollTop = element.scrollHeight
   }, [reply, list])
 
+  // The chats opened here that the message did not get into: empty, and so none to answer in.
+  const empty = useRef(new Set<string>())
+  const listed = async () => (await chats!.list(project)).filter((one) => !empty.current.has(one.key))
+
   const complete = reply !== null && message.trim() !== '' && (!reply.wordsNeeded || saysMore(message, reply))
 
   const submit = async (event: FormEvent) => {
@@ -110,7 +118,7 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
     setNotice(null)
     try {
       // Read again just before sending: since the list was read, the chat may have gone or begun a turn.
-      const found = await chats.list(project)
+      const found = await listed()
       if (!alive.current) return
       setList(found)
       const chat = found.find((one) => one.key === to)
@@ -145,7 +153,51 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
     }
   }
 
+  // No chat of the project is left to answer in: a new one is opened, and AI-DLC is asked there to go on.
+  // The answer itself is not sent with it: AI-DLC takes one for the question it asked in the same chat, so it has to ask again first.
+  const resume = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!chats || working.current) return
+    working.current = true
+    setBusy(true)
+    setNotice(null)
+    try {
+      // Read again just before: a chat may have been opened elsewhere since.
+      const found = await listed()
+      if (!alive.current) return
+      if (found.length > 0) {
+        setList(found)
+        setTo(target(found, null, chats.begun(project)))
+        setNotice({ tone: 'error', text: 'このプロジェクトのチャットが見つかりました。送り先を確かめて、送ってください。' })
+        return
+      }
+      const begun = await chats.resume(project)
+      if (begun.how === 'unsent') empty.current.add(begun.key)
+      if (!alive.current) return
+      if (begun.how === 'unsent') {
+        setNotice({ tone: 'error', text: `新しいチャットに文を送れませんでした${begun.reason ? `（${begun.reason}）` : ''}。空のチャットが 1 つ残りました。もう一度押すと、別のチャットで送ります。` })
+      } else if (begun.how === 'draft') {
+        setNotice({ tone: 'error', text: 'チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。' })
+      } else {
+        const came = begun.how === 'unsure' ? 'unsure' : 'sent'
+        setReply(null)
+        setNotice(
+          came === 'sent'
+            ? { tone: 'ok', text: `新しいチャットで、続きを頼みました。${asksAgain ? 'AI-DLC がもう一度聞いたら、ここから答えてください。' : resumed}` }
+            : { tone: 'error', text: '送れたかどうかが分かりません。「対話」で確かめてください。文が届いていなければ、そのチャットで「/aidlc --resume」と打ってください。' },
+        )
+        onAnswered(begun.key, came)
+      }
+    } catch (error) {
+      if (alive.current) setNotice({ tone: 'error', text: `新しいチャットを開けませんでした。${failure(error).message}` })
+    } finally {
+      working.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
+
   const able = chats !== null && send !== undefined
+  const none = list !== null && list.length === 0
 
   return (
     <>
@@ -162,11 +214,23 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
       </div>
       {able ? null : <p className="ab-muted">この版の Kiro Crew では、ここから答えを送れません。AI-DLC を動かしているチャットで答えてください。</p>}
       {reply && able ? (
-        <form className="ab-reply" aria-label={called ?? `${name}への答え`} onSubmit={(event) => void submit(event)}>
+        <form className="ab-reply" aria-label={called ?? `${name}への答え`} onSubmit={(event) => void (none ? resume(event) : submit(event))}>
           {list === null ? (
             busy ? <p className="ab-muted">チャットを読んでいます…</p> : null
           ) : list.length === 0 ? (
-            <p className="ab-notice">このプロジェクトのチャットがありません。AI-DLC を動かしているチャットで答えてください。</p>
+            <>
+              <p>
+                このプロジェクトのチャットがありません。先に新しいチャットを開いて、AI-DLC に作業の続きを頼みます。
+                {asksAgain ? '答えは、まだ送りません。AI-DLC がそこでもう一度聞いたら、ここから答えてください。' : null}
+              </p>
+              <p className="ab-muted">あなたの文として送る文: 「{RESUME}」</p>
+              <div className="ab-foot">
+                <Btn type="submit" primary busy={busy}>
+                  新しいチャットで続きを頼む
+                </Btn>
+                <Btn onClick={() => setReply(null)}>やめる</Btn>
+              </div>
+            </>
           ) : (
             <>
               {list.length > 1 ? (

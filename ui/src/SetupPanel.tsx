@@ -12,6 +12,8 @@ interface Props {
   board: Board
   /** Absent on a dashboard that cannot open a chat for an app. */
   chats?: Pick<Chats, 'begin'> | null
+  /** How many pieces of work the project has; null while that is not known. */
+  works?: number | null
   /** A chat was begun from the page, and the page is still here to show it. */
   onBegun?: (key: string) => void
   /** How AI-DLC is set up, each time that is read or changes; null while it is not known. */
@@ -24,7 +26,7 @@ interface Props {
  * Asks the backend how AI-DLC is set up in the project, and shows it. Where it
  * is not set up, it can be; where it is, work can start.
  */
-export function SetupPanel({ project, board, chats, onBegun, onState, folded = false }: Props) {
+export function SetupPanel({ project, board, chats, works = null, onBegun, onState, folded = false }: Props) {
   const [state, setState] = useState<SetupState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   /** How the set-up asked for from this page went. */
@@ -90,7 +92,7 @@ export function SetupPanel({ project, board, chats, onBegun, onState, folded = f
                 <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
               ) : null}
             </SetupStatus>
-            {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} onBegun={onBegun} /> : null}
+            {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} works={works} onBegun={onBegun} /> : null}
           </>
         )}
       </div>

@@ -207,10 +207,20 @@ describe('setting AI-DLC up from the page', () => {
     }
   })
 
+  it('says before the install what the tool writes beyond the plan', async () => {
+    await planned({ plan: PLANS.ready })
+    const beside = (setUp() as HTMLButtonElement).parentElement?.textContent
+    expect(beside).toContain('上の数のほかに、AI-DLC の決まりの写しを aidlc/active-memory/ に置きます。そこに自分で置いた .md ファイルは、置きかわるか消えます。')
+  })
+
   it('says so when a request is refused', async () => {
     await planned({ plan: refusal(409, 'home_folder') })
     expect(alerts()).toEqual(['書きこむ内容を出せませんでした。ホームフォルダと、その上のフォルダには入れられません。プロジェクトのフォルダを選んでください。'])
     expect(setUp()).toBeNull()
+    cleanup()
+
+    await planned({ plan: refusal(409, 'inside_records') })
+    expect(alerts()).toEqual(['書きこむ内容を出せませんでした。このフォルダは、AI-DLC が記録を置く aidlc フォルダの中です。その上にある、プロジェクトのフォルダを選んでください。'])
     cleanup()
 
     await planned({ plan: PLANS.ready, install: refusal(409, 'no_plan') })

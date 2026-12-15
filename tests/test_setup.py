@@ -648,6 +648,54 @@ class SetUpTest(unittest.TestCase):
         below = aidlc_cli.Cli(program, home=self.folder)  # a project inside the home folder is the usual case
         self.assertTrue(below.plan(str(self.project), "claude")["ready"])
 
+    def test_a_folder_inside_a_projects_records_is_refused_and_nothing_runs(self):
+        cli, calls = self.cli()
+        root = self.project / "aidlc"
+        deep = root / "spaces" / "default" / "intents" / "260101-demo"
+        beside = root / "active-memory"
+        for folder in (deep, beside):
+            folder.mkdir(parents=True)
+        link = self.folder / "link-to-records"
+        link.symlink_to(deep, target_is_directory=True)
+        for inside in (root, root / "spaces", deep, beside, link):
+            for ask in (cli.plan, cli.install):
+                with self.subTest(folder=inside.name, ask=ask.__name__), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                    ask(str(inside), "claude")
+                self.assertEqual(stopped.exception.code, "inside_records")
+        self.assertEqual(calls_made(calls), [])
+        self.assertTrue(cli.plan(str(self.project), "claude")["ready"])  # the project itself is not inside its records
+
+    def test_records_kept_behind_a_link_are_refused_too(self):
+        kept = self.folder / "kept"
+        (kept / "spaces" / "default").mkdir(parents=True)
+        (kept / "active-space").write_text("default\n", encoding="utf-8")
+        (self.project / "aidlc").symlink_to(kept, target_is_directory=True)
+        for inside in (self.project / "aidlc", kept, kept / "spaces" / "default"):
+            with self.subTest(folder=str(inside)), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                self.cli()[0].plan(str(inside), "claude")
+            self.assertEqual(stopped.exception.code, "inside_records")
+
+    def test_the_records_are_known_by_the_folder_and_not_by_its_spelling(self):
+        root = self.project / "aidlc"
+        (root / "spaces" / "default").mkdir(parents=True)
+        other = self.project / "AIDLC" / "spaces"
+        if not other.is_dir():
+            self.skipTest("this disk tells AIDLC from aidlc")
+        with self.assertRaises(aidlc_cli.Stopped) as stopped:
+            self.cli()[0].plan(str(other), "claude")
+        self.assertEqual(stopped.exception.code, "inside_records")
+
+    def test_a_project_that_is_called_aidlc_can_be_set_up(self):
+        cli, _ = self.cli()
+        named = self.folder / "named" / "aidlc"
+        for folder in (named, named / "app"):  # no `spaces` in it: not AI-DLC's records
+            folder.mkdir(parents=True)
+            with self.subTest(folder=folder.name):
+                self.assertTrue(cli.plan(str(folder), "claude")["ready"])
+        spaces = self.folder / "elsewhere" / "spaces"  # nor is every folder with `spaces` in it
+        spaces.mkdir(parents=True)
+        self.assertTrue(cli.plan(str(spaces), "claude")["ready"])
+
     def test_nothing_is_set_up_where_ai_dlc_is_or_may_be(self):
         cases = [
             ("fresh", {}, "already_set_up"),

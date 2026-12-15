@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONFIRM_AFTER, GuideView, PRESSED_FOR, READ_WITHIN, WATCH_EVERY } from '../src/GuideView'
-import type { Chat, Send } from '../src/chats'
+import { RESUME, type Begun, type Chat, type Send, type Started } from '../src/chats'
 import { STYLES } from '../src/styles'
 import type { Known } from '../src/next'
 import { APPROVALS, PROGRESS, SETUP } from './sample'
@@ -45,7 +45,9 @@ interface Setting {
   /** The project's chats, one list for each time they are asked for (the last one from then on). */
   lists?: Listing[]
   /** What the page has read: work in hand and nothing that waits, unless the test says otherwise. */
-  known?: Partial<Omit<Known, 'running' | 'told'>>
+  known?: Partial<Omit<Known, 'running' | 'told' | 'started'>>
+  /** The chat new work was started in, as the browser remembers it. */
+  started?: Started | null
   withChats?: boolean
   withSend?: boolean
 }
@@ -59,14 +61,14 @@ interface Drawing {
   bare?: boolean
 }
 
-function view({ lists = [STILL], known = {}, withChats = true, withSend = true }: Setting = {}) {
+function view({ lists = [STILL], known = {}, started = null, withChats = true, withSend = true }: Setting = {}) {
   let asked = 0
   const list = vi.fn(async (_project: string) => {
     const answer = lists[Math.min(asked++, lists.length - 1)]
     if (answer instanceof Error) throw answer
     return answer
   })
-  const fake = { list, begun: vi.fn((_project: string) => null), answered: vi.fn() }
+  const fake = { list, begun: vi.fn((_project: string) => null), answered: vi.fn(), resume: vi.fn(async (_project: string): Promise<Begun> => ({ key: 'new', how: 'sent' })), started: vi.fn((_project: string) => started) }
   const send = vi.fn(async (_key: string, _message: string): Promise<Result> => ({ status: 'dispatched' }))
   const on = { chat: vi.fn(), again: vi.fn(), answered: vi.fn() }
   const draw = ({ again = 0, sent = null, fresh = false, bare = false }: Drawing = {}) => (
@@ -83,7 +85,7 @@ function view({ lists = [STILL], known = {}, withChats = true, withSend = true }
     />
   )
   const drawn = render(draw())
-  return { list, send, on, answered: fake.answered, redraw: (next: Drawing) => drawn.rerender(draw(next)), ...drawn }
+  return { list, send, on, answered: fake.answered, resume: fake.resume, redraw: (next: Drawing) => drawn.rerender(draw(next)), ...drawn }
 }
 
 const guide = () => screen.getByRole('region', { name: '次にすること' })
@@ -165,7 +167,56 @@ describe('the line at the top of the page', () => {
   })
 })
 
+describe('new work that was started and has no record yet', () => {
+  const line = () => [guide().dataset.turn, mark().textContent, title()]
+  const STANDS = ['you', '止まっています', '始めたチャットは今、動いていません。']
+  const ended = { ...PROGRESS[0], current: { ...PROGRESS[0].current, status: 'Completed' } }
+
+  it('leads to the chat it was started in, though the page was opened anew', async () => {
+    const { on } = view({ known: { records: [] }, started: { key: 'a', works: 0 } })
+    await settle()
+    expect(line()).toEqual(STANDS)
+    expect(buttons()).toEqual(['対話を見る', '読み直す'])
+    expect([...guide().querySelectorAll('button[data-primary]')].map((button) => button.textContent)).toEqual(['対話を見る'])
+    press('対話を見る')
+    expect(on.chat).toHaveBeenCalledTimes(1)
+    cleanup()
+
+    view({ known: { records: [ended] }, started: { key: 'a', works: 1 } }) // beside work that is over
+    await settle()
+    expect(line()).toEqual(STANDS)
+  })
+
+  it('is told no more once the work is there, or the chat is gone', async () => {
+    view({ known: { records: [ended] }, started: { key: 'a', works: 0 } })
+    await settle()
+    expect(line()[1]).toBe('完了')
+    cleanup()
+    view({ known: { records: [] }, started: { key: 'gone', works: 0 } })
+    await settle()
+    expect(line()[1]).toBe('あなたの番')
+    cleanup()
+    view({ started: { key: 'a', works: PROGRESS.length } }) // work in hand is told of as it is
+    await settle()
+    expect(title()).toBe('AI-DLC は今、動いていません。')
+  })
+})
+
 describe('asking AI-DLC to go on', () => {
+  it('opens a new chat where the project has none', async () => {
+    const { resume, send, on } = view({ lists: [[]] })
+    await settle()
+    press('続きを頼む')
+    const form = await within(guide()).findByRole('form', { name: 'AI-DLC に続きを頼む文' })
+    fireEvent.click(await within(form).findByRole('button', { name: '新しいチャットで続きを頼む' }))
+    expect(form.textContent).toContain(RESUME)
+    expect(form.textContent).not.toContain('もう一度聞いたら') // nothing is being asked: there is nothing to ask again
+    await waitFor(() => expect(on.answered.mock.calls).toEqual([['new', 'sent']]))
+    expect(resume.mock.calls).toEqual([[PROJECT]])
+    expect(send).not.toHaveBeenCalled()
+    expect(guide().textContent).toContain('新しいチャットで、続きを頼みました。続きは「対話」に出ます。')
+  })
+
   it('is offered when no chat is in a turn and nothing waits, and sends the message the person saw to their chat', async () => {
     const { send, on, answered } = view()
     await settle()

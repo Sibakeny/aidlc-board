@@ -1,16 +1,16 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CONTINUE, type Answered } from './approvals'
-import type { Chats, Send } from './chats'
+import type { Chats, Send, Started } from './chats'
 import { nextStep, type Known } from './next'
 import { ReplyBox } from './ReplyBox'
 
 interface Props {
   project: string
   /** What the page has read of the project. */
-  known: Omit<Known, 'running' | 'told'>
+  known: Omit<Known, 'running' | 'told' | 'started'>
   /** Missing on a dashboard that cannot open a chat from a page. */
-  chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
+  chats: Pick<Chats, 'list' | 'begun' | 'answered' | 'resume' | 'started'> | null
   /** Missing where the dashboard cannot send for a page, or this app may not. */
   send: Send | undefined
   /** Changes each time the work may have moved on: whether a chat is in a turn is read again then. */
@@ -63,6 +63,8 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
   const [running, setRunning] = useState<boolean | null>(null)
   // A message went from the page to a chat, and the turn it began has not been seen to end.
   const [told, setTold] = useState(false)
+  // The chat the page started new work in, while the dashboard still has it.
+  const [start, setStart] = useState<Started | null>(null)
   const [pressed, setPressed] = useState(false)
   // The dashboard may hand the page new functions at any drawing: a reading does not start again for that.
   const source = useRef(chats)
@@ -94,8 +96,12 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
       const turn = ++latest.current
       flying.current += 1
       let now: boolean | null
+      let began: Started | null = null
       try {
-        now = (await within(from.list(project), READ_WITHIN)).some((one) => one.running)
+        const found = await within(from.list(project), READ_WITHIN)
+        now = found.some((one) => one.running)
+        const last = from.started(project)
+        began = last && found.some((one) => one.key === last.key) ? last : null
       } catch (error) {
         // No answer in time says nothing: the line stays as it is, and the next reading is free to begin.
         if (error === LATE) return
@@ -109,6 +115,7 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
       const ended = was.current === true && now === false
       was.current = now
       setRunning(now)
+      setStart(began)
       if (now !== true) setTold(false)
       if (ended && ends) tell.current()
     },
@@ -170,15 +177,17 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
     return () => window.clearTimeout(timer)
   }, [pressed])
 
-  const next = nextStep({ ...known, running, told })
+  // One more piece of work than there was at the start: AI-DLC has written its record, and the page tells of the work itself.
+  const started = start !== null && known.records !== null && known.records.length <= start.works
+  const next = nextStep({ ...known, running, told, started })
   if (!next) return null
   const toChat = next.leads.includes('chat')
   const toAsk = next.leads.includes('continue')
   // Asking AI-DLC to go on is a message to a chat: where the page cannot send one, the chat is the way.
   const asks = toAsk && chats !== null && send !== undefined
-  // Where the chat is to be looked at before AI-DLC is asked to go on, or is the only way to ask, it is the button that stands out.
+  // On the person's move the way to the chat is the button that stands out: the chat is to be looked at first, or is the only way to ask.
   const chat = (
-    <Btn primary={toAsk && (toChat || !asks)} onClick={onChat}>
+    <Btn primary={next.turn === 'you'} onClick={onChat}>
       対話を見る
     </Btn>
   )
@@ -216,6 +225,7 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
             name="AI-DLC の続き"
             called="AI-DLC に続きを頼む文"
             options={[CONTINUE]}
+            asksAgain={false}
             before={toChat ? chat : null}
             after={reread}
             quiet={toChat}

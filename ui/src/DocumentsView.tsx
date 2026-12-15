@@ -13,7 +13,7 @@ export interface Review {
   work: { space: string; intent: string } | null
   /** The stages of that work whose gate is open. */
   gates: GateApproval[]
-  chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
+  chats: Pick<Chats, 'list' | 'begun' | 'answered' | 'resume'> | null
   send: Send | undefined
   onAnswered: Answered
 }

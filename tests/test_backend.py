@@ -688,6 +688,16 @@ class InstallTest(BackendCase):
                 self.assertEqual((status, body["error"]), (409, "home_folder"))
         self.assertEqual(calls_made(self.tool_calls), [])
 
+    def test_a_folder_inside_the_records_is_409_and_nothing_runs(self):
+        inside = Path(self.project) / "aidlc" / "spaces"
+        inside.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(self, "project", str(inside)):
+            for ask in (self.plan, self.install):
+                with self.subTest(ask=ask.__name__):
+                    status, body = ask()
+                    self.assertEqual((status, body["error"]), (409, "inside_records"))
+        self.assertEqual(calls_made(self.tool_calls), [])
+
     def test_a_change_in_progress_makes_setting_up_409(self):
         self.assertEqual(self.plan()[0], 200)
         with self.httpd.cli._changing, mock.patch.object(self.server_module.aidlc_cli, "CHANGE_WAIT_SECONDS", 0.2):

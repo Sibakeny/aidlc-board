@@ -39,7 +39,7 @@ const textOf = (one: DocumentFile, list: DocumentList = DOCUMENTS): DocumentText
 function view({ list = DOCUMENTS, gates = [GATE], work = WORK as Review['work'], withReview = true, withSend = true }: { list?: DocumentList; gates?: GateApproval[]; work?: Review['work']; withReview?: boolean; withSend?: boolean } = {}) {
   const documents = vi.fn(async (_project: string, _work?: { space: string; intent: string }) => list)
   const document = vi.fn(async (_project: string, path: string) => (path === REQUIREMENTS && list === DOCUMENTS ? DOCUMENT : textOf(list.documents.find((one) => one.path === path) as DocumentFile, list)))
-  const fake = { list: vi.fn(async (_project: string) => [chat('a')]), begun: vi.fn((_project: string) => null), answered: vi.fn() }
+  const fake = { list: vi.fn(async (_project: string) => [chat('a')]), begun: vi.fn((_project: string) => null), answered: vi.fn(), resume: vi.fn() }
   const send = vi.fn(async (_key: string, _message: string): ReturnType<Send> => ({ status: 'dispatched' }) as never)
   const onAnswered = vi.fn()
   const board = { documents, document } as unknown as Board

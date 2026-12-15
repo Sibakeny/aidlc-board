@@ -106,6 +106,7 @@ class Stopped(Exception):
     """AI-DLC is not set up here now. `code` is the reason's short name, for the page.
 
     home_folder: the folder is the person's home folder, or one above it.
+    inside_records: the folder is inside the `aidlc/` folder of a project that has AI-DLC.
     no_tool: there is no `aidlc` on this machine.
     already_set_up: AI-DLC is set up in the project already.
     state_unread: whether it is set up could not be read.
@@ -216,6 +217,8 @@ class Cli:
         if folder == home or folder in home.parents:
             # In the home folder the files would be this person's settings for every project, not one project's.
             raise Stopped("home_folder", "AI-DLC is set up in a project folder, not in the home folder or one above it")
+        if _inside_records(folder):
+            raise Stopped("inside_records", "the folder is inside a project's aidlc folder, where AI-DLC keeps its records")
         executable = self.executable()
         if executable is None:
             raise Stopped("no_tool", "there is no aidlc tool on this machine")
@@ -259,6 +262,27 @@ class Cli:
         if len(done.stdout) > MAX_OUTPUT_BYTES:
             return None
         return done.stdout.decode("utf-8", errors="replace")
+
+
+def _inside_records(folder: Path) -> bool:
+    """Whether the folder is a project's `aidlc/` folder, or anywhere under one.
+
+    Told by what AI-DLC puts there, `spaces/`: a project that is itself called
+    `aidlc` has its records one folder further down, and is let through. Where
+    `aidlc` is a link, its target has another name: the `active-space` file tells it.
+    """
+    for place in (folder, *folder.parents):
+        if not os.path.isdir(place / "spaces"):
+            continue
+        if os.path.isfile(place / "active-space"):
+            return True
+        try:
+            # The same folder, not the same spelling: some disks take `AIDLC` for `aidlc`.
+            if os.path.samefile(place, place.parent / records.RECORD_ROOT):
+                return True
+        except OSError:  # there is no `aidlc` beside this one
+            continue
+    return False
 
 
 def _listed(choices: Mapping[str, object]) -> dict[str, str]:
