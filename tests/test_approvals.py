@@ -14,7 +14,7 @@ import approvals  # noqa: E402
 import records  # noqa: E402
 from project import OLDER_RECORD, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, STATE, WORK_ID, SampleProject, audit_row, plan_ask, plan_step  # noqa: E402
 
-GATE = {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": ""}
+GATE = {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": "", "together": []}
 PLAN = {
     "kind": "plan",
     "phase": "construction",
@@ -594,6 +594,147 @@ class ProjectWaitingTest(unittest.TestCase):
                 self.assertEqual(self.waiting(project), [ASK])
             finally:
                 records.MAX_AUDIT_FILES = limit
+
+
+class UnitWalkWaitingTest(unittest.TestCase):
+    """While Construction takes one unit at a time through its stages, the state file stays on the first of them: what waits is read for the stage the unit is on."""
+
+    FD, NR = "functional-design", "nfr-requirements"
+
+    def waiting(self, project):
+        return records.approvals(str(project.path))["approvals"]
+
+    def walk(self, project, run="", first="-", walked=True):
+        """Put the work into those stages, as AI-DLC writes it: the stages before them done, the first of them in hand."""
+        written = STATE.read_text(encoding="utf-8").replace("- [?] requirements-analysis", "- [x] requirements-analysis")
+        for name in ("user-stories", "refined-mockups", "domain-design", "units-generation", "contract-design", "delivery-planning"):
+            written = written.replace(f"- [ ] {name} — EXECUTE", f"- [x] {name} — EXECUTE")
+        written = written.replace("- [ ] functional-design", f"- [{first}] functional-design").replace("- **Current Stage**: requirements-analysis", "- **Current Stage**: functional-design")
+        written = written.replace("## Runtime State\n", "## Runtime State\n- **Construction Iteration**: unit-major\n" + run)
+        project.file(f"{RECORD}/aidlc-state.md").write_text(written, encoding="utf-8")
+        self.assertEqual(records.progress.read(written)["walk"] is not None, walked)
+
+    def unit(self, name, stage, state="in-progress"):
+        return f"- **Active Unit**: {name}\n- **Unit Stage**: {stage}\n- **Unit State**: {state}\n"
+
+    def test_a_question_of_the_stage_the_unit_is_on_waits(self):
+        with SampleProject() as project:
+            self.walk(project, self.unit("u2-admin", self.NR))
+            project.log(started("03:00:00", self.FD), asked("03:00:01", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual(self.waiting(project), [{**ASK, "phase": "construction", "stage": self.NR, "unit": "u2-admin"}])
+            # Between a unit's steps the state file names no unit: the log still says whose question it is.
+            self.walk(project)
+            self.assertEqual(self.waiting(project), [{**ASK, "phase": "construction", "stage": self.NR, "unit": "u2-admin"}])
+            project.log(started("03:00:00", self.FD), asked("03:00:01", stage=self.NR, Unit="u2-admin"), answered("03:00:02", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual(self.waiting(project), [])
+
+    def test_work_that_is_not_taken_one_unit_at_a_time_reads_its_own_stage_only(self):
+        with SampleProject() as project:
+            self.walk(project, "- **Unit Ownership**: team\n", walked=False)
+            project.log(started("03:00:00", self.FD), asked("03:00:01", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual(self.waiting(project), [])
+
+    def test_a_units_checkpoint_waits_between_its_steps(self):
+        with SampleProject() as project:
+            self.walk(project)
+            checkpoint = audit_row("DECISION_RECORDED", "03:00:09", Checkpoint="Construction Unit Approval", Unit="u1-booking", Kind="unit", Stage="code-generation", Options="Approve,Request Changes")
+            project.log(started("03:00:00", self.FD), checkpoint)
+            (found,) = self.waiting(project)
+            self.assertEqual((found["kind"], found["type"], found["stage"], found["unit"], found["phase"]), ("ask", "unit-checkpoint", "code-generation", "u1-booking", "construction"))
+
+    def test_answers_written_for_the_stage_the_unit_is_on_wait_to_be_told(self):
+        with SampleProject() as project:
+            of_unit = f"{RECORD}/construction/u2-admin/{self.NR}/{self.NR}-questions.md"
+            project.file(of_unit).parent.mkdir(parents=True)
+            project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            project.answer_all(of_unit)
+            project.log(started("03:00:00", self.FD), audit_row("UNIT_COMPLETED", "03:00:05", Stage=self.FD, Unit="u2-admin"))
+            told = {"kind": "answers", "phase": "construction", "stage": self.NR, "unit": "u2-admin", "path": of_unit, "total": 3}
+            self.walk(project, self.unit("u2-admin", self.NR))
+            self.assertEqual(self.waiting(project), [told])
+            # Between a unit's steps the file does not say whose answers they would be: nothing is said to wait.
+            self.walk(project)
+            self.assertEqual(self.waiting(project), [])
+            # The unit is on another stage, which has no question file.
+            self.walk(project, self.unit("u2-admin", "nfr-design"))
+            self.assertEqual(self.waiting(project), [])
+            # Once AI-DLC took the answers up in this unit's turn, there is nothing to tell.
+            self.walk(project, self.unit("u2-admin", self.NR))
+            project.log(
+                started("03:00:00", self.FD),
+                audit_row("UNIT_COMPLETED", "03:00:05", Stage=self.FD, Unit="u2-admin"),
+                asked("03:00:06", stage=self.NR, Unit="u2-admin"),
+                answered("03:00:07", stage=self.NR, Unit="u2-admin"),
+            )
+            self.assertEqual(self.waiting(project), [])
+
+    def test_answers_the_unit_before_gave_at_the_same_stage_are_not_this_units(self):
+        with SampleProject() as project:
+            of_unit = f"{RECORD}/construction/u2-admin/{self.NR}/{self.NR}-questions.md"
+            project.file(of_unit).parent.mkdir(parents=True)
+            project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            project.answer_all(of_unit)
+            self.walk(project, self.unit("u2-admin", self.NR))
+            project.log(
+                started("03:00:00", self.FD),
+                asked("03:00:01", stage=self.NR),  # the first unit's rows name no unit
+                answered("03:00:02", stage=self.NR),
+                audit_row("UNIT_COMPLETED", "03:00:03", Stage=self.NR, Unit="u1-booking"),
+                audit_row("UNIT_COMPLETED", "03:00:05", Stage=self.FD, Unit="u2-admin"),
+            )
+            self.assertEqual([one["kind"] for one in self.waiting(project)], ["answers"])
+
+    def test_a_gate_one_approval_covers_several_stages_of_lists_them(self):
+        with SampleProject() as project:
+            self.walk(project, first="?")
+            waits = lambda listed: audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD, Approves_Together=listed)  # noqa: E731
+            project.log(started("03:00:00", self.FD), waits("functional-design, nfr-requirements, code-generation"))
+            gate = {"kind": "gate", "phase": "construction", "stage": self.FD, "unit": "", "together": [self.FD, self.NR, "code-generation"]}
+            self.assertEqual(self.waiting(project), [gate])
+            # A name that is no stage of this work is not passed on.
+            project.log(started("03:00:00", self.FD), waits("functional-design, nfr-requirements, <script>"))
+            self.assertEqual(self.waiting(project), [{**gate, "together": [self.FD, self.NR]}])
+            # One stage of this work left: the approval is of that stage, as any gate's.
+            project.log(started("03:00:00", self.FD), waits("functional-design, <script>"))
+            self.assertEqual(self.waiting(project), [{**gate, "together": []}])
+            project.log(started("03:00:00", self.FD), audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD))
+            self.assertEqual(self.waiting(project), [{**gate, "together": []}])
+
+    def test_one_approval_of_several_stages_names_no_unit(self):
+        with SampleProject() as project:
+            # A file that still names a unit at the stage: the approval is of every unit's work, not of that unit's.
+            self.walk(project, self.unit("u3-reports", self.FD), first="?")
+            waits = audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD, Approves_Together="functional-design, nfr-requirements")
+            project.log(started("03:00:00", self.FD), waits)
+            (gate,) = self.waiting(project)
+            self.assertEqual((gate["unit"], gate["together"]), ("", [self.FD, self.NR]))
+            # The stage's own gate is the unit's, as before.
+            project.log(started("03:00:00", self.FD), audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD))
+            (gate,) = self.waiting(project)
+            self.assertEqual((gate["unit"], gate["together"]), ("u3-reports", []))
+
+    def test_answers_of_a_step_sent_back_for_changes_do_not_wait(self):
+        with SampleProject() as project:
+            # The unit's question file, with the answers of its first time through the stage: opening the step again changes no file.
+            of_unit = f"{RECORD}/construction/u2-admin/{self.NR}/{self.NR}-questions.md"
+            project.file(of_unit).parent.mkdir(parents=True)
+            project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            project.answer_all(of_unit)
+            self.walk(project, self.unit("u2-admin", self.NR))
+            first = (
+                started("03:00:00", self.FD),
+                asked("03:00:01", stage=self.NR, Unit="u2-admin"),
+                answered("03:00:02", stage=self.NR, Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:03", Stage=self.NR, Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:04", Stage="code-generation", Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:05", Stage="code-generation", Unit="u3-reports"),
+            )
+            again = audit_row("GATE_REJECTED", "03:00:06", Stage=self.NR, Unit="u2-admin", Gate_Stages=f"{self.NR}, code-generation", Reopen="change")
+            project.log(*first, again)
+            self.assertEqual(self.waiting(project), [])
+            # A question AI-DLC asks while the unit takes the step again is shown all the same.
+            project.log(*first, again, asked("03:00:07", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual([one["kind"] for one in self.waiting(project)], ["ask"])
 
 
 if __name__ == "__main__":

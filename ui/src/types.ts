@@ -76,6 +76,8 @@ export interface Progress {
    * The file's current and next stage then stay on the first of them: `stage` is the one the unit in work is on, '' when the file does not say.
    */
   walk: { stages: string[]; stage: string } | null
+  /** The work was set aside (AI-DLC's park) at the stage it is on: AI-DLC does nothing more with it until the person comes back to it. */
+  parked: boolean
 }
 
 /** One `.md` file under a phase folder of a piece of work. See `documents` in backend/records.py. */
@@ -128,6 +130,8 @@ export interface GateApproval {
   stage: string
   /** The unit of work the stage is being run for, or '' when it is run for the whole work. */
   unit: string
+  /** The stages this one approval answers together, this one among them, when AI-DLC says there are several; none otherwise. */
+  together: string[]
 }
 
 /** AI-DLC's question before it builds from a code plan. The words are AI-DLC's own: they are shown, never run. */

@@ -1,5 +1,5 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { failure } from './api'
 import { MAX_REPLY_LENGTH, outcome, saysMore, type Reply } from './approvals'
 import { chatName, type Chat, type Chats, type Send } from './chats'
@@ -23,6 +23,9 @@ interface Props {
   /** An answer went to this chat, or may have: the page shows the chat. */
   onAnswered: (key: string) => void
 }
+
+/** How tall the message box grows with its message, in pixels; a longer message is scrolled. */
+const MAX_BOX_HEIGHT = 280
 
 /** The chat an answer goes to: the person's pick while it is in the list, else the one begun or answered in here, else the one that moved last. */
 function target(found: Chat[], current: string | null, begun: string | null): string | null {
@@ -71,6 +74,25 @@ export function ReplyBox({ project, chats, send, name, options, before, quiet = 
       if (alive.current) setBusy(false)
     }
   }
+
+  // The box is as tall as its message, up to a limit: a long message written for the person is not left half out of sight.
+  const box = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const element = box.current
+    if (!element) return
+    element.style.height = 'auto'
+    // Where nothing can be measured the box keeps the height of its rows.
+    if (element.scrollHeight > element.clientHeight) element.style.height = `${Math.min(element.scrollHeight + 2, MAX_BOX_HEIGHT)}px`
+  }, [message, list])
+  // An answer just chosen: the place to write is the end of the message, which is brought into view.
+  const chosen = useRef<Reply | null>(null)
+  useEffect(() => {
+    const element = box.current
+    if (!element || !reply || chosen.current === reply) return
+    chosen.current = reply
+    element.setSelectionRange(element.value.length, element.value.length)
+    element.scrollTop = element.scrollHeight
+  }, [reply, list])
 
   const complete = reply !== null && message.trim() !== '' && (!reply.wordsNeeded || saysMore(message, reply))
 
@@ -160,7 +182,7 @@ export function ReplyBox({ project, chats, send, name, options, before, quiet = 
               )}
               <label className="ab-note">
                 チャットへ送る文（あなたの文として送ります。書き足したり、書きかえたりできます）
-                <textarea rows={4} maxLength={MAX_REPLY_LENGTH} value={message} onChange={(event) => setMessage(event.target.value)} />
+                <textarea ref={box} rows={4} maxLength={MAX_REPLY_LENGTH} value={message} onChange={(event) => setMessage(event.target.value)} />
               </label>
               {reply.wordsNeeded && !saysMore(message, reply) ? <p className="ab-muted">{reply.hint ?? '何を直してほしいかを、文に書き足してください。'}</p> : null}
               <div className="ab-foot">

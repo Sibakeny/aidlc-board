@@ -58,6 +58,9 @@ UNIT_KINDS = {"unit": "construction-unit", "skeleton": "walking-skeleton"}
 PAIRING = frozenset({ASKED, *CLOSING, *GATE_ANSWERS})
 STARTED = "STAGE_STARTED"
 REJECTED = "GATE_REJECTED"
+WAITING = "STAGE_AWAITING_APPROVAL"
+# A unit's step at one of the stages it is taken through is over.
+UNIT_DONE = "UNIT_COMPLETED"
 CONFIRMED = "SUMMARY_CONFIRMATION_RECORDED"
 ALONE = "single-stage:"  # the `Workflow` of a stage run on its own, outside the work's own flow
 
@@ -162,13 +165,20 @@ def _copied(files: list[list[str]]) -> list[set[int]]:
     return skip
 
 
-def open_question(log: list[Row], stage: str, revising: bool = False) -> dict | None:
+def open_question(log: list[Row], stage: str, revising: bool = False, among: Iterable[str] = ()) -> dict | None:
     """The question of the stage that waits for the person's reply, or None.
 
     `stage` is the stage the work is on, and `revising` says that it is being
     revised after a Request Changes. When several questions wait on one
     reply, the one asked last is given, with how many wait with it.
+
+    `among` are the stages a unit of work is taken through while the state
+    file stays on `stage` (see `walk` in progress.py). AI-DLC logs a start for
+    the first of them only, and writes the stage and the unit a question is
+    of into its row: the rows of all of them count from that start on, one
+    unit being in work at a time, and the answer names the stage of the row.
     """
+    stages = {stage, *among}
     boundary = REJECTED if revising else STARTED
     relevant = [row for row in log if row.event in PAIRING or row.event == boundary]
     start = next(
@@ -179,7 +189,7 @@ def open_question(log: list[Row], stage: str, revising: bool = False) -> dict | 
         return None  # nothing says when the stage began: no row can be known to be of this turn at it
     menu: list[Row] = []
     for row in relevant[start + 1:]:
-        if row.stage != stage:
+        if row.stage not in stages:
             continue
         if row.event == ASKED:
             menu.append(row)
@@ -191,6 +201,7 @@ def open_question(log: list[Row], stage: str, revising: bool = False) -> dict | 
     plain = sum(1 for row in menu if row.get("Checkpoint") is None)
     return {
         "type": question_type(asked),
+        "stage": asked.stage,
         "unit": (asked.get("Unit") or "")[:MAX_NAME_LENGTH],
         "question": _lines(asked.get("Decision") or "")[:MAX_QUESTION_LENGTH],
         "choices": [choice[:MAX_CHOICE_LENGTH] for choice in options(asked.get("Options")) if choice][:MAX_CHOICES],
@@ -217,7 +228,47 @@ def answer_way(log: list[Row]) -> str | None:
     return latest
 
 
-def heard(log: list[Row], stage: str, unit: str = "") -> bool:
+def approves_together(log: list[Row], stage: str) -> list[str]:
+    """The stages one approval at `stage`'s open gate covers, by their names, when it covers more than that stage; [] otherwise.
+
+    Once every unit is through the stages it is taken through, AI-DLC may ask
+    for one approval of all of them at the first: the row that says the stage
+    waits (`STAGE_AWAITING_APPROVAL`) then lists them in `Approves Together`.
+    The row read is the last one since the stage last began.
+    """
+    for row in reversed(log):
+        if row.stage != stage or _alone(row):
+            continue
+        if row.event == STARTED:
+            return []
+        if row.event == WAITING:
+            listed = [name for name in options(row.get("Approves Together")) if name][:MAX_CHOICES]
+            return listed if len(listed) >= 2 and stage in listed else []
+    return []
+
+
+def sent_back(log: list[Row], stage: str, unit: str) -> bool:
+    """Whether the unit's step at the stage was sent back for changes, and has not ended again since.
+
+    AI-DLC logs a rejection that names the unit (`GATE_REJECTED` with `Unit`)
+    when a person asks for changes at the unit's checkpoint, and when one
+    unit's step is opened again: `Gate Stages` lists the stages the unit takes
+    again, `Stage` one of them. No file changes then, so the question file
+    still holds the answers AI-DLC took up the first time.
+    """
+    if not unit:
+        return False
+    for row in reversed(log):
+        if row.get("Unit") != unit:
+            continue
+        if row.event == UNIT_DONE and row.stage == stage:
+            return False
+        if row.event == REJECTED and stage in {row.stage, *options(row.get("Gate Stages"))}:
+            return True
+    return False
+
+
+def heard(log: list[Row], stage: str, unit: str = "", walking: bool = False) -> bool:
     """Whether AI-DLC took up the stage's answers since the stage last began, so that nobody has to tell it they are written.
 
     It did once it logged an answer to a question of the stage (it logs the
@@ -230,14 +281,27 @@ def heard(log: list[Row], stage: str, unit: str = "") -> bool:
     The run is counted from the stage's last start, which is right while the
     stage is in progress: a caller that asks about a stage sent back for
     changes would have to count from the rejection instead.
+
+    `walking` says that the stage is one a unit of work is taken through
+    while the state file stays on another (see `walk` in progress.py).
+    AI-DLC logs no start of such a stage for the unit: its turn at the stage
+    is counted from the end of the step before it (`UNIT_COMPLETED`, of any
+    unit: one is in work at a time), or from the last start of any stage
+    when no step has ended since.
     """
-    relevant = [row for row in log if row.event in PAIRING or row.event == STARTED]
-    start = next(
-        (index for index in range(len(relevant) - 1, -1, -1) if relevant[index].event == STARTED and relevant[index].stage == stage and not _alone(relevant[index])),
-        None,
-    )
+    relevant = [row for row in log if row.event in PAIRING or row.event == STARTED or (walking and row.event == UNIT_DONE)]
+
+    def begins(row: Row) -> bool:
+        if row.event == UNIT_DONE:
+            return True
+        return row.event == STARTED and not _alone(row) and (walking or row.stage == stage)
+
+    start = next((index for index in range(len(relevant) - 1, -1, -1) if begins(relevant[index])), None)
     if start is None:
         return False
+    last = relevant[start]
+    if last.event == UNIT_DONE and last.stage == stage and (not unit or (last.get("Unit") or unit) == unit):
+        return True  # the unit's step at the stage is over: there is nothing left to tell
     menu: list[Row] = []
     for row in relevant[start + 1:]:
         if row.stage != stage or (unit and (row.get("Unit") or unit) != unit):

@@ -431,7 +431,8 @@
         "updated": "2026-12-02T03:04:05Z"
       },
       "unit": null,
-      "walk": null
+      "walk": null,
+      "parked": false
     },
     {
       "space": "default",
@@ -674,7 +675,8 @@
         "updated": "2026-12-02T03:04:05Z"
       },
       "unit": null,
-      "walk": null
+      "walk": null,
+      "parked": false
     }
   ],
   "approvals": {
@@ -689,7 +691,8 @@
         "kind": "gate",
         "phase": "inception",
         "stage": "requirements-analysis",
-        "unit": ""
+        "unit": "",
+        "together": []
       }
     ]
   },
@@ -1684,7 +1687,8 @@
         "kind": "gate",
         "phase": "inception",
         "stage": "requirements-analysis",
-        "unit": ""
+        "unit": "",
+        "together": []
       },
       {
         "kind": "plan",
@@ -1715,8 +1719,8 @@
         {
           "kind": "ask",
           "phase": "inception",
-          "stage": "requirements-analysis",
           "type": "answer-mode",
+          "stage": "requirements-analysis",
           "unit": "",
           "question": "How would you like to answer the questions?",
           "choices": [
@@ -1742,8 +1746,8 @@
         {
           "kind": "ask",
           "phase": "inception",
-          "stage": "requirements-analysis",
           "type": "stage-question",
+          "stage": "requirements-analysis",
           "unit": "",
           "question": "Q4: 通知の送り先（Q1 と Q2 の食い違い）",
           "choices": [
@@ -1769,8 +1773,8 @@
         {
           "kind": "ask",
           "phase": "inception",
-          "stage": "requirements-analysis",
           "type": "stage-question",
+          "stage": "requirements-analysis",
           "unit": "",
           "question": "Q1-Q3: 通知, 上限, 設定",
           "choices": [
@@ -1797,8 +1801,8 @@
         {
           "kind": "ask",
           "phase": "inception",
-          "stage": "requirements-analysis",
           "type": "summary-confirmation",
+          "stage": "requirements-analysis",
           "unit": "",
           "question": "Does this all look correct before I generate the artifact?",
           "choices": [

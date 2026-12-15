@@ -287,7 +287,7 @@ class ApprovalsTest(BackendCase):
         self.assertEqual((status, body["project"]), (200, str(project.path)))
         self.assertEqual(body["work"], {"space": "default", "intent": "261201-sample", "title": "社内の備品を予約できる小さな Web アプリ"})
         gate, plan = body["approvals"]
-        self.assertEqual(gate, {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": ""})
+        self.assertEqual(gate, {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": "", "together": []})
         self.assertEqual((plan["kind"], plan["stage"], plan["question"], plan["choices"], plan["units"]), ("plan", "code-generation", PLAN_QUESTION, PLAN_CHOICES, ["u1-booking"]))
         self.assertEqual(set(body), {"project", "work", "way", "approvals"})
 

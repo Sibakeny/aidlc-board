@@ -5,7 +5,7 @@
 // names what it answers, so in a chat that waits on something else it is not
 // taken for an answer to that.
 
-import type { Approval, AskedApproval, Way } from './types'
+import type { Approval, AskedApproval, GateApproval, Way } from './types'
 import { stageName } from './words'
 
 export const MAX_REPLY_LENGTH = 4000
@@ -47,9 +47,23 @@ const REQUEST_CHANGES = 'Request changes'
 const same = (one: string, other: string) => one.trim().replace(/’/g, "'").toLowerCase() === other.toLowerCase()
 
 /** A stage in a message: the page's name for it with AI-DLC's own beside it, so that the person and AI-DLC both know which it is. */
-function staged(stage: string, unit = ''): string {
+export function staged(stage: string, unit = ''): string {
   const known = stageName(stage)
   return `「${known === stage ? stage : `${known}（${stage}）`}」${unit ? `（ユニット ${unit}）` : ''}`
+}
+
+/** What to write when asking for changes at an approval of several stages. */
+export const TOGETHER_HINT = 'どのユニットの、どの段階を、どう直すかを書き足してください。ユニットと段階を書くと、そのユニットのその段階からやり直します。書かなければ、最初の段階の直しになります。'
+
+/** The stages an approval of several is about, in the page's words, for the line under the heading. */
+export function togetherLine(stages: string[]): string {
+  return `承認も直しの頼みも、この ${stages.length} つの段階にまとめて効きます: ${stages.map((stage) => `「${stageName(stage)}」`).join('')}`
+}
+
+/** The stages one approval answers together, the gate's own among them; none when the approval is of its own stage only. */
+export function together(gate: GateApproval): string[] {
+  // A backend from before this was read says nothing: the gate is then of its own stage, as it was.
+  return gate.together && gate.together.length > 1 ? gate.together : []
 }
 
 /** What tells one thing that waits from another on the page. */
@@ -118,10 +132,13 @@ function asked(approval: AskedApproval, way: Way | null): Reply[] {
 export function replies(approval: Approval, way: Way | null = null): Reply[] {
   switch (approval.kind) {
     case 'gate': {
-      const what = staged(approval.stage, approval.unit)
+      // One approval of several stages names each of them: AI-DLC and the person both see what the answer covers.
+      const all = together(approval).length > 0
+      const what = all ? together(approval).map((stage) => staged(stage)).join('、') : staged(approval.stage, approval.unit)
       return [
-        { label: '承認する', words: `${what}を承認します（Approve）。`, wordsNeeded: false },
-        { label: '直しを頼む', words: `${what}に直しをお願いします（Request Changes）。\n\n`, wordsNeeded: true },
+        { label: '承認する', words: `${what}を${all ? 'まとめて' : ''}承認します（Approve）。`, wordsNeeded: false },
+        // AI-DLC reads from the person's words which unit and stage to take again; with neither named, the change is to the first stage.
+        { label: '直しを頼む', words: `${what}に直しをお願いします（Request Changes）。\n\n`, wordsNeeded: true, ...(all ? { hint: TOGETHER_HINT } : {}) },
       ]
     }
     case 'plan': {
@@ -141,7 +158,7 @@ export function replies(approval: Approval, way: Way | null = null): Reply[] {
 export function approvalTitle(approval: Approval): string {
   switch (approval.kind) {
     case 'gate':
-      return `「${stageName(approval.stage)}」の承認`
+      return together(approval).length > 0 ? `「${stageName(approval.stage)}」など ${together(approval).length} つの段階の承認` : `「${stageName(approval.stage)}」の承認`
     case 'plan':
       return 'コードの計画の承認'
     case 'ask':

@@ -117,6 +117,8 @@ export const STYLES = `
 .ab-doc { min-height: 96px; overflow-wrap: anywhere; }
 .ab-doc-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .ab-doc-head p { margin: 0 0 4px; }
+.ab-doc-missing p { margin: 0 0 8px; font-size: 13px; }
+.ab-doc-missing p:last-child { margin-bottom: 0; }
 .ab-chat { height: min(70vh, 640px); min-height: 360px; display: flex; flex-direction: column; }
 .ab-chat > * { flex: 1 1 auto; min-height: 0; }
 .ab-approvals { margin-bottom: 16px; }
@@ -128,7 +130,8 @@ export const STYLES = `
 .ab-card > .ab-ok, .ab-card > .ab-warn, .ab-card > .ab-muted { margin: 10px 0 0; }
 .ab-review { margin-top: 20px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg-elevated); color: var(--text); }
 .ab-review > .ab-ok, .ab-review > .ab-warn, .ab-review > .ab-muted { margin: 10px 0 0; }
-.ab-link { padding: 0; margin: 0 10px 0 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.ab-link { padding: 0; margin: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.ab-review [data-more] { margin-left: 8px; }
 .ab-link:hover { color: var(--text-strong, var(--text)); }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

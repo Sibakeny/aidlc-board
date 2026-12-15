@@ -1,7 +1,7 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { failure, type Board } from './api'
-import { approvalTitle, replies } from './approvals'
+import { approvalTitle, replies, staged, together, togetherLine } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
 import type { DocumentFile, DocumentList, DocumentText, GateApproval, StageDocuments } from './types'
@@ -57,10 +57,13 @@ function where(file: Pick<DocumentFile, 'phase' | 'unit' | 'stage' | 'folder'>):
   return [phaseName(file.phase), file.unit, file.stage ? stageName(file.stage) : '', file.folder].filter(Boolean).join(' › ')
 }
 
-/** The open gate a document is under: its stage's, for the unit the gate is of, in the work AI-DLC is on. */
+/** How many of a gate's other documents are named under the open one; the rest are in the list. */
+const MAX_OTHERS = 8
+
+/** The open gate a document is under: its stage's, or one that answers its stage together with others, for the unit the gate is of, in the work AI-DLC is on. */
 function gateOf(file: Pick<DocumentFile, 'stage' | 'unit'>, work: Work | undefined, review: Review | undefined): GateApproval | undefined {
   if (!review?.work || !work || key(review.work) !== key(work) || !file.stage) return undefined
-  return review.gates.find((gate) => gate.stage === file.stage && (gate.unit === '' || gate.unit === file.unit))
+  return review.gates.find((gate) => (gate.stage === file.stage || together(gate).includes(file.stage)) && (gate.unit === '' || gate.unit === file.unit))
 }
 
 /** The documents of a piece of work on the left, the chosen one drawn on the right. */
@@ -81,6 +84,8 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   const latestRead = useRef(0)
   // The stage asked for from elsewhere on the page, until a list of the work in hand has a document of it, or the person turns to something else.
   const wanted = useRef<StageDocuments | null>(null)
+  // The piece of work the asking was about, when the asker knew: a list of another piece of work does not answer it.
+  const wantedOf = useRef<string | null>(null)
   // The stage asked for whose documents are not written yet: said where a document would be.
   const [missing, setMissing] = useState<StageDocuments | null>(null)
   // Where a document is drawn, and a count of the askings that were answered: what the person asked for is brought into view.
@@ -106,9 +111,11 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
         if (turn !== latest.current) return
         setList(found)
         // The stage asked for is one of the work in hand: the list read without a work named, or the list of that work read again.
-        const inHand = !work || found.records.some((record) => record.active && record.space === found.space && record.intent === found.intent)
+        // AI-DLC may have turned to another piece of work since the asking: the stage asked for is not looked for in that one.
+        const inHand = (!work || found.records.some((record) => record.active && record.space === found.space && record.intent === found.intent)) && (wantedOf.current === null || wantedOf.current === key(found))
         if (!inHand) {
           wanted.current = null
+          wantedOf.current = null
           setMissing(null)
         }
         const stage = wanted.current
@@ -125,6 +132,8 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
       } catch (error) {
         if (turn !== latest.current) return
         const problem = failure(error)
+        // Nothing was answered: a later list read by itself does not move the page as if it were.
+        fresh.current = false
         setList(null)
         setOpen(null)
         setMissing(null)
@@ -139,6 +148,7 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   useEffect(() => {
     setList(null)
     wanted.current = null
+    wantedOf.current = null
     setMissing(null)
     void load()
   }, [load])
@@ -160,10 +170,14 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
     )
   }, [board, project, path, round])
 
+  // The work AI-DLC is on, as the page knew it when a stage was asked for.
+  const onWork = useRef<string | null>(null)
+  onWork.current = review?.work ? key(review.work) : null
   useEffect(() => {
     if (!show) return
     // The list on the page may be of another piece of work, or from before the documents were written: the work in hand is read again.
     wanted.current = show
+    wantedOf.current = onWork.current
     fresh.current = true
     void load()
   }, [show, load])
@@ -185,6 +199,7 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   // A document the person opens: the stage asked for from elsewhere is no longer what they look for.
   const openFile = (next: string) => {
     wanted.current = null
+    wantedOf.current = null
     setMissing(null)
     setOpen({ project, path: next })
   }
@@ -263,22 +278,31 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
           </nav>
           <article ref={pane} className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
             {path === null && missing ? (
-              <p className="ab-muted" role="status">
-                {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の
+              <div className="ab-doc-missing" role="status">
+                <p className="ab-muted">
+                  {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の
+                  {OUTSIDE[missing.stage] ? (
+                    <>
+                      結果の文書は、この作業の記録の外（
+                      <Outside stage={missing.stage} space={list?.space ?? ''} />
+                      ）に書かれます。この画面には出ません。
+                    </>
+                  ) : missing.name ? (
+                    <>
+                      {missing.label || '文書'}（{missing.name}）は、まだありません。書かれたら、「一覧を読み直す」で出ます。
+                    </>
+                  ) : (
+                    '文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。'
+                  )}
+                </p>
+                {/* What the person does next is not said in the grey of a side note. */}
                 {OUTSIDE[missing.stage] ? (
                   <>
-                    結果の文書は、この作業の記録の外（
-                    <Outside stage={missing.stage} space={list?.space ?? ''} />
-                    ）に書かれます。この画面には出ません。読むときは、プロジェクトのそのフォルダをエディタで開いてください。読み終えたら、「あなたを待っているもの」のカードで、承認するか、直しを頼んでください。
+                    <p>読むときは、プロジェクトのそのフォルダをエディタで開いてください。</p>
+                    <p>読み終えたら、「あなたを待っているもの」のカードで、承認するか、直しを頼んでください。</p>
                   </>
-                ) : missing.name ? (
-                  <>
-                    {missing.label || '文書'}（{missing.name}）は、まだありません。書かれたら、「一覧を読み直す」で出ます。
-                  </>
-                ) : (
-                  '文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。'
-                )}
-              </p>
+                ) : null}
+              </div>
             ) : null}
             {path === null && !missing ? <p className="ab-muted">一覧から文書を選ぶと、ここに出ます。</p> : null}
             {path !== null && unread ? (
@@ -327,19 +351,36 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
  */
 function ReviewBox({ project, gate, review, text, others, onOpen }: { project: string; gate: GateApproval; review: Review; text: DocumentText; others: DocumentFile[]; onOpen: (path: string) => void }) {
   const called = text.title || text.name
-  // A request for changes made here begins with the document it is about.
-  const options = replies(gate).map((one) => (one.wordsNeeded ? { ...one, words: `${one.words}文書「${called}」（${text.name}.md）について:\n` } : one))
+  // One approval of several stages: AI-DLC takes the answer for all of them.
+  const all = together(gate)
+  // A request for changes made here begins with the document it is about. At an approval of several stages it names the document's stage and unit too:
+  // AI-DLC takes that unit through that stage again, and the person has already said which (so the hint that asks for it is left out).
+  const about = `文書「${called}」（${text.name}.md）について:\n`
+  const options = replies(gate).map(({ hint: _hint, ...one }) => (one.wordsNeeded ? { ...one, words: `${one.words}${all.length > 0 && text.stage ? `${staged(text.stage, text.unit)}の` : ''}${about}` } : one))
   return (
     <section className="ab-review" aria-label="この文書のレビュー">
-      <h3 className="ab-title">「{stageName(gate.stage)}」は、あなたの承認を待っています。読み終えたら、ここで答えられます。</h3>
+      <h3 className="ab-title">
+        {all.length > 0 ? `「${stageName(gate.stage)}」など ${all.length} つの段階は、まとめてあなたの承認を待っています。` : `「${stageName(gate.stage)}」は、あなたの承認を待っています。`}
+        読み終えたら、ここで答えられます。
+      </h3>
+      {all.length > 0 ? (
+        <p className="ab-muted" data-together>
+          {togetherLine(all)}
+        </p>
+      ) : null}
       {others.length > 0 ? (
         <p className="ab-muted">
-          承認は、この段階の文書ぜんぶへの答えです。ほかの文書:{' '}
-          {others.map((file) => (
-            <button key={file.path} type="button" className="ab-link" onClick={() => onOpen(file.path)}>
-              {file.title || file.name}
-            </button>
+          承認は、{all.length > 0 ? 'これらの段階' : 'この段階'}の文書ぜんぶへの答えです。ほかの文書:{' '}
+          {others.slice(0, MAX_OTHERS).map((file, index) => (
+            <span key={file.path}>
+              {/* A title may hold spaces: a mark between two names tells them apart. */}
+              {index > 0 ? '・' : null}
+              <button type="button" className="ab-link" onClick={() => onOpen(file.path)}>
+                {file.title || file.name}
+              </button>
+            </span>
           ))}
+          {others.length > MAX_OTHERS ? <span data-more>ほか {others.length - MAX_OTHERS} 件は、一覧にあります。</span> : null}
         </p>
       ) : null}
       <ReplyBox
