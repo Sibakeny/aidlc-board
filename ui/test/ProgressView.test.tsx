@@ -130,6 +130,106 @@ describe('the row of steps', () => {
   })
 })
 
+describe('work taken one unit at a time', () => {
+  // AI-DLC keeps the current stage on the first of the per-unit stages, the next stage on the second, and the boxes of the later ones open.
+  const BLOCK = ['functional-design', 'nfr-requirements', 'nfr-design', 'infrastructure-design', 'code-generation']
+  const stages = NOW.stages.map((one): Stage => (one.phase !== 'construction' ? (one.state === 'skipped' || one.plan !== 'execute' ? one : { ...one, state: 'completed' }) : one.name === 'functional-design' ? { ...one, state: 'in-progress' } : one))
+  const done = stages.filter((one) => one.state === 'completed' && one.phase !== 'initialization').length
+  const walking = (unit: Progress['unit'], stage = unit?.stage ?? '') =>
+    work({ stages, unit, walk: { stages: BLOCK, stage }, current: { ...NOW.current, phase: 'construction', stage: 'functional-design', next: 'nfr-requirements' }, counts: { planned: 18, completed: done } })
+
+  it('draws those stages as one step, named after the stage the unit is on', async () => {
+    view([walking({ name: 'u2-booking', stage: 'code-generation', state: 'in-progress' })])
+    const shown = await section()
+    const own = steps(phases()[3])
+    expect(own.map((step) => step.dataset.step)).toEqual(['now', 'todo', 'todo']) // five stages, one step; then the two after them
+    expect(own[0].textContent).toBe('•コードを書くu2-booking進行中')
+    expect(own[0].getAttribute('aria-current')).toBe('step')
+    expect(own.slice(1).map(mark)).toEqual(['17', '18']) // the numbers after them stay those of the list
+    expect(steps().filter((step) => step.getAttribute('aria-current'))).toHaveLength(1)
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニット「u2-booking」の「コードを書く」を進めています。')
+  })
+
+  it('does not say what comes next from the file, whose line stays on the second of those stages', async () => {
+    view([walking({ name: 'u2-booking', stage: 'code-generation', state: 'in-progress' })])
+    expect((await section()).querySelector('[data-next]')).toBeNull()
+  })
+
+  it('marks in the list the stage the unit is on, and says of each of those stages that it is done by unit', async () => {
+    view([walking({ name: 'u2-booking', stage: 'code-generation', state: 'in-progress' })])
+    const shown = await section()
+    expect([...shown.querySelectorAll('.ab-stage[aria-current="step"]')]).toEqual([stage('code-generation')])
+    expect(BLOCK.map((name) => [badge(stage(name)).textContent, badge(stage(name)).dataset.variant])).toEqual(BLOCK.map(() => ['ユニットごと', 'aim']))
+    expect(badge(stage('build-and-test')).textContent).toBe('これから')
+    expect(shown.textContent).not.toContain('今のユニット') // the sentence names it
+  })
+
+  it('says that a unit is stopped', async () => {
+    view([walking({ name: 'u2-booking', stage: 'nfr-requirements', state: 'paused' })])
+    const shown = await section()
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニット「u2-booking」の「品質の要件」を止めています。')
+    const now = steps(phases()[3])[0]
+    expect([now.textContent, badge(now).dataset.variant]).toEqual(['•品質の要件u2-booking止めています', 'warn'])
+  })
+
+  it('claims no stage when the file names no unit, or a unit and no stage of those', async () => {
+    const first = view([walking(null)])
+    const shown = await section()
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階を進めています。')
+    expect(steps(phases()[3])[0].textContent).toBe('•ユニットごとの段階進行中')
+    expect(shown.querySelector('.ab-stage[aria-current]')).toBeNull()
+    expect(shown.querySelector('[data-next]')).toBeNull()
+    first.unmount()
+
+    view([walking({ name: 'u2-booking', stage: 'Something Else', state: 'in-progress' }, '')])
+    const again = await section()
+    expect(again.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階を進めています。')
+    expect(steps(phases()[3])[0].textContent).toBe('•ユニットごとの段階進行中')
+    expect(again.textContent).toContain('今のユニット: u2-booking')
+  })
+
+  it('draws the stages one by one again before and after them, and once the work is over', async () => {
+    const first = view([work({ walk: null })])
+    await section()
+    expect(steps(phases()[3]).map(mark)).toEqual(['12', '13', '14', '15', '16', '17', '18'])
+    first.unmount()
+
+    view([{ ...walking({ name: 'u2-booking', stage: 'code-generation', state: 'in-progress' }), current: { ...NOW.current, phase: 'construction', stage: 'functional-design', next: 'nfr-requirements', status: 'Completed' } }])
+    const shown = await section()
+    expect(steps(phases()[3])).toHaveLength(7)
+    expect(shown.querySelector('.ab-step[aria-current], .ab-stage[aria-current]')).toBeNull()
+    expect(badge(stage('code-generation')).textContent).toBe('これから')
+  })
+
+  it('draws the names of the unit and its stage as text', async () => {
+    const name = '<img src=x onerror=alert(1)>'
+    view([walking({ name, stage: 'code-generation', state: 'in-progress' })])
+    const shown = await section()
+    expect(shown.querySelector('img')).toBeNull()
+    expect(steps(phases()[3])[0].textContent).toContain(name)
+  })
+})
+
+describe('the numbers of the stages', () => {
+  const numbers = (shown: HTMLElement) => new Map([...shown.querySelectorAll('.ab-stage')].map((row) => [row.querySelector('.ab-stage-slug')?.textContent ?? row.querySelector('.ab-stage-name')?.textContent, row.querySelector('.ab-stage-number')?.textContent]))
+
+  it('are the same in the list as in the row of steps, and a stage that is not counted has none', async () => {
+    view(PROGRESS)
+    const listed = numbers(await section())
+    expect([...listed.values()].filter(Boolean)).toEqual(Array.from({ length: 18 }, (_, index) => String(index + 1)))
+    // The step in hand is the fifth of the row, and so it is in the list; the one after it is the sixth in both.
+    expect([listed.get('requirements-analysis'), listed.get('user-stories')]).toEqual(['5', '6'])
+    expect(steps().map(mark).slice(4, 6)).toEqual(['5', '6'])
+    expect([listed.get('state-init'), listed.get('market-research')]).toEqual(['', ''])
+  })
+
+  it('count a stage that is done by the place it has, though its step shows a tick', async () => {
+    view(PROGRESS)
+    const listed = numbers(await section())
+    expect([listed.get('intent-capture'), mark(steps()[0])]).toEqual(['1', '✓'])
+  })
+})
+
 describe('the stage that comes next', () => {
   it('is named after what the work is doing now', async () => {
     view(PROGRESS)
@@ -171,8 +271,21 @@ describe('how far the work has come', () => {
     view(PROGRESS)
     await section()
     expect(phases().map((phase) => head(phase).textContent)).toEqual(['準備済み', '構想済み', '要件と設計進行中', '作るこれから', '運用やらない'])
-    expect(phases().map((phase) => badge(head(phase)).dataset.variant)).toEqual(['ok', 'ok', 'aim', 'muted', 'muted'])
+    // The marks under a phase say how it stands: the words are on the page only for a phase without marks, and for a reader that cannot see.
+    expect(phases().map((phase) => head(phase).querySelector('span')?.className)).toEqual(['ab-steps-status', 'ab-hidden', 'ab-hidden', 'ab-hidden', 'ab-steps-status'])
+    expect(phases().every((phase) => head(phase).querySelector('[data-variant]') === null)).toBe(true)
     expect(phases().map((phase) => phase.getAttribute('aria-current'))).toEqual([null, null, 'step', null, null])
+  })
+
+  it('marks nothing as the place the work is at once the work is over', async () => {
+    for (const status of ['Completed', 'Archived']) {
+      const drawn = view([work({ current: { ...NOW.current, status } })])
+      await section()
+      expect(steps().map((step) => step.dataset.step)).toEqual([...Array(4).fill('done'), ...Array(14).fill('todo')])
+      expect(document.querySelector('.ab-step-now, .ab-step[aria-current], .ab-steps-phase[aria-current], .ab-stage[aria-current]')).toBeNull()
+      expect(steps().map(mark).slice(3, 6)).toEqual(['✓', '5', '6']) // the stage it ended on is a step like the others
+      drawn.unmount()
+    }
   })
 
   it('tells the stages the work runs from the ones it leaves out', async () => {
@@ -220,7 +333,7 @@ describe('how far the work has come', () => {
     const phases = groups(shown)
     expect(phases.map((group) => group.getAttribute('aria-label'))).toEqual(['準備', '構想', '要件と設計', '作る', '運用'])
     expect(phases.map((group) => within(group).getAllByRole('listitem').length)).toEqual([3, 7, 9, 7, 7])
-    expect(within(phases[1]).getAllByRole('listitem')[0].textContent).toBe('やりたいことの聞き取りintent-capture済み')
+    expect(within(phases[1]).getAllByRole('listitem')[0].textContent).toBe('1やりたいことの聞き取りintent-capture済み')
 
     const current = [...shown.querySelectorAll('.ab-stage[aria-current="step"]')]
     expect(current).toEqual([stage('requirements-analysis')])

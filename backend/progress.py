@@ -32,6 +32,14 @@ The count is the one `aidlc`'s own status gives ("Completion: 4/18 stages"):
 the stages after Initialization that are done, or that the plan runs and
 nobody skipped. Initialization is setup, done when the work was created, and
 stays out of the count.
+
+Construction may take one unit of work at a time through its per-unit stages
+(`Construction Iteration: unit-major`, AI-DLC's default for work split into
+units). While it does, AI-DLC keeps `Current Stage` on the first of those
+stages and `Next Stage` on the one after it, and leaves the boxes of the
+later ones open, whichever of them a unit is on; where the work is, is then
+in `Active Unit` and `Unit Stage`, which are gone between a unit's steps.
+`walk` says so, so that the page does not read those lines as the place.
 """
 from __future__ import annotations
 
@@ -41,6 +49,9 @@ BOXES = {" ": "pending", "-": "in-progress", "?": "awaiting-approval", "R": "rev
 PLANS = {"EXECUTE": "execute", "SKIP": "skip"}
 PHASE_STATUSES = ("pending", "active", "verified", "skipped")
 SETUP_PHASE = "initialization"
+# The stages AI-DLC runs once for each unit of work (`for_each: unit-of-work` in its stage graph, 2.11.4).
+BY_UNIT_PHASE = "construction"
+BY_UNIT_STAGES = ("functional-design", "nfr-requirements", "nfr-design", "infrastructure-design", "code-generation")
 
 MAX_STAGES = 200
 MAX_PHASES = 20
@@ -80,7 +91,24 @@ def read(text: str) -> dict:
         },
         # The unit of work Construction is on, when the work is split into units.
         "unit": {"name": unit, "stage": _cut(run.get("Unit Stage")), "state": _cut(run.get("Unit State"))} if unit else None,
+        "walk": _walk(run, stages, _cut(now.get("Current Stage"))),
     }
+
+
+def _walk(run: dict[str, str], stages: list[dict], current: str) -> dict | None:
+    """The stages Construction takes one unit at a time through, while the work is in them, and the one the unit in work is on ('' when the file does not say).
+
+    None when the work is not in them, or is not run that way. Work whose units are owned by a team keeps its
+    boxes another way, which is not read here.
+    """
+    if _cut(run.get("Construction Iteration")) != "unit-major" or _cut(run.get("Unit Ownership")) == "team":
+        return None
+    block = [stage["name"] for stage in stages if stage["phase"] == BY_UNIT_PHASE and stage["name"] in BY_UNIT_STAGES and stage["plan"] == "execute" and stage["state"] != "skipped"]
+    if current not in block:
+        return None
+    # The file writes the stage as `code-generation`; an older one wrote `Code Generation`.
+    on = "-".join(_cut(run.get("Unit Stage")).lower().split()) if _cut(run.get("Active Unit")) else ""
+    return {"stages": block, "stage": on if on in block else ""}
 
 
 def _sections(text: str) -> dict[str, list[str]]:

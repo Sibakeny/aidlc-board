@@ -11,7 +11,7 @@ export interface Board {
   answer(project: string, file: QuestionFile, id: string, choice: Choice): Promise<QuestionFile>
   /** How far each piece of work in the project has come, newest first. */
   progress(project: string): Promise<Progress[]>
-  /** What the work AI-DLC is on waits for a person to approve. Only read: the answer goes to a chat. */
+  /** What the work AI-DLC is on waits for a person to do. Only read: the answer goes to a chat. */
   approvals(project: string): Promise<Approvals>
   /** The documents of one piece of work: the named one, or else the one AI-DLC is on. */
   documents(project: string, work?: { space: string; intent: string }): Promise<DocumentList>
@@ -51,7 +51,7 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
     },
     async approvals(project) {
       const answer = await api.get<Approvals>(`${BASE}/approvals?${query({ project })}`)
-      return { work: answer.work, approvals: answer.approvals }
+      return { work: answer.work, way: answer.way ?? null, approvals: answer.approvals }
     },
     documents(project, work) {
       return api.get<DocumentList>(`${BASE}/documents?${query(work ? { project, space: work.space, intent: work.intent } : { project })}`)

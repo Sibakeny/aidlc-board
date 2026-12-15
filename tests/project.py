@@ -44,6 +44,18 @@ def plan_ask(**changes):
     return _changed(ask, changes)
 
 
+def audit_row(event, at, **fields):
+    """One row of an audit log, as AI-DLC writes it. `at` is the time of day; a field's name is given with `_` for each space."""
+    lines = [f"## {event.replace('_', ' ').title()}", f"**Timestamp**: 2026-12-02T{at}Z", f"**Event**: {event}"]
+    lines += [f"**{name.replace('_', ' ')}**: {value}" for name, value in fields.items()]
+    return "\n" + "\n".join(lines) + "\n\n---\n"
+
+
+def audit_log(*rows):
+    """The text of one file of an audit log."""
+    return "# AI-DLC Audit Log\n" + "".join(rows)
+
+
 def _changed(fields, changes):
     fields.update(changes)
     return {name: value for name, value in fields.items() if value is not None}
@@ -119,6 +131,25 @@ class SampleProject:
         for target, content in ((self.step_file(record), step), (self.ask_file(), ask)):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def log(self, *rows, name="machine-1.md", record=RECORD):
+        """Write one file of the record's audit log with these rows (see `audit_row`)."""
+        target = self.records / record / "audit" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(audit_log(*rows), encoding="utf-8")
+        return target
+
+    def box(self, box, stage="requirements-analysis", record=RECORD, more=""):
+        """Give the stage that box in the record's state file; `more` is added to the file's Runtime State."""
+        written = STATE.read_text(encoding="utf-8").replace(f"- [?] {stage}", f"- [{box}] {stage}").replace(f"- [ ] {stage}", f"- [{box}] {stage}")
+        (self.records / record / "aidlc-state.md").write_text(written.replace("## Runtime State\n", f"## Runtime State\n{more}"), encoding="utf-8")
+
+    def answer_all(self, relative=QUESTIONS):
+        """Fill in the one answer the sample question file leaves open."""
+        target = self.records / relative
+        written = target.read_text(encoding="utf-8")
+        assert written.count("[Answer]:\n") == 1
+        target.write_text(written.replace("[Answer]:\n", "[Answer]: A\n"), encoding="utf-8")
 
     def snapshot(self):
         """Every file under the folder and its bytes, to show what a call changed."""

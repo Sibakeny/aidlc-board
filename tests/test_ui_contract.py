@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import aidlc_cli  # noqa: E402
 import records  # noqa: E402
 from fake_aidlc import APPLY, PLAN, answers_for, installing_aidlc, plan_token, recorded, unhurried  # noqa: E402
-from project import QUESTIONS, REQUIREMENTS, SampleProject  # noqa: E402
+from project import QUESTIONS, REQUIREMENTS, SampleProject, audit_row, plan_step  # noqa: E402
 
 SHARED = ROOT / "ui" / "test" / "backend-answers.json"
 
@@ -57,7 +57,42 @@ def backend_answers() -> str:
         # The same project once AI-DLC has asked for its code plan to be approved.
         project.ask_about_the_plan()
         data["approvals_with_plan"] = records.approvals(str(project.path))
+    data["waiting"] = _waiting()
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _waiting() -> dict:
+    """What the backend answers while the stage in hand is worked on and waits for something other than its gate."""
+    stage = "requirements-analysis"
+    started = audit_row("STAGE_STARTED", "03:00:00", Stage=stage)
+    way = audit_row("DECISION_RECORDED", "03:00:01", Stage=stage, Decision="How would you like to answer the questions?", Options="Guide me,I'll edit the file,Chat", Question_Kind="answer-mode", Question_Type="answer-mode")
+    by_file = audit_row("QUESTION_ANSWERED", "03:00:02", Stage=stage, Details="I'll edit the file")
+    guided = audit_row("QUESTION_ANSWERED", "03:00:02", Stage=stage, Details="Guide me")
+    one = audit_row("DECISION_RECORDED", "03:00:03", Stage=stage, Decision="Q4: 通知の送り先（Q1 と Q2 の食い違い）", Options="メールで送る,チャットで送る,Not yet defined", Question_Type="stage-question")
+    batch = audit_row("DECISION_RECORDED", "03:00:03", Stage=stage, Decision="Q1-Q3: 通知, 上限, 設定", Options="A,B,C,X", Question_Type="stage-question")
+    summary = audit_row(
+        "DECISION_RECORDED", "03:00:05", Stage=stage, Decision="Does this all look correct before I generate the artifact?", Options="Looks correct,Request changes",
+        Checkpoint="Consolidated Summary Confirmation", Questions_File=f"aidlc/{QUESTIONS}", Question_Type="summary-confirmation",
+    )
+    found = {}
+    for name, rows, answered, step in (
+        ("way", (started, way), False, None),  # AI-DLC asks how the person wants to answer
+        ("one", (started, way, by_file, one), False, None),  # one question, with its choices in words
+        ("batch", (started, way, guided, batch), False, None),  # several questions at once, their choices by letter
+        ("summary", (started, way, by_file, summary), True, None),  # the answers, to confirm
+        ("answers", (started, way, by_file), True, None),  # every answer is written, and AI-DLC has not heard
+        ("unsaid", (started,), True, None),  # the same, in a work whose log names no way to answer
+        ("chat", (started, way, by_file), False, plan_step(ask_type="unit-paused", stage=stage)),  # a question only the chat shows
+    ):
+        with SampleProject() as project:
+            project.box("-")
+            project.log(*rows)
+            if answered:
+                project.answer_all()
+            if step:
+                project.ask_about_the_plan(step=step)
+            found[name] = records.approvals(str(project.path))
+    return found
 
 
 def _set_up(apply: bool = False, **changes: str | None) -> tuple[dict, dict | None]:

@@ -37,6 +37,7 @@ export const STYLES = `
 .ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
 .ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }
+.ab-summary { padding: 8px 12px; margin: 0 0 8px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); font-size: 13px; max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .ab-warn { color: var(--danger); font-size: 13px; }
 .ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }
 .ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
@@ -78,21 +79,26 @@ export const STYLES = `
 .ab-steps-phase { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ab-steps-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .ab-steps-phase[aria-current="step"] > .ab-steps-head { font-weight: 600; color: var(--text-strong, var(--text)); }
+.ab-steps-status { font-weight: 400; color: var(--muted); }
+.ab-steps-status::before { content: "·"; margin-right: 6px; }
 .ab-steps-track { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; padding: 0; margin: 0; }
 .ab-step { display: flex; align-items: center; min-width: 0; min-height: 32px; }
-.ab-step + .ab-step::before { content: ""; flex: none; width: 12px; height: 2px; background: var(--border); background: color-mix(in srgb, var(--muted) 45%, transparent); }
-.ab-step[data-step="done"] + .ab-step::before { background: var(--ok, var(--accent)); }
-.ab-step-dot { box-sizing: border-box; flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--border); border-color: color-mix(in srgb, var(--muted) 55%, transparent); background: var(--card); color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+/* The line is drawn after a step, not before the next one: where the row wraps, the end of a line says that it goes on. */
+.ab-step:not(:last-child)::after { content: ""; flex: none; width: 12px; height: 2px; background: var(--border); background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.ab-step[data-step="done"]:not(:last-child)::after { background: var(--ok, var(--accent)); }
+.ab-step-dot { box-sizing: border-box; flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--border); border-color: color-mix(in srgb, var(--muted) 70%, transparent); background: var(--card); color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
 .ab-step[data-step="done"] .ab-step-dot { border-color: var(--ok, var(--accent)); color: var(--ok, var(--text)); }
 .ab-step-now { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 10px 3px 3px; border: 1.5px solid var(--accent); border-radius: 999px; background: var(--accent-subtle); color: var(--text-strong, var(--text)); font-weight: 600; overflow-wrap: anywhere; }
+.ab-step-unit { font-weight: 400; font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }
 .ab-step-now .ab-step-dot { border-color: var(--accent); color: var(--card-fg, var(--text)); }
-[data-next] { margin-left: 6px; color: var(--muted); }
+.ab-progress [data-next] { display: inline-block; margin-left: 6px; color: var(--muted); }
 .ab-progress details { margin-top: 10px; font-size: 13px; }
 .ab-progress summary { cursor: pointer; color: var(--muted); }
 .ab-stages h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.ab-stages ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 12px; }
+.ab-stages ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 12px; align-items: start; }
 .ab-stage { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; }
 .ab-stage[aria-current="step"] { border-color: var(--accent); background: var(--accent-subtle); color: var(--text-strong, var(--text)); }
+.ab-stage-number { flex: none; width: 2ch; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ab-stage-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ab-stage[data-kind="left"] .ab-stage-name, .ab-stage[data-kind="skipped"] .ab-stage-name { color: var(--muted); }
 .ab-stage-slug { font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }
@@ -115,5 +121,9 @@ export const STYLES = `
 .ab-reply select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
 .ab-reply textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }
 .ab-card > .ab-ok, .ab-card > .ab-warn, .ab-card > .ab-muted { margin: 10px 0 0; }
+.ab-review { margin-top: 20px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg-elevated); color: var(--text); }
+.ab-review > .ab-ok, .ab-review > .ab-warn, .ab-review > .ab-muted { margin: 10px 0 0; }
+.ab-link { padding: 0; margin: 0 10px 0 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.ab-link:hover { color: var(--text-strong, var(--text)); }
 .ab-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `

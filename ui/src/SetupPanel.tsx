@@ -62,7 +62,7 @@ export function SetupPanel({ project, board, chats, onBegun }: Props) {
           <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
         ) : null}
       </SetupStatus>
-      {state?.installed && chats ? <StartPanel project={project} chats={chats} onBegun={onBegun} /> : null}
+      {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} onBegun={onBegun} /> : null}
     </>
   )
 }
