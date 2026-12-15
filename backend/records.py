@@ -185,7 +185,7 @@ def approvals(project: str) -> dict:
     the code plan question when one is open; then, for the stage the work is
     on, the question AI-DLC asked in the chat and has no answer to (`ask`),
     or else the stage's question file, whose answers AI-DLC has yet to hear
-    of (`answers`: `open` says how many of them are still to be written,
+    of (`answers`: `open` says how many of its questions are still to be answered,
     and at none the person tells AI-DLC so; while some are open it is
     listed only where the person answers in the file, or has named no way);
     and last a question of
@@ -278,19 +278,25 @@ def _audit(root: Path, record: Path) -> list[decisions.Row]:
 
 
 def _answers(root: Path, work: dict, stage: dict, unit: str) -> dict | None:
-    """The stage's question file, when it has questions: how many, and how many of its entries still lack an answer. The unit's own file comes before the stage's."""
+    """The stage's question file, when it has questions: how many, and how many of them still lack an answer.
+
+    Only the questions (`## Q<n>`) are counted. The entry that asks whether
+    AI-DLC's summary is right is asked in the chat, and AI-DLC writes its
+    answer itself; what AI-DLC records for itself is not the person's to write.
+    The unit's own file comes before the stage's.
+    """
     record = ("spaces", work["space"], "intents", work["intent"])
     name = stage["name"] + SUFFIX
     places = ([(stage["phase"], unit, stage["name"], name)] if unit else []) + [(stage["phase"], stage["name"], name)]
     for place in places:
         relative = "/".join((*record, *place))
         try:
-            items = [item for item in _items(_read(_inside(root, relative))) if item.writable]
+            asks = [item for item in _items(_read(_inside(root, relative))) if item.writable and item.kind == questions.QUESTION]
         except (BadRequest, NotFound, OSError):
             continue
-        asked = sum(1 for item in items if item.kind == questions.QUESTION)
+        asked = len(asks)
         if asked > 0:
-            still = sum(1 for item in items if not item.answered)
+            still = sum(1 for item in asks if not item.answered)
             return {"kind": "answers", "phase": stage["phase"], "stage": stage["name"], "unit": unit if len(place) == 4 else "", "path": relative, "total": asked, "open": still}
         return None  # the file there is asks nothing: there is nothing to answer, and nothing to tell AI-DLC
     return None

@@ -471,6 +471,28 @@ class ProjectWaitingTest(unittest.TestCase):
             project.file().write_text(text.replace("[Answer]: C\n", "[Answer]:\n"), encoding="utf-8")
             self.assertEqual(self.waiting(project), [{**ANSWERS, "open": 2}])
 
+    def test_only_the_questions_are_counted(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.answer_all()
+            text = project.file().read_text(encoding="utf-8")
+            self.assertEqual(text.count("[Answer]: Looks correct\n"), 1)
+            # AI-DLC empties the entry that asks whether its summary is right when it adds questions to a stage: it asks that in the chat, and writes the answer itself.
+            project.file().write_text(text.replace("[Answer]: Looks correct\n", "[Answer]:\n"), encoding="utf-8")
+            self.assertEqual(self.waiting(project), [ANSWERS])
+            # Nor is what AI-DLC records for itself the person's to write.
+            project.file().write_text(text.replace("[Answer]: Plan approval off\n", "[Answer]:\n"), encoding="utf-8")
+            self.assertEqual(self.waiting(project), [ANSWERS])
+
+    def test_a_line_of_underscores_is_no_answer(self):
+        with SampleProject() as project:
+            project.box("-")
+            text = project.file().read_text(encoding="utf-8")
+            for written, still in (("[Answer]: ____", 1), ("[Answer]:____", 1), ("[Answer]: _", 1), ("[Answer]: A", 0), ("[Answer]: _A_", 0), ("[Answer]: _ _", 0)):
+                with self.subTest(written):
+                    project.file().write_text(text.replace("[Answer]:\n", written + "\n"), encoding="utf-8")
+                    self.assertEqual(self.waiting(project), [{**ANSWERS, "open": still}])
+
     def test_they_do_not_while_something_else_is_the_next_thing(self):
         with SampleProject() as project:
             project.answer_all()
@@ -791,6 +813,35 @@ class UnitWalkWaitingTest(unittest.TestCase):
             self.assertEqual(self.waiting(project), [])
             # Once AI-DLC took the new answers up, there is nothing to tell either.
             project.log(*first, redo, asked("03:00:05", stage=self.NR, Unit="u2-admin"), answered("03:00:06", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual(self.waiting(project), [])
+
+    def test_answers_of_a_step_aidlc_was_told_to_redo_wait_to_be_told(self):
+        with SampleProject() as project:
+            of_unit = f"{RECORD}/construction/u2-admin/{self.NR}/{self.NR}-questions.md"
+            project.file(of_unit).parent.mkdir(parents=True)
+            project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            self.walk(project, self.unit("u2-admin", self.NR))
+            first = (
+                started("03:00:00", self.FD),
+                asked("03:00:01", stage=self.NR, Unit="u2-admin"),
+                answered("03:00:02", stage=self.NR, Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:03", Stage=self.NR, Unit="u2-admin"),
+            )
+            # The step is opened again for a change: the answers in the file are those AI-DLC has.
+            again = audit_row("GATE_REJECTED", "03:00:04", Stage=self.NR, Unit="u2-admin", Gate_Stages=self.NR, Reopen="change")
+            project.log(*first, again)
+            self.assertEqual(self.waiting(project), [])
+            # Asked what to do with the documents that are there, the person has the step done from scratch: its questions are asked afresh, in the file.
+            redo = audit_row("ARTIFACT_REUSED", "03:00:05", Stage=self.NR, Decision="redo", Artifacts=f"construction/u2-admin/{self.NR}/")
+            project.log(*first, again, redo)
+            self.assertEqual([(one["kind"], one["unit"], one["open"]) for one in self.waiting(project)], [("answers", "u2-admin", 1)])
+            project.answer_all(of_unit)
+            self.assertEqual([(one["kind"], one["open"]) for one in self.waiting(project)], [("answers", 0)])
+            # Another unit's step done from scratch changes nothing for this one.
+            project.log(*first, again, audit_row("ARTIFACT_REUSED", "03:00:05", Stage=self.NR, Decision="redo", Artifacts=f"construction/u3-reports/{self.NR}/"))
+            self.assertEqual(self.waiting(project), [])
+            # Once AI-DLC took the new answers up, there is nothing to tell.
+            project.log(*first, again, redo, asked("03:00:06", stage=self.NR, Unit="u2-admin"), answered("03:00:07", stage=self.NR, Unit="u2-admin"))
             self.assertEqual(self.waiting(project), [])
 
 

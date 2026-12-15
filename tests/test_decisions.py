@@ -234,6 +234,58 @@ class SentBackTest(unittest.TestCase):
         self.assertTrue(heard(*first, self.rejected("03:00:04", "gamma", CG, CG, Reopen="change")))
         self.assertTrue(heard(*first, self.rejected("03:00:04", "beta", CG, CG, Reopen="redo")))
 
+    def reused(self, at, stage, decision="redo", **more):
+        return audit_row("ARTIFACT_REUSED", at, Stage=stage, Decision=decision, **more)
+
+    def test_a_step_aidlc_was_told_to_redo_is_not_one_sent_back(self):
+        # Asked what to do with the documents that are there, the person had the step done from scratch.
+        again = self.rejected("03:00:02", "gamma", CG, CG, Reopen="change")
+        ways = (
+            {"Artifacts": f"construction/gamma/{CG}/"},  # the row names the unit only in its folders
+            {"Unit": "gamma", "Artifacts": f"construction/gamma/{CG}/", "Source": "reopen"},
+            {"Unit": "gamma"},
+            {"Artifacts": f"aidlc/spaces/default/intents/261201-sample/construction/gamma/{CG}/plan.md, construction\\gamma\\{CG}\\"},
+        )
+        for named in ways:
+            with self.subTest(named):
+                self.assertFalse(self.sent_back([again, self.reused("03:00:03", CG, **named)], CG))
+        # The row that comes last says which it is.
+        redo = self.reused("03:00:03", CG, Artifacts=f"construction/gamma/{CG}/")
+        self.assertTrue(self.sent_back([again, redo, self.rejected("03:00:04", "gamma", CG, CG, Reopen="change")], CG))
+
+    def test_a_redo_of_another_step_and_another_answer_leave_the_step_sent_back(self):
+        again = self.rejected("03:00:02", "gamma", CG, CG, Reopen="change")
+        others = (
+            self.reused("03:00:03", CG, Artifacts=f"construction/beta/{CG}/"),  # another unit's
+            self.reused("03:00:03", CG, Unit="beta", Artifacts=f"construction/gamma/{CG}/"),  # the unit the row names comes first
+            self.reused("03:00:03", CG, Artifacts=f"construction/gamma/{CG}/, construction/beta/{CG}/"),  # not this unit's alone
+            self.reused("03:00:03", CG),  # of no unit
+            self.reused("03:00:03", CG, Artifacts=f"inception/{CG}/"),
+            self.reused("03:00:03", CG, Artifacts="construction/gamma"),  # no folder of the unit
+            self.reused("03:00:03", FD, Artifacts=f"construction/gamma/{FD}/"),  # another stage
+            self.reused("03:00:03", CG, "keep", Artifacts=f"construction/gamma/{CG}/"),
+            self.reused("03:00:03", CG, "modify", Artifacts=f"construction/gamma/{CG}/"),
+            self.reused("03:00:03", CG, Artifacts=f"construction/gamma/{CG}/", Workflow=f"single-stage:{CG}"),
+        )
+        for other in others:
+            with self.subTest(other):
+                self.assertTrue(self.sent_back([again, other], CG))
+
+    def test_the_answers_of_a_step_aidlc_was_told_to_redo_are_heard_from_that_row(self):
+        heard = lambda *rows: decisions.heard(read(*rows), CG, "gamma", walking=True)  # noqa: E731
+        first = (started("03:00:00", FD), asked("03:00:01", stage=CG, Unit="gamma"), answered("03:00:02", stage=CG, Unit="gamma"), unit_row("UNIT_COMPLETED", "03:00:03", CG, "gamma"))
+        again = self.rejected("03:00:04", "gamma", CG, CG, Reopen="change")
+        redo = self.reused("03:00:05", CG, Artifacts=f"construction/gamma/{CG}/")
+        self.assertTrue(heard(*first, again))  # opened for a change: the step still counts as heard
+        self.assertFalse(heard(*first, again, redo))  # done from scratch: what was heard before does not count
+        self.assertTrue(heard(*first, again, redo, asked("03:00:06", stage=CG, Unit="gamma"), answered("03:00:07", stage=CG, Unit="gamma")))
+        # Another unit's step done from scratch, and documents kept, begin nothing for this unit's answers.
+        self.assertTrue(heard(*first, again, self.reused("03:00:05", CG, Artifacts=f"construction/beta/{CG}/")))
+        self.assertTrue(heard(*first, again, self.reused("03:00:05", CG, "keep", Artifacts=f"construction/gamma/{CG}/")))
+        # A stage of the work's own flow begins with its start, whatever such a row says.
+        own = (started("03:00:00", CG), asked("03:00:01", stage=CG), answered("03:00:02", stage=CG), redo)
+        self.assertTrue(decisions.heard(read(*own), CG, "gamma"))
+
     def test_another_units_rejection_and_one_that_names_no_unit_do_not_count(self):
         self.assertFalse(self.sent_back([self.rejected("03:00:01", "beta", CG, CG)], CG))
         self.assertFalse(self.sent_back([audit_row("GATE_REJECTED", "03:00:01", Stage=CG)], CG))
@@ -446,6 +498,20 @@ class AnswerWayTest(unittest.TestCase):
         self.assertIsNone(self.way(four, answered("03:00:02", "Chat")))
         another = asked("03:00:01", "How would you like to answer support tickets?", "Guide me,I'll edit the file,Chat", Question_Kind="stage")
         self.assertIsNone(self.way(another, answered("03:00:02", "Chat")))
+
+    def test_a_later_stage_names_the_way_it_took_over(self):
+        took = lambda at, way, stage="user-stories", **more: started(at, stage, Answer_Mode=f"{way} (reused from {STAGE})", **more)  # noqa: E731
+        # The question about the way may be too far back in a long log to have been read.
+        self.assertEqual(self.way(took("03:00:01", "file")), "file")
+        self.assertEqual(self.way(way_asked("03:00:01"), answered("03:00:02", "Guide me"), took("03:00:03", "guide")), "guide")
+        # Whichever comes last is the way: a change of way after that start, or the start after an answer.
+        self.assertEqual(self.way(took("03:00:01", "guide"), way_asked("03:00:02", "user-stories"), answered("03:00:03", "Chat", "user-stories")), "chat")
+        self.assertEqual(self.way(way_asked("03:00:01"), answered("03:00:02", "Chat"), took("03:00:03", "file")), "file")
+        for other in ("", "edit", "File (reused from x)", "(reused from x)", "guide,file"):
+            with self.subTest(other):
+                self.assertEqual(self.way(way_asked("03:00:01"), answered("03:00:02", "Chat"), started("03:00:03", "user-stories", Answer_Mode=other)), "chat")
+        self.assertIsNone(self.way(started("03:00:01")))
+        self.assertIsNone(self.way(took("03:00:01", "file", Workflow="single-stage:user-stories")))
 
     def test_a_stage_run_on_its_own_is_not_the_works_choice(self):
         alone = {"Workflow": "single-stage:requirements-analysis"}

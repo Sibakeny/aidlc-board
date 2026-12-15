@@ -169,7 +169,7 @@ describe('the questions of the stage in hand, on the page', () => {
     expect([asked('/apps/aidlc-board/api/progress?'), asked('/apps/aidlc-board/api/questions?'), asked('/apps/aidlc-board/api/questions/file?')]).toEqual([1, 1, 1]) // only what waits is read again
 
     // Where the last answer was written, far from the top of the page, the next thing is said too, with the way to it.
-    const next = within(questions()).getByText('質問に全部答えました。AI-DLC は、伝えられるまで答えを読みません。')
+    const next = within(questions()).getByText('「要件の整理」の質問に全部答えました。AI-DLC は、伝えられるまで答えを読みません。')
     expect(next).toBeTruthy()
     fireEvent.click(within(questions()).getByRole('button', { name: '伝えるところへ' }))
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'あなたを待っているもの' }))
@@ -200,7 +200,7 @@ describe('an answer sent from a card, on the page', () => {
     page()
     await waitFor(async () => expect(await title()).toBe('下の 1 件に答えてください。'))
     const card = await approve()
-    await waitFor(async () => expect(await title()).toBe('送りました。今は、AI-DLC が読んでいます。'))
+    await waitFor(async () => expect(await title()).toBe('送りました。次は、AI-DLC が進めます。'))
     expect(mark(await guide())).toBe('AI-DLC の番')
     expect(sends).toHaveLength(1)
     expect(card.isConnected).toBe(true) // the records say it waits until AI-DLC has read the answer

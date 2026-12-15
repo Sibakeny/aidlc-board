@@ -15,14 +15,14 @@ interface Props {
   onCount?: (unanswered: number) => void
   /** An answer was written into a file: what waits for the person may have changed. */
   onSaved?: () => void
-  /** Every question of the stage in hand has its answer, and AI-DLC has yet to be told so. */
-  ready?: boolean
+  /** The stage in hand, by the page's name for it, once every question of it has its answer and AI-DLC has yet to be told so. */
+  ready?: string | null
   /** The person wants to go to where AI-DLC is told. */
   onTell?: () => void
 }
 
 /** The project's question files on the left, the chosen file's questions as cards on the right. */
-export function QuestionsView({ project, board, again = 0, open = null, onCount, onSaved, ready = false, onTell }: Props) {
+export function QuestionsView({ project, board, again = 0, open = null, onCount, onSaved, ready = null, onTell }: Props) {
   const [files, setFiles] = useState<FileSummary[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [file, setFile] = useState<QuestionFile | null>(null)
@@ -147,9 +147,10 @@ export function QuestionsView({ project, board, again = 0, open = null, onCount,
         </p>
       ) : null}
       {/* The last answer is written down here, far from the top of the page: what comes next is said here too. */}
-      {ready ? (
+      {/* The stage is named: a file of an earlier stage, shown beside this, may still have an entry without an answer. */}
+      {ready !== null ? (
         <p className="ab-notice ab-next" data-tone="ok">
-          <span>質問に全部答えました。AI-DLC は、伝えられるまで答えを読みません。</span>
+          <span>「{ready}」の質問に全部答えました。AI-DLC は、伝えられるまで答えを読みません。</span>
           {onTell ? (
             <Btn primary onClick={onTell}>
               伝えるところへ

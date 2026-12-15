@@ -43,19 +43,19 @@ describe('the next thing', () => {
       turn: 'you',
       mark: 'あなたの番',
       title: '残りの質問 1 件に答えてください。',
-      detail: '下の「質問を開く」から答えられます。全部答えると、AI-DLC に伝えられます。',
+      detail: '下の「質問を開く」から答えられます。',
       leads: [],
     })
     // Not that AI-DLC stands still and may be asked to go on: it waits for these answers.
     expect(said({ waiting: WAITING.open, running: false })?.[3]).toEqual([])
     expect(said({ waiting: { ...WAITING.open, approvals: [{ ...open, open: 3 }] } })?.[2]).toBe('残りの質問 3 件に答えてください。')
-    expect(nextStep(known({ waiting: WAITING.answers }))).toEqual({ turn: 'you', mark: 'あなたの番', title: '下の 1 件を、AI-DLC に伝えてください。', detail: '伝えると、AI-DLC が答えを読んで、先へ進みます。', leads: [] })
+    expect(nextStep(known({ waiting: WAITING.answers }))).toEqual({ turn: 'you', mark: 'あなたの番', title: '下の 1 件を、AI-DLC に伝えてください。', detail: '伝えると、AI-DLC が先へ進みます。', leads: [] })
     // With something else beside it, the cards say which is which.
     expect(said({ waiting: { ...WAITING.answers, approvals: [...WAITING.answers.approvals, ...APPROVALS.approvals] } })?.[2]).toBe('下の 2 件に、上から順に答えてください。')
   })
 
   it('is to wait once the page sent a message and its turn goes on, though what it answered still waits in the records', () => {
-    const reading = { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。今は、AI-DLC が読んでいます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
+    const reading = { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。次は、AI-DLC が進めます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
     expect(nextStep(known({ waiting: APPROVALS, running: true, told: true }))).toEqual(reading)
     expect(nextStep(known({ records: null, setup: null, running: true, told: true }))).toEqual(reading) // a new chat was begun: nothing is written yet
     // Only while the turn is seen to go on.

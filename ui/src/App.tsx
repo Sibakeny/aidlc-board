@@ -13,6 +13,7 @@ import { QuestionsView } from './QuestionsView'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
 import type { Approvals, GateApproval, Progress, SetupState, StageDocuments } from './types'
+import { stageName } from './words'
 
 const REMEMBERED = 'aidlc-board:project'
 
@@ -98,7 +99,8 @@ export default function AidlcBoard() {
   const [unanswered, setUnanswered] = useState(0)
   const counted = useId()
   // Every question of the stage in hand has its answer, and AI-DLC has yet to be told: the questions say where that is done.
-  const ready = (waiting?.approvals ?? []).some((one) => one.kind === 'answers' && one.open === 0)
+  const told = (waiting?.approvals ?? []).find((one) => one.kind === 'answers' && one.open === 0)
+  const ready = told ? stageName(told.stage) : null
   const page = useRef<HTMLDivElement>(null)
   const toWaiting = () => {
     const section = page.current?.querySelector<HTMLElement>('.ab-approvals')

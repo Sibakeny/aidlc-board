@@ -109,7 +109,7 @@ class Item:
 
     @property
     def answered(self) -> bool:
-        return bool(self.answer)
+        return not _blank(self.answer)
 
     @property
     def writable(self) -> bool:
@@ -387,7 +387,9 @@ def _trailing_run(lines: list[str], before_answer: list[int], option: re.Pattern
 
 def _selected(lettered: bool, options: tuple[Option, ...], answer: str) -> tuple[tuple[str, ...], str]:
     """Which options the answer picks, and the free text that came with them."""
-    if not answer or not options:
+    if _blank(answer):
+        return (), ""
+    if not options:
         return (), answer
     texts = {option.key: option.text for option in options}
     if lettered:
@@ -403,6 +405,11 @@ def _selected(lettered: bool, options: tuple[Option, ...], answer: str) -> tuple
         if option.key.casefold() == plain:
             return (option.key,), ""
     return (), answer
+
+
+def _blank(answer: str) -> bool:
+    """Whether the answer line holds no answer: nothing, or only the underscores that mark where to write, as AI-DLC reads it."""
+    return not answer.strip("_")
 
 
 def _leading_keys(answer: str) -> tuple[list[str], str]:
