@@ -115,7 +115,7 @@ function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAn
         send={send}
         name={approvalTitle(approval)}
         options={replies(approval)}
-        before={<Btn onClick={() => onDocuments(gate ? { stage: approval.stage, unit: approval.unit } : undefined)}>文書を読む</Btn>}
+        before={<Btn onClick={() => onDocuments({ stage: approval.stage, unit: gate ? approval.unit : (approval.units[0] ?? '') })}>文書を読む</Btn>}
         sent={SENT[approval.kind]}
         onAnswered={onAnswered}
       />
