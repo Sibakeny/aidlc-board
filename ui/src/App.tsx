@@ -1,6 +1,6 @@
 import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
-import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { board } from './api'
 import { ApprovalsView } from './ApprovalsView'
 import { ChatView } from './ChatView'
@@ -78,12 +78,15 @@ export default function AidlcBoard() {
   // Counted up when a chat's turn ends, and when the person asks: the records may have changed, and every part reads them again.
   const [moved, setMoved] = useState(0)
   const again = useCallback(() => setMoved((count) => count + 1), [])
-  // The chat a message went to from the page, a new object for each message: the chat tab shows it.
-  const [sent, setSent] = useState<{ key: string } | null>(null)
-  const lead = (key: string) => {
-    setSent({ key })
+  // The chat a message went to from the page, a new object for each message: the chat tab shows it. `sure` is false where the dashboard could not say whether the message left.
+  const [sent, setSent] = useState<{ key: string; sure: boolean } | null>(null)
+  const lead = (key: string, came: 'sent' | 'unsure' = 'sent') => {
+    setSent({ key, sure: came === 'sent' })
     show('chat')
   }
+  // Counted up when an answer is written into a question file from the page: what waits for the person is read again.
+  const [written, setWritten] = useState(0)
+  const saved = useCallback(() => setWritten((count) => count + 1), [])
   // What the work in hand waits for, as the list of it last read; the documents show which of them wait.
   const [waiting, setWaiting] = useState<Approvals | null>(null)
   const found = useCallback((read: Approvals | null) => setWaiting(read), [])
@@ -93,6 +96,15 @@ export default function AidlcBoard() {
   const [records, setRecords] = useState<Progress[] | null>(null)
   // How many questions have no answer: the tab that holds them says so.
   const [unanswered, setUnanswered] = useState(0)
+  const counted = useId()
+  // Every question of the stage in hand has its answer, and AI-DLC has yet to be told: the questions say where that is done.
+  const ready = (waiting?.approvals ?? []).some((one) => one.kind === 'answers' && one.open === 0)
+  const page = useRef<HTMLDivElement>(null)
+  const toWaiting = () => {
+    const section = page.current?.querySelector<HTMLElement>('.ab-approvals')
+    section?.focus()
+    section?.scrollIntoView?.({ block: 'start' })
+  }
   // The question file another part of the page asked to see, a new object for each asking.
   const [asked, setAsked] = useState<{ path: string } | null>(null)
   const questions = (path?: string) => {
@@ -163,7 +175,7 @@ export default function AidlcBoard() {
       board={client}
       chats={starter}
       send={send}
-      again={moved}
+      again={moved + written}
       onDocuments={documents}
       onQuestions={questions}
       onChat={() => show('chat')}
@@ -187,6 +199,7 @@ export default function AidlcBoard() {
             tabIndex={tab === name ? 0 : -1}
             // The tab keeps its name. The number beside it is said as a word about the tab, and shown to a pointer that rests on it.
             title={name === 'questions' && unanswered > 0 ? `未回答 ${unanswered} 件` : undefined}
+            aria-describedby={name === 'questions' && unanswered > 0 ? counted : undefined}
             onClick={() => show(name)}
           >
             {label}
@@ -198,9 +211,15 @@ export default function AidlcBoard() {
           </button>
         ))}
       </div>
+      {/* Not every reader says a title: the words about the tab are on the page too, out of sight and outside the list of tabs. */}
+      {unanswered > 0 ? (
+        <span className="ab-hidden" id={counted}>
+          未回答 {unanswered} 件
+        </span>
+      ) : null}
       {/* Each stays on the page once opened, so a half-written answer survives a look at a document or a chat. */}
       <div role="tabpanel" id="ab-panel-questions" aria-labelledby="ab-tab-questions" hidden={tab !== 'questions'}>
-        <QuestionsView key={project} project={project} board={client} again={moved} open={asked} onCount={setUnanswered} />
+        <QuestionsView key={project} project={project} board={client} again={moved} open={asked} onCount={setUnanswered} onSaved={saved} ready={ready} onTell={toWaiting} />
       </div>
       <div role="tabpanel" id="ab-panel-documents" aria-labelledby="ab-tab-documents" hidden={tab !== 'documents'}>
         {opened.includes('documents') ? (
@@ -224,7 +243,7 @@ export default function AidlcBoard() {
     <>
       <style>{STYLES}</style>
       <PageHeader title="AI-DLC ボード" subtitle="作りたいものから始めて、AI-DLC の質問に画面で答えます" />
-      <div className="ab-page">
+      <div className="ab-page" ref={page}>
         <div className="ab-bar">
           <span className="ab-path ab-grow">{project || 'プロジェクトを選んでください'}</span>
           {Picker ? (

@@ -1,7 +1,7 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { failure } from './api'
-import { MAX_REPLY_LENGTH, outcome, saysMore, type Reply } from './approvals'
+import { MAX_REPLY_LENGTH, outcome, saysMore, type Answered, type Reply } from './approvals'
 import { chatName, type Chat, type Chats, type Send } from './chats'
 
 interface Props {
@@ -18,12 +18,14 @@ interface Props {
   options: Reply[]
   /** What comes before the answers on their row, such as a way to read first. */
   before?: ReactNode
+  /** What comes after the answers on their row. */
+  after?: ReactNode
   /** None of the answers is made to stand out: what comes before them is the thing to do first. */
   quiet?: boolean
   /** What is said once the message is in the chat. */
   sent: string
   /** An answer went to this chat, or may have: the page shows the chat. */
-  onAnswered: (key: string) => void
+  onAnswered: Answered
 }
 
 /** How tall the message box grows with its message, in pixels; a longer message is scrolled. */
@@ -39,7 +41,7 @@ function target(found: Chat[], current: string | null, begun: string | null): st
  * The answers to something that waits, and the sending of one: the message is written here,
  * read by the person, and sent to one of their chats on the project as their own message.
  */
-export function ReplyBox({ project, chats, send, name, called, options, before, quiet = false, sent, onAnswered }: Props) {
+export function ReplyBox({ project, chats, send, name, called, options, before, after, quiet = false, sent, onAnswered }: Props) {
   const hint = useId()
   // The answer being written, when one is.
   const [reply, setReply] = useState<Reply | null>(null)
@@ -133,7 +135,7 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
         setReply(null)
         setNotice(came === 'sent' ? { tone: 'ok', text: sent } : { tone: 'error', text: '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。' })
         // The page shows this chat next, to follow the work or to see whether the message arrived.
-        onAnswered(chat.key)
+        onAnswered(chat.key, came)
       }
     } catch (error) {
       if (alive.current) setNotice({ tone: 'error', text: `送れませんでした。${failure(error).message}` })
@@ -156,6 +158,7 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
               </Btn>
             ))
           : null}
+        {after}
       </div>
       {able ? null : <p className="ab-muted">この版の Kiro Crew では、ここから答えを送れません。AI-DLC を動かしているチャットで答えてください。</p>}
       {reply && able ? (
@@ -184,6 +187,7 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
                   {list[0].running ? '（進行中）' : ''}
                 </p>
               )}
+              {reply.where ? <p className="ab-muted">{reply.where}</p> : null}
               <label className="ab-note">
                 チャットへ送る文（あなたの文として送ります。書き足したり、書きかえたりできます）
                 {/* What is still to be written is said to whoever is in the box, not only shown under it. */}

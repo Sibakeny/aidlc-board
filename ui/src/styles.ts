@@ -15,6 +15,9 @@ export const STYLES = `
 .ab-muted { color: var(--muted); font-size: 13px; }
 .ab-notice { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; background: var(--bg-elevated); color: var(--text); }
 .ab-notice[data-tone="error"] { border-color: var(--danger); }
+.ab-notice[data-tone="ok"] { border-color: var(--ok, var(--border-strong, var(--border))); }
+.ab-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ab-next > span { flex: 1 1 240px; min-width: 0; }
 .ab-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
 @media (max-width: 760px) { .ab-layout { grid-template-columns: minmax(0, 1fr); } }
 .ab-files { display: flex; flex-direction: column; gap: 2px; }
@@ -132,7 +135,8 @@ export const STYLES = `
 .ab-chat { height: min(70vh, 640px); min-height: 360px; display: flex; flex-direction: column; }
 .ab-chat > * { flex: 1 1 auto; min-height: 0; }
 .ab-approvals { margin-bottom: 20px; }
-.ab-approvals .ab-progress-head { margin-bottom: 10px; }
+.ab-approvals:focus { outline: none; }
+.ab-section-name { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .ab-reply { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .ab-reply > :first-child { margin-top: 0; }
 .ab-reply select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }

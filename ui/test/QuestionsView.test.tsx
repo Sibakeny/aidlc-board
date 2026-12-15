@@ -85,6 +85,9 @@ describe('answering from the page', () => {
     })
     await waitFor(() => expect(waiting()).toBe('未回答 1 件'))
     expect(screen.getByRole('tab', { name: '質問' }).title).toBe('未回答 1 件')
+    // An answer written here may be the last one the stage waits for: what waits is read again, and nothing else is.
+    await waitFor(() => expect(backend.get.mock.calls.filter(([path]) => path === APPROVALS_READ)).toHaveLength(2))
+    expect(backend.get.mock.calls.filter(([path]) => path === LIST || path === READ || path === PROGRESS_READ)).toHaveLength(3)
     expect(within(card('見本の設定ファイルはこの形でよいですか？')).getByText('回答済み')).toBeTruthy()
   })
 
@@ -100,6 +103,7 @@ describe('answering from the page', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch('ファイルが変わっていました')
     await waitFor(() => expect(backend.get.mock.calls.filter(([path]) => path === READ)).toHaveLength(2))
+    expect(backend.get.mock.calls.filter(([path]) => path === APPROVALS_READ)).toHaveLength(1) // nothing was written: what waits is as it was
   })
 
   it('keeps the newer read of a file when an older read of it arrives late', async () => {

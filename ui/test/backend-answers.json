@@ -1816,6 +1816,25 @@
         }
       ]
     },
+    "open": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": "file",
+      "approvals": [
+        {
+          "kind": "answers",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "unit": "",
+          "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+          "total": 3,
+          "open": 1
+        }
+      ]
+    },
     "answers": {
       "work": {
         "space": "default",
@@ -1830,7 +1849,8 @@
           "stage": "requirements-analysis",
           "unit": "",
           "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
-          "total": 3
+          "total": 3,
+          "open": 0
         }
       ]
     },
@@ -1848,7 +1868,8 @@
           "stage": "requirements-analysis",
           "unit": "",
           "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
-          "total": 3
+          "total": 3,
+          "open": 0
         }
       ]
     },

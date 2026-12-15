@@ -68,6 +68,7 @@ def _waiting() -> dict:
     way = audit_row("DECISION_RECORDED", "03:00:01", Stage=stage, Decision="How would you like to answer the questions?", Options="Guide me,I'll edit the file,Chat", Question_Kind="answer-mode", Question_Type="answer-mode")
     by_file = audit_row("QUESTION_ANSWERED", "03:00:02", Stage=stage, Details="I'll edit the file")
     guided = audit_row("QUESTION_ANSWERED", "03:00:02", Stage=stage, Details="Guide me")
+    took = audit_row("QUESTION_ANSWERED", "03:00:04", Stage=stage, Details="Q1: A, Q2: B, Q3: A")
     one = audit_row("DECISION_RECORDED", "03:00:03", Stage=stage, Decision="Q4: 通知の送り先（Q1 と Q2 の食い違い）", Options="メールで送る,チャットで送る,Not yet defined", Question_Type="stage-question")
     batch = audit_row("DECISION_RECORDED", "03:00:03", Stage=stage, Decision="Q1-Q3: 通知, 上限, 設定", Options="A,B,C,X", Question_Type="stage-question")
     summary = audit_row(
@@ -80,9 +81,10 @@ def _waiting() -> dict:
         ("one", (started, way, by_file, one), False, None),  # one question, with its choices in words
         ("batch", (started, way, guided, batch), False, None),  # several questions at once, their choices by letter
         ("summary", (started, way, by_file, summary), True, None),  # the answers, to confirm
+        ("open", (started, way, by_file), False, None),  # the question file has a question without its answer
         ("answers", (started, way, by_file), True, None),  # every answer is written, and AI-DLC has not heard
         ("unsaid", (started,), True, None),  # the same, in a work whose log names no way to answer
-        ("chat", (started, way, by_file), False, plan_step(ask_type="unit-paused", stage=stage)),  # a question only the chat shows
+        ("chat", (started, way, by_file, took), True, plan_step(ask_type="unit-paused", stage=stage)),  # a question only the chat shows, once AI-DLC took the answers up
     ):
         with SampleProject() as project:
             project.box("-")

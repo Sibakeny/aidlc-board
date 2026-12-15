@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CONFIRM_AFTER, GuideView, WATCH_EVERY } from '../src/GuideView'
+import { CONFIRM_AFTER, GuideView, PRESSED_FOR, WATCH_EVERY } from '../src/GuideView'
 import type { Chat, Send } from '../src/chats'
 import type { Known } from '../src/next'
 import { APPROVALS, PROGRESS, SETUP } from './sample'
@@ -44,14 +44,14 @@ interface Setting {
   /** The project's chats, one list for each time they are asked for (the last one from then on). */
   lists?: Listing[]
   /** What the page has read: work in hand and nothing that waits, unless the test says otherwise. */
-  known?: Partial<Omit<Known, 'running'>>
+  known?: Partial<Omit<Known, 'running' | 'told'>>
   withChats?: boolean
   withSend?: boolean
 }
 
 interface Drawing {
   again?: number
-  sent?: { key: string } | null
+  sent?: { key: string; sure: boolean } | null
   /** The dashboard handed the page its functions anew. */
   fresh?: boolean
 }
@@ -105,7 +105,9 @@ describe('the line at the top of the page', () => {
     const { on } = view({ known: { waiting: APPROVALS }, lists: [AT_WORK] })
     await settle()
     expect([guide().dataset.turn, mark().textContent, title()]).toEqual(['you', 'あなたの番', '下の 1 件に答えてください。'])
-    expect(within(guide()).getByRole('status').textContent).toBe('下の 1 件に答えてください。答えると、AI-DLC が先へ進みます。')
+    // Whose move it is is said with the line: the mark beside it is for the eye only.
+    expect(within(guide()).getByRole('status').textContent).toBe('あなたの番。下の 1 件に答えてください。答えると、AI-DLC が先へ進みます。')
+    expect(mark().getAttribute('aria-hidden')).toBe('true')
     expect(mark().hasAttribute('data-live')).toBe(false) // the mark moves only for AI-DLC at work
     expect(buttons()).toEqual(['読み直す']) // what waits is right under the line: no button leads there
     press('読み直す')
@@ -126,13 +128,13 @@ describe('the line at the top of the page', () => {
   it('claims nothing about AI-DLC where the chats cannot be read, or the dashboard has no way to list them', async () => {
     view({ lists: [refusal(500, 'server_error')] })
     await settle()
-    expect([guide().dataset.turn, mark().textContent, title()]).toEqual(['none', '待ちなし', '今、あなたを待っているものはありません。'])
+    expect([guide().dataset.turn, mark().textContent, title()]).toEqual(['none', '待つものなし', '今、あなたを待っているものはありません。'])
     expect(buttons()).toEqual(['対話を見る', '読み直す'])
     cleanup()
 
     const old = view({ withChats: false })
     await settle()
-    expect(mark().textContent).toBe('待ちなし')
+    expect(mark().textContent).toBe('待つものなし')
     expect(old.list).not.toHaveBeenCalled()
   })
 
@@ -165,8 +167,9 @@ describe('asking AI-DLC to go on', () => {
     const { send, on, answered } = view()
     await settle()
     expect([guide().dataset.turn, mark().textContent, title()]).toEqual(['you', '止まっています', 'AI-DLC は今、動いていません。'])
-    expect(buttons()).toEqual(['読み直す', '対話を見る', '続きを頼む'])
-    expect(guide().querySelector('button[data-primary]')?.textContent).toBe('続きを頼む')
+    // In the order to do them: look at the chat first, which is the button that stands out; reading again comes last.
+    expect(buttons()).toEqual(['対話を見る', '続きを頼む', '読み直す'])
+    expect([...guide().querySelectorAll('button[data-primary]')].map((button) => button.textContent)).toEqual(['対話を見る'])
     expect(within(guide()).queryByRole('form')).toBeNull() // nothing is written before the person asks
 
     press('続きを頼む')
@@ -174,10 +177,12 @@ describe('asking AI-DLC to go on', () => {
     const words = (await within(form).findByRole('textbox')) as HTMLTextAreaElement
     expect(words.value).toBe(CONTINUE)
     expect(send).not.toHaveBeenCalled() // written for the person to read, not sent
+    // The words go on with the work only in a chat that ran AI-DLC for it: the form says which chat to pick.
+    expect(form.textContent).toContain('送り先は、この作業で AI-DLC を動かしていたチャットにしてください。新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。')
 
     fireEvent.click(within(form).getByRole('button', { name: 'チャットへ送る' }))
     await waitFor(() => expect(send.mock.calls).toEqual([['a', CONTINUE]]))
-    await waitFor(() => expect(on.answered.mock.calls).toEqual([['a']]))
+    await waitFor(() => expect(on.answered.mock.calls).toEqual([['a', 'sent']]))
     expect(answered).toHaveBeenCalledWith(PROJECT, 'a')
   })
 
@@ -185,7 +190,8 @@ describe('asking AI-DLC to go on', () => {
     view({ known: { records: [{ ...PROGRESS[0], parked: true }] } })
     await settle()
     expect([mark().textContent, title()]).toEqual(['止めてあります', 'この作業は、いったん止めてあります。'])
-    expect(buttons()).toEqual(['読み直す', '続きを頼む'])
+    expect(buttons()).toEqual(['続きを頼む', '読み直す'])
+    expect([...guide().querySelectorAll('button[data-primary]')].map((button) => button.textContent)).toEqual(['続きを頼む'])
   })
 
   it('is left to the chat where the page cannot send for the person', async () => {
@@ -193,6 +199,7 @@ describe('asking AI-DLC to go on', () => {
     await settle()
     expect(mark().textContent).toBe('止まっています')
     expect(buttons()).toEqual(['対話を見る', '読み直す'])
+    expect(guide().querySelector('button[data-primary]')?.textContent).toBe('対話を見る')
     press('対話を見る')
     expect(on.chat).toHaveBeenCalledTimes(1)
     cleanup()
@@ -203,6 +210,23 @@ describe('asking AI-DLC to go on', () => {
   })
 })
 
+describe('reading again', () => {
+  it('shows for a moment that the button was pressed, whatever the reading changes', async () => {
+    vi.useFakeTimers()
+    const { on } = view({ known: { waiting: APPROVALS } })
+    await settle()
+    const button = () => within(guide()).getByRole('button', { name: '読み直す' })
+    expect(button().getAttribute('aria-busy')).toBeNull()
+    press('読み直す')
+    expect(on.again).toHaveBeenCalledTimes(1)
+    expect(button().getAttribute('aria-busy')).toBe('true')
+    await pass(PRESSED_FOR - 1)
+    expect(button().getAttribute('aria-busy')).toBe('true')
+    await pass(1)
+    expect(button().getAttribute('aria-busy')).toBeNull()
+  })
+})
+
 describe('the turn of a chat', () => {
   it('is taken to have begun when the page sends a message, and looked at a moment later', async () => {
     vi.useFakeTimers()
@@ -210,14 +234,56 @@ describe('the turn of a chat', () => {
     await settle()
     expect(mark().textContent).toBe('止まっています')
 
-    redraw({ sent: { key: 'a' } })
-    expect(mark().textContent).toBe('AI-DLC の番') // at once: the person is not offered to ask twice
+    redraw({ sent: { key: 'a', sure: true } })
+    // At once: the person is not offered to ask twice, and reads that the message left.
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。今は、AI-DLC が読んでいます。'])
     expect(list).toHaveBeenCalledTimes(1)
     await pass(CONFIRM_AFTER - 1)
     expect(list).toHaveBeenCalledTimes(1)
     await pass(1)
     expect(list).toHaveBeenCalledTimes(2)
-    expect(mark().textContent).toBe('AI-DLC の番')
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。今は、AI-DLC が読んでいます。'])
+    expect(on.again).not.toHaveBeenCalled()
+  })
+
+  it('comes before what the records still say waits, until it is seen to have ended', async () => {
+    vi.useFakeTimers()
+    const { on, redraw } = view({ known: { waiting: APPROVALS }, lists: [STILL, AT_WORK, STILL] })
+    await settle()
+    expect(title()).toBe('下の 1 件に答えてください。')
+    redraw({ sent: { key: 'a', sure: true } }) // the answer to that one went out
+    expect(title()).toBe('送りました。今は、AI-DLC が読んでいます。')
+    await pass(CONFIRM_AFTER)
+    expect(title()).toBe('送りました。今は、AI-DLC が読んでいます。')
+    await pass(WATCH_EVERY)
+    expect(on.again).toHaveBeenCalledTimes(1) // ended: the page reads what waits now
+    expect(title()).toBe('下の 1 件に答えてください。') // until then the line says what the records say
+  })
+
+  it('is the page\'s own message only for the turn that message began', async () => {
+    vi.useFakeTimers()
+    const { redraw } = view({ lists: [STILL, AT_WORK, STILL, AT_WORK] })
+    await settle()
+    const message = { key: 'a', sure: true }
+    redraw({ sent: message })
+    await pass(CONFIRM_AFTER)
+    await pass(WATCH_EVERY) // that turn has ended
+    expect(mark().textContent).toBe('止まっています')
+    redraw({ sent: message, again: 1 }) // a turn goes on again: one the page did not begin
+    await settle()
+    expect(title()).toBe('今は、AI-DLC が進めています。')
+  })
+
+  it('is not claimed where nothing proves the message left: the chats are read a moment later, and say', async () => {
+    vi.useFakeTimers()
+    const { list, on, redraw } = view({ lists: [STILL, AT_WORK] })
+    await settle()
+    redraw({ sent: { key: 'a', sure: false } })
+    expect(mark().textContent).toBe('止まっています') // the warning under the button stays on the page
+    expect(buttons()).toEqual(['対話を見る', '続きを頼む', '読み直す'])
+    await pass(CONFIRM_AFTER)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '今は、AI-DLC が進めています。']) // it did arrive
     expect(on.again).not.toHaveBeenCalled()
   })
 
@@ -225,9 +291,41 @@ describe('the turn of a chat', () => {
     vi.useFakeTimers()
     const { on, redraw } = view({ lists: [STILL] })
     await settle()
-    redraw({ sent: { key: 'a' } })
+    redraw({ sent: { key: 'a', sure: true } })
     await pass(CONFIRM_AFTER)
     expect(mark().textContent).toBe('止まっています')
+    expect(on.again).toHaveBeenCalledTimes(1)
+    cleanup()
+
+    const unsure = view({ lists: [STILL] })
+    await settle()
+    unsure.redraw({ sent: { key: 'a', sure: false } })
+    await pass(CONFIRM_AFTER)
+    expect(unsure.on.again).toHaveBeenCalledTimes(1)
+  })
+
+  it('seen to have ended while the page reads everything again asks for no second reading', async () => {
+    const { list, on, redraw } = view({ lists: [AT_WORK, STILL] })
+    await settle()
+    expect(mark().textContent).toBe('AI-DLC の番')
+    redraw({ again: 1 }) // the chat tab saw the turn end, or the person asked: the records are being read already
+    await settle()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(mark().textContent).toBe('止まっています')
+    expect(on.again).not.toHaveBeenCalled()
+  })
+
+  it('is not asked about again while an answer is still on its way, so a slow answer is used and not dropped', async () => {
+    vi.useFakeTimers()
+    const slow = later<Chat[]>()
+    const { list, on } = view({ lists: [AT_WORK, slow.promise, STILL] })
+    await settle()
+    await pass(WATCH_EVERY)
+    expect(list).toHaveBeenCalledTimes(2) // on its way
+    await pass(WATCH_EVERY * 3)
+    expect(list).toHaveBeenCalledTimes(2) // no newer reading was started over it
+    await act(async () => slow.send(STILL))
+    expect(mark().textContent).toBe('止まっています') // the slow answer counts
     expect(on.again).toHaveBeenCalledTimes(1)
   })
 

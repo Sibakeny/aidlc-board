@@ -138,13 +138,14 @@ describe('the row of steps', () => {
 })
 
 describe('work that was set aside', () => {
-  const notice = (shown: HTMLElement) => shown.querySelector('[data-parked]')?.textContent
+  const pills = (shown: HTMLElement) => [...shown.querySelectorAll('[data-variant]')].map((one) => one.textContent)
 
-  it('says that it is set aside, that nothing is lost, and how to go on', async () => {
+  it('says how the work stands, and leaves how to go on to the line at the top of the page', async () => {
     view([work({ parked: true })])
     const shown = await section()
-    // The sample's stage waits for approval: the answer to that is the one next step, and it moves the work on.
-    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。「あなたを待っているもの」で承認するか直しを頼むと、そこから続きます。')
+    // One place says what to do next: here nothing is said of going on, by a button or in the chat.
+    expect(shown.textContent).not.toContain('続き')
+    expect(shown.querySelector('.ab-notice')).toBeNull()
     // Nothing is said to be going on: not in the sentence, the row of steps or the list.
     expect(shown.querySelector('[data-now]')?.textContent).toMatch(/^今は「要件の整理」/)
     expect(shown.querySelector('[data-now]')?.textContent).not.toContain('進めています')
@@ -157,19 +158,18 @@ describe('work that was set aside', () => {
     expect(shown.querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を止めています。 次は「ユーザーストーリー」です。')
     expect(badge(steps().find((step) => step.dataset.step === 'now') as HTMLElement).textContent).toBe('止めています')
     expect(badge(stage('requirements-analysis')).textContent).toBe('止めています')
-    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。続けるときは、「対話」で「AI-DLC の続きをお願いします」と頼んでください。')
   })
 
   it('says nothing of it for work that goes on, is over, or comes from a backend that does not tell', async () => {
     const first = view([work({ parked: false })])
-    expect(notice(await section())).toBeUndefined()
+    expect(pills(await section())).not.toContain('止めています')
     first.unmount()
     const second = view([work({ parked: true, current: { ...NOW.current, status: 'Completed' } })])
-    expect(notice(await section())).toBeUndefined()
+    expect(pills(await section())).not.toContain('止めています')
     second.unmount()
     const { parked: _none, ...older } = NOW
     view([older as Progress])
-    expect(notice(await section())).toBeUndefined()
+    expect(pills(await section())).not.toContain('止めています')
   })
 })
 
@@ -198,7 +198,6 @@ describe('work taken one unit at a time', () => {
     const shown = await section()
     expect(steps(phases()[3])[0].textContent).toBe('12-16コードを書くu2-booking止めています')
     expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニット「u2-booking」の「コードを書く」を止めています。')
-    expect(shown.querySelector('[data-parked]')).not.toBeNull()
   })
 
   it('does not say what comes next from the file, whose line stays on the second of those stages', async () => {

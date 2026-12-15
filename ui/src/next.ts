@@ -42,16 +42,30 @@ export interface Known {
   waiting: Approvals | null
   /** Whether a chat of the project is in a turn; null when that is not known. */
   running: boolean | null
+  /** A message went from the page to a chat, and the turn it began has not been seen to end. */
+  told: boolean
 }
 
 /**
  * The next thing, from what the page has read. Null while too little is read to say.
- * What waits for the person comes first, then the work in hand, then how AI-DLC is set up:
- * a card on the page can be answered whatever else is so.
+ * A message the page just sent comes first, then what waits for the person, then the work in hand,
+ * then how AI-DLC is set up: a card on the page can be answered whatever else is so.
  */
-export function nextStep({ setup, records, waiting, running }: Known): Next | null {
-  const count = waiting?.approvals.length ?? 0
+export function nextStep({ setup, records, waiting, running, told }: Known): Next | null {
+  // AI-DLC is reading what the page sent. What waited for it is answered, though the records do not say so until the turn has ended.
+  if (told && running === true) {
+    return { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。今は、AI-DLC が読んでいます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
+  }
+  const waits = waiting?.approvals ?? []
+  const count = waits.length
   if (count > 0) {
+    // The one thing that waits is the stage's question file: the line says which of its two steps is next.
+    const file = count === 1 && waits[0].kind === 'answers' ? waits[0] : null
+    if (file) {
+      return file.open > 0
+        ? { turn: 'you', mark: 'あなたの番', title: `残りの質問 ${file.open} 件に答えてください。`, detail: '下の「質問を開く」から答えられます。全部答えると、AI-DLC に伝えられます。', leads: [] }
+        : { turn: 'you', mark: 'あなたの番', title: '下の 1 件を、AI-DLC に伝えてください。', detail: '伝えると、AI-DLC が答えを読んで、先へ進みます。', leads: [] }
+    }
     return {
       turn: 'you',
       mark: 'あなたの番',
@@ -75,11 +89,11 @@ export function nextStep({ setup, records, waiting, running }: Known): Next | nu
         turn: 'you',
         mark: '止まっています',
         title: 'AI-DLC は今、動いていません。',
-        detail: '「対話」で、AI-DLC が何か聞いていないかを見てください。聞いていなければ、続きを頼むと先へ進みます。',
+        detail: '「対話」で、何か聞かれていないかを見てください。聞かれていなければ、「続きを頼む」で先へ進みます。',
         leads: ['chat', 'continue'],
       }
     }
-    return { turn: 'none', mark: '待ちなし', title: '今、あなたを待っているものはありません。', detail: 'AI-DLC の動きは「対話」で見られます。', leads: ['chat'] }
+    return { turn: 'none', mark: '待つものなし', title: '今、あなたを待っているものはありません。', detail: 'AI-DLC の動きは「対話」で見られます。', leads: ['chat'] }
   }
   if (!setup) return null
   if (!setup.cli.found) {
@@ -98,5 +112,8 @@ export function nextStep({ setup, records, waiting, running }: Known): Next | nu
   if (records.some((record) => record.active)) {
     return { turn: 'none', mark: '完了', title: 'この作業は終わりました。', detail: `次に作りたいものがあれば、${start}`, leads: [] }
   }
-  return { turn: 'you', mark: 'あなたの番', title: '作りたいものを書いて、AI-DLC を始めます。', detail: start, leads: [] }
+  // The line names the place; under it comes what the person may not know: how little is needed to begin.
+  const little = '1 つの文でかまいません。くわしいことは、あとで AI-DLC が質問します。'
+  const unset = !setup.problems.includes('flags') && setup.scope.value === null
+  return { turn: 'you', mark: 'あなたの番', title: '下の「作りたいもの」に書いて、AI-DLC を始めます。', detail: unset ? `${little}スコープは、決めなくても始められます。` : little, leads: [] }
 }

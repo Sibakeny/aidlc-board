@@ -157,7 +157,7 @@ describe('reviewing a document on the page', () => {
     fireEvent.click(sendButton(found))
     await waitFor(() => expect(send.mock.calls).toEqual([['a', APPROVE]]))
     expect((await within(found).findByRole('status')).textContent).toBe('答えを送りました。AI-DLC が読むと、この承認待ちは消えます。続きは「対話」に出ます。')
-    expect(onAnswered.mock.calls).toEqual([['a']])
+    expect(onAnswered.mock.calls).toEqual([['a', 'sent']])
   })
 
   it('begins a request for changes with the document it is about, and sends it only with what to change', async () => {

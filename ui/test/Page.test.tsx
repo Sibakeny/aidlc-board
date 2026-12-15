@@ -1,13 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
-import type { Approvals, Progress, SetupState } from '../src/types'
-import { setApi } from './host'
-import { APPROVALS, FILE, FILES, PROGRESS, SETUP } from './sample'
+import type { Approvals, Progress, QuestionFile, SetupState } from '../src/types'
+import { hostSessions, sends, setApi } from './host'
+import { APPROVALS, FILE, FILES, PROGRESS, SETUP, WAITING, answered } from './sample'
 
 afterEach(() => {
   cleanup()
   setApi(null)
+  hostSessions.answer = () => ({ status: 'dispatched' })
+  sends.length = 0
   window.localStorage.clear()
 })
 
@@ -33,26 +35,31 @@ function later<T>() {
 interface Scene {
   /** The project's pieces of work, one answer for each time they are asked for (the last one from then on). */
   progress?: Array<Progress[] | Promise<Progress[]>>
-  approvals?: Approvals
+  /** What waits; a list is one answer for each time it is asked for (the last one from then on). */
+  approvals?: Approvals | Approvals[]
+  /** What the backend sends back for an answer written into a question file. */
+  saved?: QuestionFile
   setup?: SetupState
   /** Whether the project's chat is in a turn. */
   running?: boolean
 }
 
 /** The page on a project the browser remembers, with a backend that answers as the scene says. */
-function page({ progress = [PROGRESS], approvals = APPROVALS, setup = SETUP.chosen, running = false }: Scene = {}) {
+function page({ progress = [PROGRESS], approvals = APPROVALS, saved, setup = SETUP.chosen, running = false }: Scene = {}) {
   window.localStorage.setItem('aidlc-board:project', PROJECT)
   let read = 0
+  let waits = 0
+  const waiting = Array.isArray(approvals) ? approvals : [approvals]
   const get = vi.fn(async (path: string): Promise<unknown> => {
     if (path === SLOTS) return [{ key: 'chat-1', title: 'chat 1', project: PROJECT, running }]
-    if (path.startsWith('/apps/aidlc-board/api/approvals?')) return approvals
+    if (path.startsWith('/apps/aidlc-board/api/approvals?')) return waiting[Math.min(waits++, waiting.length - 1)]
     if (path.startsWith('/apps/aidlc-board/api/progress?')) return { records: await progress[Math.min(read++, progress.length - 1)] }
     if (path.startsWith('/apps/aidlc-board/api/setup?')) return setup
     if (path.startsWith('/apps/aidlc-board/api/questions?')) return { files: FILES }
     if (path.startsWith('/apps/aidlc-board/api/questions/file?')) return FILE
     throw refusal(404, 'not_found')
   })
-  setApi({ get, post: vi.fn() })
+  setApi({ get, post: vi.fn(async () => saved) })
   render(<App />)
   const asked = (start: string) => get.mock.calls.filter(([path]) => path.startsWith(start)).length
   return { get, asked }
@@ -60,7 +67,7 @@ function page({ progress = [PROGRESS], approvals = APPROVALS, setup = SETUP.chos
 
 const guide = () => screen.findByRole('region', { name: '次にすること' })
 const mark = (within_: HTMLElement) => within_.querySelector('.ab-guide-mark')?.textContent
-const fold = () => screen.queryByRole('button', { name: /^設定と、新しい作業/ })
+const fold = () => screen.queryByRole('button', { name: /^設定・新しい作業を始める/ })
 const start = () => screen.queryByRole('form', { name: '作りたいものから始める' })
 /** The wish box, also while it is put away. */
 const wish = () => document.querySelector('.ab-start textarea') as HTMLTextAreaElement
@@ -77,7 +84,7 @@ describe('the order of the page', () => {
     const button = await waitFor(() => fold() as HTMLElement)
     expect([before(top, card), before(card, progress), before(progress, screen.getByRole('tablist')), before(screen.getByRole('tablist'), button)]).toEqual([true, true, true, true])
     // The few facts that matter while work goes on are on the line; the rest is one press away.
-    expect(button.textContent).toBe('設定と、新しい作業スコープ poc・モデルの決まり minimal')
+    expect(button.textContent).toBe('設定・新しい作業を始めるスコープ poc・モデルの決まり minimal')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(start()).toBeNull()
     expect(screen.queryByRole('region', { name: 'AI-DLC のセットアップ' })).toBeNull()
@@ -93,7 +100,7 @@ describe('the order of the page', () => {
     page({ progress: [[]], approvals: { work: null, way: null, approvals: [] } })
     const top = await guide()
     expect(mark(top)).toBe('あなたの番')
-    expect(within(top).getByRole('heading').textContent).toBe('作りたいものを書いて、AI-DLC を始めます。')
+    expect(within(top).getByRole('heading').textContent).toBe('下の「作りたいもの」に書いて、AI-DLC を始めます。')
     const form = await waitFor(() => start() as HTMLElement)
     expect(fold()).toBeNull() // nothing is put away
     expect([before(top, screen.getByRole('region', { name: 'AI-DLC のセットアップ' })), before(form, screen.getByRole('tablist'))]).toEqual([true, true])
@@ -136,6 +143,76 @@ describe('the order of the page', () => {
     expect([before(top, form), before(form, screen.getByRole('region', { name: '進みぐあい' }))]).toEqual([true, true])
     expect(wish()).toBe(box) // the same box, not one drawn anew
     expect(wish().value).toBe('次に作りたいもの')
+  })
+})
+
+describe('the questions of the stage in hand, on the page', () => {
+  const questions = () => document.getElementById('ab-panel-questions') as HTMLElement
+  const title = async () => within(await guide()).getByRole('heading').textContent
+
+  it('are the next thing while one has no answer, and telling AI-DLC is the next thing from the moment the last answer is written', async () => {
+    const { asked } = page({ approvals: [WAITING.open, WAITING.answers], saved: answered('Q3', ['B'], '', 'B') })
+    const card = await screen.findByRole('article', { name: '「要件の整理」の質問' })
+    // Not that AI-DLC stands still and may be asked to go on: it waits for these answers.
+    await waitFor(async () => expect(await title()).toBe('残りの質問 1 件に答えてください。'))
+    expect(within(await guide()).queryByRole('button', { name: '続きを頼む' })).toBeNull()
+    expect(within(questions()).queryByRole('button', { name: '伝えるところへ' })).toBeNull()
+
+    const question = within(await waitFor(() => screen.getByRole('heading', { name: '見本の設定ファイルはこの形でよいですか？' }).closest('section') as HTMLElement))
+    fireEvent.click(question.getByRole('radio', { name: /変えたい/ }))
+    fireEvent.click(question.getByRole('button', { name: '保存' }))
+
+    // Nobody presses a button to read again: the answer written here is what changed what waits.
+    await waitFor(async () => expect(await title()).toBe('下の 1 件を、AI-DLC に伝えてください。'))
+    expect(screen.getByRole('article', { name: '「要件の整理」の質問に答え終えた' })).toBe(card)
+    expect(asked('/apps/aidlc-board/api/approvals?')).toBe(2)
+    expect([asked('/apps/aidlc-board/api/progress?'), asked('/apps/aidlc-board/api/questions?'), asked('/apps/aidlc-board/api/questions/file?')]).toEqual([1, 1, 1]) // only what waits is read again
+
+    // Where the last answer was written, far from the top of the page, the next thing is said too, with the way to it.
+    const next = within(questions()).getByText('質問に全部答えました。AI-DLC は、伝えられるまで答えを読みません。')
+    expect(next).toBeTruthy()
+    fireEvent.click(within(questions()).getByRole('button', { name: '伝えるところへ' }))
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'あなたを待っているもの' }))
+  })
+
+  it('are counted on their tab in words every reader says, which are not part of the tab\'s name', async () => {
+    page()
+    const tab = await screen.findByRole('tab', { name: '質問' })
+    await waitFor(() => expect(tab.getAttribute('aria-describedby')).toBeTruthy())
+    const words = document.getElementById(tab.getAttribute('aria-describedby') as string) as HTMLElement
+    expect(words.textContent).toBe('未回答 2 件')
+    expect(words.closest('[role="tablist"]')).toBeNull() // a list of tabs holds tabs only
+    expect(tab.textContent).toBe('質問2')
+  })
+})
+
+describe('an answer sent from a card, on the page', () => {
+  const title = async () => within(await guide()).getByRole('heading').textContent
+  /** Approve the stage that waits, and send the message. */
+  const approve = async () => {
+    const card = await screen.findByRole('article', { name: '「要件の整理」の承認' })
+    fireEvent.click(within(card).getByRole('button', { name: '承認する' }))
+    fireEvent.click(await within(card).findByRole('button', { name: 'チャットへ送る' }))
+    return card
+  }
+
+  it('is said to be with AI-DLC at once: the line does not go on asking for the answer just given', async () => {
+    page()
+    await waitFor(async () => expect(await title()).toBe('下の 1 件に答えてください。'))
+    const card = await approve()
+    await waitFor(async () => expect(await title()).toBe('送りました。今は、AI-DLC が読んでいます。'))
+    expect(mark(await guide())).toBe('AI-DLC の番')
+    expect(sends).toHaveLength(1)
+    expect(card.isConnected).toBe(true) // the records say it waits until AI-DLC has read the answer
+  })
+
+  it('is not said to be with AI-DLC where nothing proves that it left', async () => {
+    hostSessions.answer = () => ({ status: 'unknown' })
+    page()
+    const card = await approve()
+    expect((await within(card).findByRole('alert')).textContent).toContain('送れたかどうかが分かりません。')
+    expect(await title()).toBe('下の 1 件に答えてください。')
+    expect(mark(await guide())).toBe('あなたの番')
   })
 })
 

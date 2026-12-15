@@ -173,7 +173,7 @@ export interface AskedApproval {
   summary: string
 }
 
-/** Every question of the stage's question file has its answer, and AI-DLC has yet to be told so. */
+/** The stage's question file, whose answers AI-DLC has yet to take up: some are still to be written, or all are written and AI-DLC has yet to be told so. */
 export interface AnswersApproval {
   kind: 'answers'
   phase: string
@@ -183,6 +183,8 @@ export interface AnswersApproval {
   path: string
   /** How many questions the file has. */
   total: number
+  /** How many of the file's entries still lack an answer. At none, the person tells AI-DLC that the answers are written. */
+  open: number
 }
 
 /** A question of AI-DLC's own whose words are in no file: only the chat shows it. */

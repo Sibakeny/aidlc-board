@@ -88,7 +88,9 @@ function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result
 }
 
 const section = () => screen.findByRole('region', { name: 'あなたを待っているもの' })
-const heading = () => screen.getByRole('region', { name: 'あなたを待っているもの' }).querySelector('.ab-progress-title')?.textContent
+/** The name over the cards, which holds no number, and how many cards are under it. */
+const heading = () => screen.getByRole('region', { name: 'あなたを待っているもの' }).querySelector('.ab-section-name')?.textContent
+const cards = () => screen.queryAllByRole('article').length
 const gateCard = () => screen.findByRole('article', { name: '「要件の整理」の承認' })
 const planCard = () => screen.findByRole('article', { name: 'コードの計画の承認' })
 /** The part of the page for what waits, when it is drawn: with nothing that waits it is not. */
@@ -255,7 +257,7 @@ describe('what waits for the person', () => {
   it('shows a stage whose gate is open in the page\'s words, and asks nothing of the chats yet', async () => {
     const { approvals, list, send } = view()
     const card = await gateCard()
-    expect(heading()).toBe('あなたを待っているものが 1 件あります')
+    expect([heading(), cards()]).toEqual(['あなたを待っているもの', 1]) // how many wait is said by the line at the top of the page
     expect(card.querySelector('[data-variant="warn"]')?.textContent).toBe('承認待ち')
     expect(within(card).getByText('requirements-analysis')).toBeTruthy()
     expect(within(card).getByRole('heading').textContent).toBe('「要件の整理」ができました。読んで、承認するか、直しを頼んでください。')
@@ -281,7 +283,7 @@ describe('what waits for the person', () => {
   it('shows AI-DLC\'s code plan question as it is written, with its choices as buttons', async () => {
     view({ reads: [APPROVALS_WITH_PLAN] })
     const card = await planCard()
-    expect(heading()).toBe('あなたを待っているものが 2 件あります')
+    expect(cards()).toBe(2)
     expect(card.querySelector('.ab-answer')?.textContent).toBe(PLAN.question)
     expect(within(card).getByText('code-generation')).toBeTruthy()
     expect(within(card).getByText('ユニット u1-booking')).toBeTruthy()
@@ -347,7 +349,7 @@ describe('what waits for the person', () => {
     expect(approvals).toHaveBeenCalledTimes(1)
 
     again(1)
-    await waitFor(() => expect(heading()).toBe('あなたを待っているものが 1 件あります'))
+    await waitFor(() => expect(cards()).toBe(1))
     expect(screen.queryByRole('article', { name: '「要件の整理」の承認' })).toBeNull()
     expect(within(await planCard()).queryByRole('form')).toBeNull() // the answer to the gate went with the gate: it is not the plan's
     expect(screen.queryByRole('textbox')).toBeNull()
@@ -399,9 +401,9 @@ describe('what waits for the person', () => {
     again(1)
     again(2)
     await act(async () => first.send(NONE))
-    expect(heading()).toBe('あなたを待っているものが 1 件あります') // what the earlier one said is not shown
+    expect(cards()).toBe(1) // what the earlier one said is not shown
     await act(async () => second.send(APPROVALS_WITH_PLAN))
-    expect(heading()).toBe('あなたを待っているものが 2 件あります')
+    expect(cards()).toBe(2)
   })
 
   it('drops an answer and a failure that come back after a newer reading', async () => {
@@ -456,7 +458,7 @@ describe('answering in the person\'s chat', () => {
     expect(send).not.toHaveBeenCalled() // nothing goes out until the person sends it
 
     fireEvent.click(sendButton(card))
-    await waitFor(() => expect(onAnswered.mock.calls).toEqual([['a']])) // the page is told the chat, to show it
+    await waitFor(() => expect(onAnswered.mock.calls).toEqual([['a', 'sent']])) // the page is told the chat, to show it, and that the message left
     expect(send.mock.calls).toEqual([['a', APPROVE]])
     expect(list).toHaveBeenCalledTimes(2) // read again just before sending
     expect(answered.mock.calls).toEqual([[PROJECT, 'a']])
@@ -640,7 +642,7 @@ describe('answering in the person\'s chat', () => {
       expect(within(card).queryByRole('status')).toBeNull()
       expect(send).toHaveBeenCalledTimes(1)
       expect(answered.mock.calls).toEqual([[PROJECT, 'a']])
-      expect(onAnswered.mock.calls).toEqual([['a']]) // the chat to look at
+      expect(onAnswered.mock.calls).toEqual([['a', 'unsure']]) // the chat to look at, and that nothing proves the message left
       cleanup()
     }
   })

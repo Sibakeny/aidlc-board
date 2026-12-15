@@ -59,11 +59,6 @@ function standing(stage: Stage, held = false): [Variant, string] {
   }
 }
 
-/** Whether the stage the file is on waits for the person's approval. */
-function gated(work: Progress): boolean {
-  return work.stages.some((stage) => stage.name === work.current.stage && stage.state === 'awaiting-approval')
-}
-
 /** The stages Construction takes one unit at a time through, while the work is in them. */
 function walk(work: Progress): Progress['walk'] {
   return over(work) ? null : work.walk
@@ -350,14 +345,6 @@ export function ProgressView({ project, board, again = 0, onFound }: Props) {
           {sentence}
           {after ? ' ' : null}
           {after ? <span data-next>次は「{stageName(after)}」です。</span> : null}
-        </p>
-      ) : null}
-      {/* Work set aside looks like work that stopped by itself: the page says it was put aside, that nothing is lost, and how to go on. */}
-      {parked(work) ? (
-        <p className="ab-notice" data-parked>
-          この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。
-          {/* An answer at an open gate moves the work on, and AI-DLC then takes the mark for a stale one: the one next step is the answer. */}
-          {gated(work) ? '「あなたを待っているもの」で承認するか直しを頼むと、そこから続きます。' : '続けるときは、「対話」で「AI-DLC の続きをお願いします」と頼んでください。'}
         </p>
       ) : null}
       {/* Taken one unit at a time, the unit is named in the sentence and the row; asked about a stage, the file's unit is only named here. */}

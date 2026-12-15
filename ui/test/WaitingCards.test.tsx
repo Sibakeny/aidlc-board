@@ -18,6 +18,7 @@ const ONE = WAITING.one.approvals[0] as AskedApproval
 const BATCH = WAITING.batch.approvals[0] as AskedApproval
 const SUMMARY = WAITING.summary.approvals[0] as AskedApproval
 const ANSWERS = WAITING.answers.approvals[0] as AnswersApproval
+const OPEN = WAITING.open.approvals[0] as AnswersApproval
 const CHAT = WAITING.chat.approvals[0] as ChatApproval
 const BY_FILE = "質問への答え方: I'll edit the file（質問ファイルに直接書いて答えます）。"
 const LOOKS = '「要件の整理（requirements-analysis）」の答えのまとめ: Looks correct（この内容で作ってください）。'
@@ -159,7 +160,7 @@ describe('a question AI-DLC asked in the chat', () => {
     await waitFor(() => expect(send.mock.calls).toEqual([['a', BY_FILE]]))
     // The next thing is not in the chat: the questions come to this page.
     expect((await within(found).findByRole('status')).textContent).toBe('答え方を送りました。AI-DLC が質問を書き終えたら、「質問」で答えます。')
-    expect(on.answered.mock.calls).toEqual([['a']])
+    expect(on.answered.mock.calls).toEqual([['a', 'sent']])
     expect(standing(found)).toEqual(['この画面で答える'])
   })
 
@@ -350,6 +351,40 @@ describe('a question AI-DLC asked in the chat', () => {
   })
 })
 
+describe('a question file with answers still to be written', () => {
+  it('says how many questions wait and leads to them, and offers no word to AI-DLC yet', async () => {
+    const { send, list, on } = view(WAITING.open)
+    const found = await card('「要件の整理」の質問')
+    expect([found.querySelector('[data-variant]')?.textContent, found.querySelector('[data-variant]')?.getAttribute('data-variant')]).toEqual(['答える番', 'warn'])
+    expect(within(found).getByRole('heading').textContent).toBe('「要件の整理」の質問が 1 件、答えを待っています。')
+    expect(found.textContent).toContain('全部に答えると、ここから AI-DLC に伝えられます。')
+    // The one button is the way to the questions: there is nothing to tell AI-DLC before they are answered.
+    expect(buttons(found)).toEqual(['質問を開く'])
+    expect(standing(found)).toEqual(['質問を開く'])
+    expect(replies(OPEN)).toEqual([]) // no word to send, whoever asks for the answers on offer
+    expect(approvalId(OPEN)).toBe(approvalId(ANSWERS)) // one thing that waits, at either step
+    press(found, '質問を開く')
+    expect(on.questions.mock.calls).toEqual([[OPEN.path]])
+    expect(list).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('counts the answers still to be written as the backend counts them', async () => {
+    view({ ...WAITING.open, approvals: [{ ...OPEN, open: 3 }] })
+    expect(within(await card('「要件の整理」の質問')).getByRole('heading').textContent).toBe('「要件の整理」の質問が 3 件、答えを待っています。')
+  })
+
+  it('is the same card as the one that tells AI-DLC, so it stays in its place when the last answer is written', async () => {
+    const drawn = view(WAITING.open)
+    const before = await card('「要件の整理」の質問')
+    drawn.approvals.mockResolvedValue(WAITING.answers)
+    drawn.again()
+    const after = await card('「要件の整理」の質問に答え終えた')
+    expect(after).toBe(before) // not taken away and drawn anew
+    expect(buttons(after)).toEqual(['答えを見直す', '答え終えたと伝える'])
+  })
+})
+
 describe('answers that are all written', () => {
   it('say what to do next, and tell AI-DLC when the person says so', async () => {
     const { send, on } = view(WAITING.answers)
@@ -367,7 +402,7 @@ describe('answers that are all written', () => {
     fireEvent.click(sendButton(found))
     await waitFor(() => expect(send.mock.calls).toEqual([['a', ANSWERS_WRITTEN]]))
     expect((await within(found).findByRole('status')).textContent).toBe('伝えました。AI-DLC が答えを読んで、続きを始めます。続きは「対話」に出ます。')
-    expect(on.answered.mock.calls).toEqual([['a']])
+    expect(on.answered.mock.calls).toEqual([['a', 'sent']])
   })
 
   it('name the way to answer first in a work whose log names none', async () => {
@@ -474,9 +509,9 @@ describe('what was read', () => {
     expect(failed.on.found).not.toHaveBeenCalled() // what was known before stays
   })
 
-  it('counts everything that waits, whatever its kind', async () => {
+  it('draws everything that waits, whatever its kind', async () => {
     view({ ...WAITING.one, approvals: [ONE, CHAT] })
     await card('AI-DLC からの問い')
-    expect(screen.getByRole('region', { name: 'あなたを待っているもの' }).querySelector('.ab-progress-title')?.textContent).toBe('あなたを待っているものが 2 件あります')
+    expect(within(screen.getByRole('region', { name: 'あなたを待っているもの' })).getAllByRole('article')).toHaveLength(2)
   })
 })

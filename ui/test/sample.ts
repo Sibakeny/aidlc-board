@@ -17,7 +17,7 @@ export const APPROVALS_WITH_PLAN = answers.approvals_with_plan as Approvals
  * answer written and has not heard (`answers`; `unsaid` is the same in a work whose log names no way to answer), and
  * asks something only the chat shows (`chat`).
  */
-export const WAITING = answers.waiting as Record<'way' | 'one' | 'batch' | 'summary' | 'answers' | 'unsaid' | 'chat', Approvals>
+export const WAITING = answers.waiting as Record<'way' | 'one' | 'batch' | 'summary' | 'open' | 'answers' | 'unsaid' | 'chat', Approvals>
 /** The documents of the newer piece of work, of the older one, and one document's text. `project` is added by the route. */
 export const DOCUMENTS = { project: '/work/demo', ...answers.documents } as DocumentList
 export const OLDER_DOCUMENTS = { project: '/work/demo', ...answers.older_documents } as DocumentList

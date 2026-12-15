@@ -11,7 +11,9 @@ next, is in [docs/spec.md](docs/spec.md).
   nothing to build yet), it is AI-DLC's move (a chat of the project is in a
   turn), or the work stands still, with a button that writes the message
   asking AI-DLC to go on. While AI-DLC works the page looks for the end of its
-  turn and then reads the records again by itself.
+  turn and then reads the records again by itself. While a stage's questions
+  lack answers the line says so, and the moment you write the last answer it
+  says to tell AI-DLC.
 - Pick a project. The page lists that project's AI-DLC question files
   (`aidlc/**/<stage>-questions.md`) and how many questions wait for an answer.
 - Each question is a card: pick an option (several where the question says
@@ -43,8 +45,8 @@ next, is in [docs/spec.md](docs/spec.md).
 - See what AI-DLC waits for you to do: approve a stage whose documents are
   ready, answer its question before it builds from a code plan, answer what it
   asked in the chat (how you want to answer, whether its summary of your
-  answers is right, a question of the stage), or tell it that every question
-  is answered. The card of the summary question shows the summary itself, and
+  answers is right, a question of the stage), answer the questions it wrote
+  for the stage, or tell it that every one of them is answered. The card of the summary question shows the summary itself, and
   the card of a stage opens that stage's document. Pick an answer, read the
   message the page wrote for you, change it if you like, and send it to your
   chat. AI-DLC reads it there as your reply. The app itself approves nothing.

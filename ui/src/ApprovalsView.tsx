@@ -1,7 +1,7 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
-import { approvalId, approvalTitle, byLetter, replies, together, togetherLine } from './approvals'
+import { approvalId, approvalTitle, byLetter, replies, together, togetherLine, type Answered } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
 import type { AnswersApproval, Approval, Approvals, AskedApproval, ChatApproval, GateApproval, PlanApproval, StageDocuments, Way } from './types'
@@ -23,7 +23,7 @@ interface Props {
   /** The person wants to see the chat. */
   onChat?: () => void
   /** An answer went to this chat, or may have: the page shows the chat. */
-  onAnswered: (key: string) => void
+  onAnswered: Answered
   /** What was read, each time it is read; null while nothing is known. */
   onFound?: (found: Approvals | null) => void
 }
@@ -261,8 +261,25 @@ function AskCard({ approval, first, way, project, chats, send, onQuestions, onCh
   )
 }
 
-/** Every question of the stage has its answer: AI-DLC is told, and goes on. */
+/** The stage's question file. While an answer is still to be written, the way to the questions; once every one has its answer, AI-DLC is told, and goes on. */
 function AnswersCard({ approval, first, way, project, chats, send, onQuestions, onAnswered }: CardProps & { approval: AnswersApproval }) {
+  if (approval.open > 0) {
+    return (
+      <Card approval={approval} first={first} badge={<Badge variant="warn">答える番</Badge>} ids={[approval.stage, approval.unit ? `ユニット ${approval.unit}` : '']}>
+        <h3 className="ab-title">
+          「{stageName(approval.stage)}」の質問が {approval.open} 件、答えを待っています。
+        </h3>
+        <p className="ab-muted">全部に答えると、ここから AI-DLC に伝えられます。</p>
+        {onQuestions ? (
+          <div className="ab-foot">
+            <Btn primary onClick={() => onQuestions(approval.path)}>
+              質問を開く
+            </Btn>
+          </div>
+        ) : null}
+      </Card>
+    )
+  }
   return (
     <Card approval={approval} first={first} badge={<Badge variant="warn">伝える番</Badge>} ids={[approval.stage, approval.unit ? `ユニット ${approval.unit}` : '']}>
       <h3 className="ab-title">
@@ -370,10 +387,10 @@ export function ApprovalsView({ project, board, chats, send, again, onDocuments,
   if (waiting.length === 0 && !problem) return null
 
   return (
-    <section className="ab-approvals" aria-label="あなたを待っているもの">
-      <div className="ab-progress-head">
-        <h3 className="ab-progress-title">{waiting.length ? `あなたを待っているものが ${waiting.length} 件あります` : 'あなたを待っているもの'}</h3>
-      </div>
+    // The section takes the focus when another part of the page sends the person here.
+    <section className="ab-approvals" aria-label="あなたを待っているもの" tabIndex={-1}>
+      {/* How many wait is said by the line above, once. */}
+      <h3 className="ab-section-name">あなたを待っているもの</h3>
       {problem ? (
         <p className="ab-notice" data-tone="error" role="alert">
           {found ? '待っているものを読み直せませんでした。前に読んだままです。' : '待っているものを読めませんでした。'}

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { inHand, nextStep, over, parked, type Known } from '../src/next'
-import type { Progress } from '../src/types'
-import { APPROVALS, APPROVALS_WITH_PLAN, PROGRESS, SETUP } from './sample'
+import type { AnswersApproval, Progress } from '../src/types'
+import { APPROVALS, APPROVALS_WITH_PLAN, PROGRESS, SETUP, WAITING } from './sample'
 
 const [NOW, OLDER] = PROGRESS
 const NONE = { ...APPROVALS, approvals: [] }
 const work = (changes: Partial<Progress>): Progress => ({ ...NOW, ...changes })
 const ended = work({ current: { ...NOW.current, status: 'Completed' } })
 /** What the page knows of a project with work in hand and nothing that waits, with some of it changed. */
-const known = (changes: Partial<Known> = {}): Known => ({ setup: SETUP.chosen, records: PROGRESS, waiting: NONE, running: null, ...changes })
+const known = (changes: Partial<Known> = {}): Known => ({ setup: SETUP.chosen, records: PROGRESS, waiting: NONE, running: null, told: false, ...changes })
 const said = (changes: Partial<Known> = {}) => {
   const next = nextStep(known(changes))
   return next && [next.turn, next.mark, next.title, next.leads]
@@ -37,6 +37,32 @@ describe('the next thing', () => {
     expect(said({ waiting: APPROVALS, running: true, records: null, setup: null })?.[1]).toBe('あなたの番')
   })
 
+  it('names the step the stage\'s question file is at, where that file is the one thing that waits', () => {
+    const open = WAITING.open.approvals[0] as AnswersApproval
+    expect(nextStep(known({ waiting: WAITING.open, running: false }))).toEqual({
+      turn: 'you',
+      mark: 'あなたの番',
+      title: '残りの質問 1 件に答えてください。',
+      detail: '下の「質問を開く」から答えられます。全部答えると、AI-DLC に伝えられます。',
+      leads: [],
+    })
+    // Not that AI-DLC stands still and may be asked to go on: it waits for these answers.
+    expect(said({ waiting: WAITING.open, running: false })?.[3]).toEqual([])
+    expect(said({ waiting: { ...WAITING.open, approvals: [{ ...open, open: 3 }] } })?.[2]).toBe('残りの質問 3 件に答えてください。')
+    expect(nextStep(known({ waiting: WAITING.answers }))).toEqual({ turn: 'you', mark: 'あなたの番', title: '下の 1 件を、AI-DLC に伝えてください。', detail: '伝えると、AI-DLC が答えを読んで、先へ進みます。', leads: [] })
+    // With something else beside it, the cards say which is which.
+    expect(said({ waiting: { ...WAITING.answers, approvals: [...WAITING.answers.approvals, ...APPROVALS.approvals] } })?.[2]).toBe('下の 2 件に、上から順に答えてください。')
+  })
+
+  it('is to wait once the page sent a message and its turn goes on, though what it answered still waits in the records', () => {
+    const reading = { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。今は、AI-DLC が読んでいます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
+    expect(nextStep(known({ waiting: APPROVALS, running: true, told: true }))).toEqual(reading)
+    expect(nextStep(known({ records: null, setup: null, running: true, told: true }))).toEqual(reading) // a new chat was begun: nothing is written yet
+    // Only while the turn is seen to go on.
+    expect(said({ waiting: APPROVALS, running: false, told: true })?.[1]).toBe('あなたの番')
+    expect(said({ waiting: APPROVALS, running: null, told: true })?.[1]).toBe('あなたの番')
+  })
+
   it('is to wait while a chat of the project is in a turn', () => {
     expect(nextStep(known({ running: true }))).toEqual({ turn: 'aidlc', mark: 'AI-DLC の番', title: '今は、AI-DLC が進めています。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] })
     // Also for work set aside: the person may have asked for it to go on, and AI-DLC has yet to take the mark away.
@@ -48,7 +74,7 @@ describe('the next thing', () => {
       turn: 'you',
       mark: '止まっています',
       title: 'AI-DLC は今、動いていません。',
-      detail: '「対話」で、AI-DLC が何か聞いていないかを見てください。聞いていなければ、続きを頼むと先へ進みます。',
+      detail: '「対話」で、何か聞かれていないかを見てください。聞かれていなければ、「続きを頼む」で先へ進みます。',
       leads: ['chat', 'continue'],
     })
   })
@@ -66,13 +92,13 @@ describe('the next thing', () => {
   })
 
   it('claims nothing about AI-DLC where the chats could not be read', () => {
-    expect(said({ running: null })).toEqual(['none', '待ちなし', '今、あなたを待っているものはありません。', ['chat']])
+    expect(said({ running: null })).toEqual(['none', '待つものなし', '今、あなたを待っているものはありません。', ['chat']])
   })
 
   it('is not said before the work is read, or without work before the set-up is', () => {
     expect(nextStep(known({ records: null }))).toBeNull()
     expect(nextStep(known({ records: [], setup: null }))).toBeNull()
-    expect(said({ records: PROGRESS, setup: null })?.[1]).toBe('待ちなし') // work in hand says enough
+    expect(said({ records: PROGRESS, setup: null })?.[1]).toBe('待つものなし') // work in hand says enough
   })
 
   it('is to get the tool, or to set AI-DLC up, where there is no work and no AI-DLC', () => {
@@ -83,8 +109,13 @@ describe('the next thing', () => {
 
   it('is to write what to build, where AI-DLC is set up and no work is in hand', () => {
     const start = '下の「作りたいもの」に書いて、「AI-DLC を始める」を押してください。'
-    expect(nextStep(known({ records: [], running: false }))).toEqual({ turn: 'you', mark: 'あなたの番', title: '作りたいものを書いて、AI-DLC を始めます。', detail: start, leads: [] })
-    expect(said({ records: [{ ...NOW, active: false }], running: null })?.[2]).toBe('作りたいものを書いて、AI-DLC を始めます。') // work AI-DLC is not on
+    const little = '1 つの文でかまいません。くわしいことは、あとで AI-DLC が質問します。'
+    // The line names the place; under it is what the line does not say.
+    expect(nextStep(known({ records: [], running: false }))).toEqual({ turn: 'you', mark: 'あなたの番', title: '下の「作りたいもの」に書いて、AI-DLC を始めます。', detail: little, leads: [] })
+    // No scope is chosen: the long box of settings does not have to be gone through first.
+    expect(nextStep(known({ records: [], setup: SETUP.fresh }))?.detail).toBe(`${little}スコープは、決めなくても始められます。`)
+    expect(nextStep(known({ records: [], setup: { ...SETUP.fresh, problems: ['flags'] } }))?.detail).toBe(little) // not read is not "not chosen"
+    expect(said({ records: [{ ...NOW, active: false }], running: null })?.[2]).toBe('下の「作りたいもの」に書いて、AI-DLC を始めます。') // work AI-DLC is not on
     expect(nextStep(known({ records: [ended, OLDER], running: false }))).toEqual({ turn: 'none', mark: '完了', title: 'この作業は終わりました。', detail: `次に作りたいものがあれば、${start}`, leads: [] })
   })
 

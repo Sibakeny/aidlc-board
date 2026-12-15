@@ -204,11 +204,13 @@ class ProjectApprovalsTest(unittest.TestCase):
         with SampleProject() as project:
             state = project.file(f"{RECORD}/aidlc-state.md")
             state.write_text(STATE.read_text(encoding="utf-8").replace("- [?] requirements-analysis", "- [-] requirements-analysis"), encoding="utf-8")
+            project.file().unlink()  # the questions of the stage in hand wait too: see ProjectWaitingTest
             self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "way": None, "approvals": []})
 
     def test_a_stage_in_any_other_state_does_not_wait(self):
         with SampleProject() as project:
             state = project.file(f"{RECORD}/aidlc-state.md")
+            project.file().unlink()  # the questions of the stage in hand wait too: see ProjectWaitingTest
             for box in ("-", "R", "x", "S", " "):
                 with self.subTest(box=box):
                     state.write_text(STATE.read_text(encoding="utf-8").replace("- [?] requirements-analysis", f"- [{box}] requirements-analysis"), encoding="utf-8")
@@ -338,7 +340,7 @@ def answered(at, details="すぐ送る", stage=STAGE, event="QUESTION_ANSWERED",
 
 WAY_ASKED = audit_row("DECISION_RECORDED", "02:00:01", Stage=STAGE, Decision="How would you like to answer the questions?", Options="Guide me,I'll edit the file,Chat", Question_Kind="answer-mode", Question_Type="answer-mode")
 ASK = {"kind": "ask", "type": "stage-question", "phase": "inception", "stage": STAGE, "unit": "", "question": "Q4: 通知はいつ送りますか", "choices": ["朝にまとめて", "すぐ送る", "Other"], "file": "", "asked": "2026-12-02T03:00:01Z", "more": 0, "summary": ""}
-ANSWERS = {"kind": "answers", "phase": "inception", "stage": STAGE, "unit": "", "path": QUESTIONS, "total": 3}
+ANSWERS = {"kind": "answers", "phase": "inception", "stage": STAGE, "unit": "", "path": QUESTIONS, "total": 3, "open": 0}
 
 
 class ProjectWaitingTest(unittest.TestCase):
@@ -366,7 +368,7 @@ class ProjectWaitingTest(unittest.TestCase):
                     self.assertEqual([one["kind"] for one in self.waiting(project)], kinds)
             project.box("-")
             project.log(started("03:00:00", "user-stories"), asked("03:00:01", stage="user-stories"))  # a stage the work is not on
-            self.assertEqual(self.waiting(project), [])
+            self.assertEqual(self.waiting(project), [{**ANSWERS, "open": 1}])  # its question is not shown: the question file of the stage in hand is what waits
 
     def test_a_stage_being_revised_reads_from_its_request_for_changes(self):
         with SampleProject() as project:
@@ -433,15 +435,26 @@ class ProjectWaitingTest(unittest.TestCase):
             (found,) = self.waiting(project)
             self.assertEqual((found["file"], found["summary"]), (QUESTIONS, ""))
 
-    def test_answers_all_written_wait_to_be_told(self):
+    def test_the_question_file_waits_for_its_answers_and_then_to_be_told(self):
         with SampleProject() as project:
             project.box("-")
             project.log(started("03:00:00"))
-            self.assertEqual(self.waiting(project), [])  # one question is still open in the file
+            before = project.snapshot()
+            self.assertEqual(self.waiting(project), [{**ANSWERS, "open": 1}])  # one question is still open in the file
+            self.assertEqual(project.snapshot(), before)
             project.answer_all()
             before = project.snapshot()
             self.assertEqual(self.waiting(project), [ANSWERS])
             self.assertEqual(project.snapshot(), before)
+
+    def test_every_entry_without_an_answer_is_counted(self):
+        with SampleProject() as project:
+            project.box("-")
+            text = project.file().read_text(encoding="utf-8")
+            self.assertEqual(text.count("[Answer]: C\n"), 1)
+            # A second question loses its answer.
+            project.file().write_text(text.replace("[Answer]: C\n", "[Answer]:\n"), encoding="utf-8")
+            self.assertEqual(self.waiting(project), [{**ANSWERS, "open": 2}])
 
     def test_they_do_not_while_something_else_is_the_next_thing(self):
         with SampleProject() as project:
@@ -492,11 +505,12 @@ class ProjectWaitingTest(unittest.TestCase):
                 project.file(relative).parent.mkdir(parents=True, exist_ok=True)
                 project.file(relative).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
             project.answer_all(of_stage)
-            self.assertEqual(self.waiting(project), [])  # the unit's own file has a question open
+            told = {"kind": "answers", "phase": "construction", "stage": UNIT_STAGE, "unit": "u1-booking", "path": of_unit, "total": 3, "open": 0}
+            self.assertEqual(self.waiting(project), [{**told, "open": 1}])  # the unit's own file has a question open
             project.answer_all(of_unit)
-            self.assertEqual(self.waiting(project), [{"kind": "answers", "phase": "construction", "stage": UNIT_STAGE, "unit": "u1-booking", "path": of_unit, "total": 3}])
+            self.assertEqual(self.waiting(project), [told])
             project.file(of_unit).unlink()
-            self.assertEqual(self.waiting(project), [{"kind": "answers", "phase": "construction", "stage": UNIT_STAGE, "unit": "", "path": of_stage, "total": 3}])
+            self.assertEqual(self.waiting(project), [{**told, "unit": "", "path": of_stage}])
 
     def test_a_question_of_aidlcs_own_is_told_by_its_type_after_the_rest(self):
         with SampleProject() as project:
@@ -543,6 +557,7 @@ class ProjectWaitingTest(unittest.TestCase):
     def test_a_log_folder_that_leads_out_of_the_records_is_not_read(self):
         with SampleProject() as project:
             project.box("-")
+            project.file().unlink()  # without its question file, only what the log asks could wait
             project.log(started("03:00:00"), asked("03:00:01"))
             self.assertEqual(self.waiting(project), [ASK])
             log = project.records / RECORD / "audit"
@@ -554,6 +569,7 @@ class ProjectWaitingTest(unittest.TestCase):
     def test_without_a_log_nothing_is_asked(self):
         with SampleProject() as project:
             project.box("-")
+            project.file().unlink()  # without its question file, only what the log asks could wait
             log = project.records / RECORD / "audit"
             (log / "machine-1.md").unlink()
             self.assertEqual(self.waiting(project), [])
@@ -565,6 +581,7 @@ class ProjectWaitingTest(unittest.TestCase):
     def test_of_a_long_file_the_end_is_read(self):
         with SampleProject() as project:
             project.box("-")
+            project.file().unlink()  # without its question file, only what the log asks could wait
             rows = [answered("02:59:00", "前の段階の答え", "practices-discovery"), started("03:00:00"), asked("03:00:01", "Q1: はじめの問い"), answered("03:00:02"), asked("03:00:03", "Q2: あとの問い")]
             project.log(*rows)
             size = lambda kept: len("".join(kept).encode("utf-8"))  # noqa: E731
@@ -649,7 +666,7 @@ class UnitWalkWaitingTest(unittest.TestCase):
             project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
             project.answer_all(of_unit)
             project.log(started("03:00:00", self.FD), audit_row("UNIT_COMPLETED", "03:00:05", Stage=self.FD, Unit="u2-admin"))
-            told = {"kind": "answers", "phase": "construction", "stage": self.NR, "unit": "u2-admin", "path": of_unit, "total": 3}
+            told = {"kind": "answers", "phase": "construction", "stage": self.NR, "unit": "u2-admin", "path": of_unit, "total": 3, "open": 0}
             self.walk(project, self.unit("u2-admin", self.NR))
             self.assertEqual(self.waiting(project), [told])
             # Between a unit's steps the file does not say whose answers they would be: nothing is said to wait.
@@ -751,9 +768,9 @@ class UnitWalkWaitingTest(unittest.TestCase):
             )
             redo = audit_row("GATE_REJECTED", "03:00:04", Stage=self.NR, Unit="u2-admin", Gate_Stages=self.NR, Reopen="redo")
             project.log(*first, redo)
-            self.assertEqual(self.waiting(project), [])  # the new questions are not answered yet
+            self.assertEqual([(one["kind"], one["open"]) for one in self.waiting(project)], [("answers", 1)])  # the new questions are not all answered yet
             project.answer_all(of_unit)
-            self.assertEqual([one["kind"] for one in self.waiting(project)], ["answers"])
+            self.assertEqual([(one["kind"], one["open"]) for one in self.waiting(project)], [("answers", 0)])
             # Before the step was begun again, it was over: there was nothing to tell.
             project.log(*first)
             self.assertEqual(self.waiting(project), [])
