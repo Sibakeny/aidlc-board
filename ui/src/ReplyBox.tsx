@@ -76,6 +76,7 @@ export function ReplyBox({ project, chats, send, name, options, before, quiet = 
   }
 
   // The box is as tall as its message, up to a limit: a long message written for the person is not left half out of sight.
+  // The page sets the height each time the message changes, so the box has no handle to drag: a height set by hand would be lost at the next letter.
   const box = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const element = box.current

@@ -353,7 +353,7 @@ export function ProgressView({ project, board, again = 0 }: Props) {
         <p className="ab-notice" data-parked>
           この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。
           {/* An answer at an open gate moves the work on, and AI-DLC then takes the mark for a stale one: the one next step is the answer. */}
-          {gated(work) ? '承認するか直しを頼むと、そこから続きます。' : '続けるときは、「対話」で「AI-DLC の続きをお願いします」と頼んでください。'}
+          {gated(work) ? '「あなたを待っているもの」で承認するか直しを頼むと、そこから続きます。' : '続けるときは、「対話」で「AI-DLC の続きをお願いします」と頼んでください。'}
         </p>
       ) : null}
       {/* Taken one unit at a time, the unit is named in the sentence and the row; asked about a stage, the file's unit is only named here. */}

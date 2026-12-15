@@ -247,14 +247,27 @@ def approves_together(log: list[Row], stage: str) -> list[str]:
     return []
 
 
-def sent_back(log: list[Row], stage: str, unit: str) -> bool:
-    """Whether the unit's step at the stage was sent back for changes, and has not ended again since.
+REDO = "redo"  # the `Reopen` of a step the person asked to have done from scratch
+
+
+def _taken_again(row: Row, stage: str, unit: str) -> bool:
+    """Whether the row sends the unit through the stage again.
 
     AI-DLC logs a rejection that names the unit (`GATE_REJECTED` with `Unit`)
     when a person asks for changes at the unit's checkpoint, and when one
     unit's step is opened again: `Gate Stages` lists the stages the unit takes
-    again, `Stage` one of them. No file changes then, so the question file
-    still holds the answers AI-DLC took up the first time.
+    again, `Stage` one of them.
+    """
+    return bool(unit) and row.event == REJECTED and row.get("Unit") == unit and stage in {row.stage, *options(row.get("Gate Stages"))}
+
+
+def sent_back(log: list[Row], stage: str, unit: str) -> bool:
+    """Whether the unit's step at the stage was sent back for changes, and has not ended again since.
+
+    AI-DLC changes no file then, and does not ask again what is answered: the
+    question file still holds the answers it took up the first time. A step
+    the person asked to have done from scratch (`Reopen: redo`) is not one
+    sent back: its questions are asked afresh (see `heard`).
     """
     if not unit:
         return False
@@ -263,8 +276,8 @@ def sent_back(log: list[Row], stage: str, unit: str) -> bool:
             continue
         if row.event == UNIT_DONE and row.stage == stage:
             return False
-        if row.event == REJECTED and stage in {row.stage, *options(row.get("Gate Stages"))}:
-            return True
+        if _taken_again(row, stage, unit):
+            return row.get("Reopen") != REDO
     return False
 
 
@@ -287,12 +300,16 @@ def heard(log: list[Row], stage: str, unit: str = "", walking: bool = False) -> 
     AI-DLC logs no start of such a stage for the unit: its turn at the stage
     is counted from the end of the step before it (`UNIT_COMPLETED`, of any
     unit: one is in work at a time), or from the last start of any stage
-    when no step has ended since.
+    when no step has ended since. A step of the unit done from scratch at
+    the person's word (`Reopen: redo`) begins with that row: its questions
+    are asked afresh, and the answers to them are still to be told.
     """
     relevant = [row for row in log if row.event in PAIRING or row.event == STARTED or (walking and row.event == UNIT_DONE)]
 
     def begins(row: Row) -> bool:
         if row.event == UNIT_DONE:
+            return True
+        if walking and _taken_again(row, stage, unit) and row.get("Reopen") == REDO:
             return True
         return row.event == STARTED and not _alone(row) and (walking or row.stage == stage)
 
