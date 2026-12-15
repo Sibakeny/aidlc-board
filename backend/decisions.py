@@ -247,6 +247,27 @@ def approves_together(log: list[Row], stage: str) -> list[str]:
     return []
 
 
+def sent_back(log: list[Row], stage: str, unit: str) -> bool:
+    """Whether the unit's step at the stage was sent back for changes, and has not ended again since.
+
+    AI-DLC logs a rejection that names the unit (`GATE_REJECTED` with `Unit`)
+    when a person asks for changes at the unit's checkpoint, and when one
+    unit's step is opened again: `Gate Stages` lists the stages the unit takes
+    again, `Stage` one of them. No file changes then, so the question file
+    still holds the answers AI-DLC took up the first time.
+    """
+    if not unit:
+        return False
+    for row in reversed(log):
+        if row.get("Unit") != unit:
+            continue
+        if row.event == UNIT_DONE and row.stage == stage:
+            return False
+        if row.event == REJECTED and stage in {row.stage, *options(row.get("Gate Stages"))}:
+            return True
+    return False
+
+
 def heard(log: list[Row], stage: str, unit: str = "", walking: bool = False) -> bool:
     """Whether AI-DLC took up the stage's answers since the stage last began, so that nobody has to tell it they are written.
 

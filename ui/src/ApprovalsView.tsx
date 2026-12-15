@@ -1,7 +1,7 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
-import { approvalId, approvalTitle, byLetter, replies, together } from './approvals'
+import { approvalId, approvalTitle, byLetter, replies, together, togetherLine } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
 import type { AnswersApproval, Approval, Approvals, AskedApproval, ChatApproval, GateApproval, PlanApproval, StageDocuments, Way } from './types'
@@ -103,15 +103,15 @@ function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAn
   // The stages one approval answers together, when AI-DLC says there are several.
   const all = gate ? together(approval) : []
   return (
-    <Card approval={approval} first={first} badge={<Badge variant="warn">承認待ち</Badge>} ids={[...(all.length > 0 ? all : [approval.stage]), ...units.map((unit) => `ユニット ${unit}`)]}>
+    <Card approval={approval} first={first} badge={<Badge variant="warn">承認待ち</Badge>} ids={[...(all.length > 0 ? [all[0], `ほか ${all.length - 1}`] : [approval.stage]), ...units.map((unit) => `ユニット ${unit}`)]}>
       {all.length > 0 ? (
         <>
           <h3 className="ab-title">
             「{stageName(approval.stage)}」など {all.length} つの段階ができました。読んで、まとめて承認するか、直しを頼んでください。
           </h3>
-          {/* AI-DLC takes one answer for these stages: the person sees what the answer covers before giving it. */}
+          {/* AI-DLC takes one answer for these stages: the person sees what the answer covers before giving it. Their names are here, so the row above names only the first. */}
           <p className="ab-muted" data-together>
-            1 つの答えが、次の段階ぜんぶへの答えになります: {all.map((stage) => `「${stageName(stage)}」`).join('')}
+            {togetherLine(all)}
           </p>
         </>
       ) : gate ? (

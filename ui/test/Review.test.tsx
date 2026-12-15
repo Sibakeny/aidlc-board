@@ -95,11 +95,19 @@ describe('the documents of a stage that waits for approval', () => {
     await reading(called('code-summary'))
     const answer = await box()
     expect(answer.querySelector('.ab-title')?.textContent).toBe('「機能の設計」など 2 つの段階は、まとめてあなたの承認を待っています。読み終えたら、ここで答えられます。')
-    expect(answer.querySelector('[data-together]')?.textContent).toBe('1 つの答えが、次の段階ぜんぶへの答えになります: 「機能の設計」「コードを書く」')
+    expect(answer.querySelector('[data-together]')?.textContent).toBe('承認も直しの頼みも、この 2 つの段階にまとめて効きます: 「機能の設計」「コードを書く」')
     expect(within(answer).getByText(/承認は、これらの段階の文書ぜんぶへの答えです。/)).toBeTruthy()
     expect([...answer.querySelectorAll('.ab-link')].map((one) => one.textContent)).toHaveLength(2) // the two units' documents of the other stage
     fireEvent.click(within(answer).getByRole('button', { name: '承認する' }))
     await waitFor(() => expect(words(answer).value).toBe('「機能の設計（functional-design）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。'))
+    // A change asked for under a document names the document's stage and unit: AI-DLC takes that unit through that stage again.
+    fireEvent.click(within(answer).getByRole('button', { name: '直しを頼む' }))
+    await waitFor(() =>
+      expect(words(answer).value).toBe(
+        '「機能の設計（functional-design）」、「コードを書く（code-generation）」に直しをお願いします（Request Changes）。\n\n「コードを書く（code-generation）」（ユニット u1-booking）の文書「コードのまとめ」（code-summary.md）について:\n',
+      ),
+    )
+    expect(within(answer).getByText('何を直してほしいかを、文に書き足してください。')).toBeTruthy()
   })
 
   it('names only so many of the other documents under the open one', async () => {
@@ -109,6 +117,8 @@ describe('the documents of a stage that waits for approval', () => {
     const answer = await box()
     expect(answer.querySelectorAll('.ab-link')).toHaveLength(8)
     expect(answer.querySelector('[data-more]')?.textContent).toBe('ほか 4 件は、一覧にあります。')
+    // A mark between two names tells them apart: a title may hold spaces.
+    expect(answer.querySelector('.ab-link')?.closest('p')?.textContent).toContain('Note 0・Note 1・Note 2')
   })
 
   it('are not marked in another piece of work, or where nothing is known to wait', async () => {

@@ -1,7 +1,7 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { failure, type Board } from './api'
-import { approvalTitle, replies, together } from './approvals'
+import { approvalTitle, replies, staged, together, togetherLine } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
 import type { DocumentFile, DocumentList, DocumentText, GateApproval, StageDocuments } from './types'
@@ -353,8 +353,10 @@ function ReviewBox({ project, gate, review, text, others, onOpen }: { project: s
   const called = text.title || text.name
   // One approval of several stages: AI-DLC takes the answer for all of them.
   const all = together(gate)
-  // A request for changes made here begins with the document it is about.
-  const options = replies(gate).map((one) => (one.wordsNeeded ? { ...one, words: `${one.words}文書「${called}」（${text.name}.md）について:\n` } : one))
+  // A request for changes made here begins with the document it is about. At an approval of several stages it names the document's stage and unit too:
+  // AI-DLC takes that unit through that stage again, and the person has already said which (so the hint that asks for it is left out).
+  const about = `文書「${called}」（${text.name}.md）について:\n`
+  const options = replies(gate).map(({ hint: _hint, ...one }) => (one.wordsNeeded ? { ...one, words: `${one.words}${all.length > 0 && text.stage ? `${staged(text.stage, text.unit)}の` : ''}${about}` } : one))
   return (
     <section className="ab-review" aria-label="この文書のレビュー">
       <h3 className="ab-title">
@@ -363,16 +365,20 @@ function ReviewBox({ project, gate, review, text, others, onOpen }: { project: s
       </h3>
       {all.length > 0 ? (
         <p className="ab-muted" data-together>
-          1 つの答えが、次の段階ぜんぶへの答えになります: {all.map((stage) => `「${stageName(stage)}」`).join('')}
+          {togetherLine(all)}
         </p>
       ) : null}
       {others.length > 0 ? (
         <p className="ab-muted">
           承認は、{all.length > 0 ? 'これらの段階' : 'この段階'}の文書ぜんぶへの答えです。ほかの文書:{' '}
-          {others.slice(0, MAX_OTHERS).map((file) => (
-            <button key={file.path} type="button" className="ab-link" onClick={() => onOpen(file.path)}>
-              {file.title || file.name}
-            </button>
+          {others.slice(0, MAX_OTHERS).map((file, index) => (
+            <span key={file.path}>
+              {/* A title may hold spaces: a mark between two names tells them apart. */}
+              {index > 0 ? '・' : null}
+              <button type="button" className="ab-link" onClick={() => onOpen(file.path)}>
+                {file.title || file.name}
+              </button>
+            </span>
           ))}
           {others.length > MAX_OTHERS ? <span data-more>ほか {others.length - MAX_OTHERS} 件は、一覧にあります。</span> : null}
         </p>

@@ -184,6 +184,42 @@ class UnitWalkTest(unittest.TestCase):
         self.assertTrue(decisions.heard(rows, NR))
 
 
+class SentBackTest(unittest.TestCase):
+    """A unit's step that was sent back for changes: AI-DLC logs a rejection that names the unit and the stages it takes again."""
+
+    def rejected(self, at, unit, stage, stages="", **more):
+        return audit_row("GATE_REJECTED", at, Stage=stage, Unit=unit, **({"Gate_Stages": stages} if stages else {}), **more)
+
+    def sent_back(self, rows, stage, unit="gamma"):
+        return decisions.sent_back(read(*rows), stage, unit)
+
+    def test_a_step_opened_again_is_sent_back_until_it_ends_again(self):
+        done = unit_row("UNIT_COMPLETED", "03:00:01", CG, "gamma")
+        again = self.rejected("03:00:02", "gamma", CG, CG, Reopen="change")
+        self.assertFalse(self.sent_back([done], CG))
+        self.assertTrue(self.sent_back([done, again], CG))
+        self.assertFalse(self.sent_back([done, again, unit_row("UNIT_COMPLETED", "03:00:03", CG, "gamma")], CG))
+
+    def test_a_rejection_at_the_units_checkpoint_sends_back_every_stage_it_lists(self):
+        rows = [unit_row("UNIT_COMPLETED", "03:00:01", FD, "gamma"), unit_row("UNIT_COMPLETED", "03:00:02", CG, "gamma"), self.rejected("03:00:03", "gamma", CG, f"{FD}, {NR}, {CG}", Checkpoint="construction-unit")]
+        for stage in (FD, NR, CG):
+            self.assertTrue(self.sent_back(rows, stage), stage)
+        self.assertFalse(self.sent_back(rows, "nfr-design"))
+        # The stage done again is no longer one sent back; the others still are.
+        rows.append(unit_row("UNIT_COMPLETED", "03:00:04", FD, "gamma"))
+        self.assertFalse(self.sent_back(rows, FD))
+        self.assertTrue(self.sent_back(rows, CG))
+
+    def test_a_row_that_lists_no_stages_sends_back_the_stage_it_names(self):
+        self.assertTrue(self.sent_back([self.rejected("03:00:01", "gamma", CG)], CG))
+        self.assertFalse(self.sent_back([self.rejected("03:00:01", "gamma", CG)], FD))
+
+    def test_another_units_rejection_and_one_that_names_no_unit_do_not_count(self):
+        self.assertFalse(self.sent_back([self.rejected("03:00:01", "beta", CG, CG)], CG))
+        self.assertFalse(self.sent_back([audit_row("GATE_REJECTED", "03:00:01", Stage=CG)], CG))
+        self.assertFalse(self.sent_back([audit_row("GATE_REJECTED", "03:00:01", Stage=CG)], CG, unit=""))
+
+
 class ApprovesTogetherTest(unittest.TestCase):
     """One approval may cover several stages: the row that says the first of them waits lists them."""
 

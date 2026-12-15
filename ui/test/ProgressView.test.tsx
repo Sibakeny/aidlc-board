@@ -136,7 +136,8 @@ describe('work that was set aside', () => {
   it('says that it is set aside, that nothing is lost, and how to go on', async () => {
     view([work({ parked: true })])
     const shown = await section()
-    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。続けるときは、「対話」で AI-DLC に続きを頼みます。')
+    // The sample's stage waits for approval: the answer to that is the one next step, and it moves the work on.
+    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。承認するか直しを頼むと、そこから続きます。')
     // Nothing is said to be going on: not in the sentence, the row of steps or the list.
     expect(shown.querySelector('[data-now]')?.textContent).toMatch(/^今は「要件の整理」/)
     expect(shown.querySelector('[data-now]')?.textContent).not.toContain('進めています')
@@ -149,6 +150,7 @@ describe('work that was set aside', () => {
     expect(shown.querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を止めています。 次は「ユーザーストーリー」です。')
     expect(badge(steps().find((step) => step.dataset.step === 'now') as HTMLElement).textContent).toBe('止めています')
     expect(badge(stage('requirements-analysis')).textContent).toBe('止めています')
+    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。続けるときは、「対話」で「AI-DLC の続きをお願いします」と頼んでください。')
   })
 
   it('says nothing of it for work that goes on, is over, or comes from a backend that does not tell', async () => {

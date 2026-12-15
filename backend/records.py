@@ -194,8 +194,9 @@ def approvals(project: str) -> dict:
     (`walk` in progress.py), the state file stays on the first of them: the
     question asked is then the one of whichever of those stages its row
     names, and the answers that are written are those of the stage the unit
-    is on, when the state file says which. A gate that one approval covers
-    several stages of lists them in `together`.
+    is on, when the state file says which; none while the unit's step is one
+    sent back for changes. A gate that one approval covers several stages of
+    lists them in `together`, and names no unit.
     """
     root = _record_root(project)
     work = next((record for record in _records(root) if record["active"]), None)
@@ -204,18 +205,16 @@ def approvals(project: str) -> dict:
     unit = work["unit"] or {"name": "", "stage": ""}
     log = _audit(root, work["folder"])
     by_name = {stage["name"]: stage for stage in work["stages"]}
-    waiting: list[dict] = [
-        {
-            "kind": "gate",
-            "phase": stage["phase"],
-            "stage": stage["name"],
-            "unit": unit["name"] if _same_stage(unit["stage"], stage["name"]) else "",
-            # Only stages of this work are named; a row that lists another is not taken at its word.
-            "together": [name for name in decisions.approves_together(log, stage["name"]) if name in by_name],
-        }
-        for stage in work["stages"]
-        if stage["state"] == "awaiting-approval"
-    ]
+    waiting: list[dict] = []
+    for stage in work["stages"]:
+        if stage["state"] != "awaiting-approval":
+            continue
+        # Only stages of this work are named; a row that lists another is not taken at its word. One stage alone is no approval of several.
+        together = [name for name in decisions.approves_together(log, stage["name"]) if name in by_name]
+        together = together if len(together) >= 2 else []
+        # One approval of several stages is of every unit's work at them, not of the unit the file names.
+        of_unit = unit["name"] if not together and _same_stage(unit["stage"], stage["name"]) else ""
+        waiting.append({"kind": "gate", "phase": stage["phase"], "stage": stage["name"], "unit": of_unit, "together": together})
     plan = _plan_question(root, work["folder"])
     if plan:
         phase = next((stage["phase"] for stage in work["stages"] if stage["name"] == PLAN_STAGE), "")
@@ -233,7 +232,8 @@ def approvals(project: str) -> dict:
             # Taken one unit at a time, the answers are those of the stage the unit is on; between a unit's steps the file names none.
             on = by_name.get(walk["stage"]) if walk else stage
             of_unit = unit["name"] if on and _same_stage(unit["stage"], on["name"]) else ""
-            if on and (of_unit or not walk):
+            # A unit's step sent back for changes is as a stage that is being put right: the answers in its file are those AI-DLC has already.
+            if on and (of_unit or not walk) and not (walk and decisions.sent_back(log, on["name"], of_unit)):
                 # Once AI-DLC took the answers up, it is working with them: there is nothing to tell it.
                 answers = None if decisions.heard(log, on["name"], of_unit, walking=bool(walk)) else _answers(root, work, on, of_unit)
                 if answers:

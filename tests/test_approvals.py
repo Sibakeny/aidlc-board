@@ -694,8 +694,47 @@ class UnitWalkWaitingTest(unittest.TestCase):
             # A name that is no stage of this work is not passed on.
             project.log(started("03:00:00", self.FD), waits("functional-design, nfr-requirements, <script>"))
             self.assertEqual(self.waiting(project), [{**gate, "together": [self.FD, self.NR]}])
+            # One stage of this work left: the approval is of that stage, as any gate's.
+            project.log(started("03:00:00", self.FD), waits("functional-design, <script>"))
+            self.assertEqual(self.waiting(project), [{**gate, "together": []}])
             project.log(started("03:00:00", self.FD), audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD))
             self.assertEqual(self.waiting(project), [{**gate, "together": []}])
+
+    def test_one_approval_of_several_stages_names_no_unit(self):
+        with SampleProject() as project:
+            # A file that still names a unit at the stage: the approval is of every unit's work, not of that unit's.
+            self.walk(project, self.unit("u3-reports", self.FD), first="?")
+            waits = audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD, Approves_Together="functional-design, nfr-requirements")
+            project.log(started("03:00:00", self.FD), waits)
+            (gate,) = self.waiting(project)
+            self.assertEqual((gate["unit"], gate["together"]), ("", [self.FD, self.NR]))
+            # The stage's own gate is the unit's, as before.
+            project.log(started("03:00:00", self.FD), audit_row("STAGE_AWAITING_APPROVAL", "03:00:09", Stage=self.FD))
+            (gate,) = self.waiting(project)
+            self.assertEqual((gate["unit"], gate["together"]), ("u3-reports", []))
+
+    def test_answers_of_a_step_sent_back_for_changes_do_not_wait(self):
+        with SampleProject() as project:
+            # The unit's question file, with the answers of its first time through the stage: opening the step again changes no file.
+            of_unit = f"{RECORD}/construction/u2-admin/{self.NR}/{self.NR}-questions.md"
+            project.file(of_unit).parent.mkdir(parents=True)
+            project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            project.answer_all(of_unit)
+            self.walk(project, self.unit("u2-admin", self.NR))
+            first = (
+                started("03:00:00", self.FD),
+                asked("03:00:01", stage=self.NR, Unit="u2-admin"),
+                answered("03:00:02", stage=self.NR, Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:03", Stage=self.NR, Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:04", Stage="code-generation", Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:05", Stage="code-generation", Unit="u3-reports"),
+            )
+            again = audit_row("GATE_REJECTED", "03:00:06", Stage=self.NR, Unit="u2-admin", Gate_Stages=f"{self.NR}, code-generation", Reopen="change")
+            project.log(*first, again)
+            self.assertEqual(self.waiting(project), [])
+            # A question AI-DLC asks while the unit takes the step again is shown all the same.
+            project.log(*first, again, asked("03:00:07", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual([one["kind"] for one in self.waiting(project)], ["ask"])
 
 
 if __name__ == "__main__":
