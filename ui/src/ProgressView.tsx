@@ -72,6 +72,78 @@ function now(work: Progress): string | null {
   }
 }
 
+/** The stage that comes after the one the work is on, as the state file names it. Nothing when it names none of the work's stages, or the work is over. */
+function next(work: Progress): string | null {
+  if (work.current.status === 'Completed' || work.current.status === 'Archived' || !work.current.stage) return null
+  const named = work.current.next
+  return named && named !== work.current.stage && work.stages.some((stage) => stage.name === named) ? named : null
+}
+
+/**
+ * The work as a row of steps, phase by phase: a mark for each stage that is counted, done ones ticked,
+ * and the stage the work is on written out, so where the work stands is seen at a glance.
+ * The names of the other stages are in the list under it.
+ */
+function Steps({ work }: { work: Progress }) {
+  const current = work.current.stage
+  // The stage the work is on is always a step, also one that is not counted (a setup stage, a plan that could not be read).
+  const steps = work.stages.filter((stage) => kind(stage) === 'run' || stage.name === current)
+  let counted = 0
+  const numbers = new Map(steps.map((stage) => [stage, kind(stage) === 'run' ? ++counted : 0]))
+  // The phases in the order of the stages, as in the list under this; a phase the state file lists and no stage is of comes after.
+  const names = [...new Set([...work.stages.map((stage) => stage.phase), ...work.phases.map((phase) => phase.name)])]
+  const phases = names.map((name) => ({ name, status: work.phases.find((phase) => phase.name === name)?.status ?? '' }))
+  if (phases.length === 0) return null
+  return (
+    <ol className="ab-steps" aria-label="フェーズ">
+      {phases.map((phase, index) => {
+        const own = steps.filter((stage) => stage.phase === phase.name)
+        const name = phaseName(phase.name) || 'そのほか'
+        return (
+          <li key={`${index}:${phase.name}`} className="ab-steps-phase" aria-current={phase.name === work.current.phase ? 'step' : undefined}>
+            <span className="ab-steps-head">
+              {name}
+              {PHASE_STATUS[phase.status] ? <Badge variant={PHASE_STATUS[phase.status][0]}>{PHASE_STATUS[phase.status][1]}</Badge> : null}
+            </span>
+            {own.length > 0 ? (
+              <ol className="ab-steps-track" aria-label={`${name}の段階`}>
+                {own.map((stage, place) => {
+                  const [variant, words] = standing(stage)
+                  const number = numbers.get(stage) || null
+                  const mark = stage.state === 'completed' ? '✓' : (number ?? '•')
+                  if (stage.name === current) {
+                    return (
+                      <li key={`${place}:${stage.name}`} className="ab-step" data-step="now" aria-current="step">
+                        <span className="ab-step-now">
+                          <span className="ab-step-dot" aria-hidden="true">
+                            {mark}
+                          </span>
+                          {stageName(stage.name)}
+                          <Badge variant={variant}>{words}</Badge>
+                        </span>
+                      </li>
+                    )
+                  }
+                  return (
+                    <li key={`${place}:${stage.name}`} className="ab-step" data-step={stage.state === 'completed' ? 'done' : 'todo'} title={`${stageName(stage.name)}（${words}）`}>
+                      <span className="ab-step-dot" aria-hidden="true">
+                        {mark}
+                      </span>
+                      <span className="ab-hidden">
+                        {stageName(stage.name)}（{words}）
+                      </span>
+                    </li>
+                  )
+                })}
+              </ol>
+            ) : null}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 /** How far the project's AI-DLC work has come: the stages it runs, the ones it leaves out, and the one it is on. */
 export function ProgressView({ project, board, again = 0 }: Props) {
   const [records, setRecords] = useState<Progress[] | null>(null)
@@ -132,6 +204,7 @@ export function ProgressView({ project, board, again = 0 }: Props) {
   const key = (record: Progress) => `${record.space}/${record.intent}`
   const work = records.find((record) => key(record) === picked) ?? records.find((record) => record.active) ?? records[0]
   const sentence = now(work)
+  const after = next(work)
   const phases = [...new Set(work.stages.map((stage) => stage.phase))]
   const of = (wanted: Kind) => work.stages.filter((stage) => kind(stage) === wanted).length
   const parts = [`やる ${work.counts.planned}`, `やらない ${of('left')}`]
@@ -167,18 +240,14 @@ export function ProgressView({ project, board, again = 0 }: Props) {
           段階の一覧を読めませんでした。
         </p>
       )}
-      {sentence ? <p data-now>{sentence}</p> : null}
-      {work.unit ? <p className="ab-muted">今のユニット: {work.unit.name}</p> : null}
-      {work.phases.length > 0 ? (
-        <ol className="ab-phases" aria-label="フェーズ">
-          {work.phases.map((phase, index) => (
-            <li key={`${index}:${phase.name}`} aria-current={phase.name === work.current.phase ? 'step' : undefined}>
-              {phaseName(phase.name)}
-              {PHASE_STATUS[phase.status] ? <Badge variant={PHASE_STATUS[phase.status][0]}>{PHASE_STATUS[phase.status][1]}</Badge> : null}
-            </li>
-          ))}
-        </ol>
+      {sentence ? (
+        <p data-now>
+          {sentence}
+          {after ? <span data-next>次は「{stageName(after)}」です。</span> : null}
+        </p>
       ) : null}
+      {work.unit ? <p className="ab-muted">今のユニット: {work.unit.name}</p> : null}
+      <Steps work={work} />
       {work.stages.length > 0 ? (
         <details className="ab-stages">
           <summary>段階の一覧（{parts.join('・')}）</summary>
