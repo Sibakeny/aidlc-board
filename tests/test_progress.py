@@ -217,10 +217,17 @@ class ReadTest(unittest.TestCase):
         # A stage skipped while the work ran is not one of them.
         skipped = ["- [-] functional-design — EXECUTE", "- [S] nfr-requirements — EXECUTE", "- [ ] code-generation — EXECUTE"]
         self.assertEqual(progress.read(state(construction=skipped))["walk"]["stages"], ["functional-design", "code-generation"])
+        # Nor is one that is done: work that came back to a later stage goes through that one only.
+        back = ["- [x] functional-design — EXECUTE", "- [x] nfr-requirements — EXECUTE", "- [-] code-generation — EXECUTE", "- [ ] build-and-test — EXECUTE"]
+        self.assertEqual(progress.read(state(current="code-generation", construction=back))["walk"], {"stages": ["code-generation"], "stage": ""})
+        self.assertIsNone(progress.read(state(current="functional-design", construction=back))["walk"])
+        # The stages wait for approval as a whole with the box of the first: they are still those stages.
+        asked = ["- [?] functional-design — EXECUTE", "- [ ] nfr-requirements — EXECUTE", "- [ ] code-generation — EXECUTE"]
+        self.assertEqual(progress.read(state(construction=asked))["walk"]["stages"], ["functional-design", "nfr-requirements", "code-generation"])
 
     def test_work_is_not_taken_one_unit_at_a_time_unless_the_file_says_so_and_the_work_is_in_those_stages(self):
-        def walk(current="functional-design", run="- **Construction Iteration**: unit-major\n", phase="CONSTRUCTION"):
-            text = f"## Runtime State\n{run}\n## Stage Progress\n### {phase} PHASE\n- [-] functional-design — EXECUTE\n- [ ] code-generation — EXECUTE\n- [ ] build-and-test — EXECUTE\n\n## Current Status\n- **Current Stage**: {current}\n"
+        def walk(current="functional-design", run="- **Construction Iteration**: unit-major\n", phase="CONSTRUCTION", units="- [x] units-generation — EXECUTE", status="Running"):
+            text = f"## Runtime State\n{run}\n## Stage Progress\n### INCEPTION PHASE\n{units}\n### {phase} PHASE\n- [-] functional-design — EXECUTE\n- [ ] code-generation — EXECUTE\n- [ ] build-and-test — EXECUTE\n\n## Current Status\n- **Current Stage**: {current}\n- **Status**: {status}\n"
             return progress.read(text)["walk"]
 
         self.assertEqual(walk(), {"stages": ["functional-design", "code-generation"], "stage": ""})
@@ -234,6 +241,13 @@ class ReadTest(unittest.TestCase):
             self.assertIsNone(walk(current=current), current)
         self.assertIsNone(walk(phase="INCEPTION"))
         self.assertIsNone(progress.read("")["walk"])
+        # Work that is over is in no stage.
+        for status in ("Completed", "Archived"):
+            self.assertIsNone(walk(status=status), status)
+        self.assertIsNotNone(walk(status="Parked"))
+        # Without units made, AI-DLC runs these stages one after the other.
+        for units in ("- [ ] units-generation — SKIP", "- [S] units-generation — EXECUTE", "- [ ] units-generation — EXECUTE", "- [-] units-generation — EXECUTE", ""):
+            self.assertIsNone(walk(units=units), units)
 
     def test_a_phase_status_that_is_not_one_of_the_four_is_not_passed_on(self):
         text = "## Phase Progress\n- **Ideation**: Verified\n- **Inception**: ACTIVE\n- **Construction**: Almost\n- **Operation**:\n"

@@ -143,7 +143,7 @@ describe('work taken one unit at a time', () => {
     const shown = await section()
     const own = steps(phases()[3])
     expect(own.map((step) => step.dataset.step)).toEqual(['now', 'todo', 'todo']) // five stages, one step; then the two after them
-    expect(own[0].textContent).toBe('•コードを書くu2-booking進行中')
+    expect(own[0].textContent).toBe('12-16コードを書くu2-booking進行中') // the five numbers the step stands for
     expect(own[0].getAttribute('aria-current')).toBe('step')
     expect(own.slice(1).map(mark)).toEqual(['17', '18']) // the numbers after them stay those of the list
     expect(steps().filter((step) => step.getAttribute('aria-current'))).toHaveLength(1)
@@ -169,23 +169,67 @@ describe('work taken one unit at a time', () => {
     const shown = await section()
     expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニット「u2-booking」の「品質の要件」を止めています。')
     const now = steps(phases()[3])[0]
-    expect([now.textContent, badge(now).dataset.variant]).toEqual(['•品質の要件u2-booking止めています', 'warn'])
+    expect([now.textContent, badge(now).dataset.variant]).toEqual(['12-16品質の要件u2-booking止めています', 'warn'])
   })
 
   it('claims no stage when the file names no unit, or a unit and no stage of those', async () => {
+    // Between a unit's steps the work may wait for a person at the unit's checkpoint: the page does not say that it is going on.
     const first = view([walking(null)])
     const shown = await section()
-    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階を進めています。')
-    expect(steps(phases()[3])[0].textContent).toBe('•ユニットごとの段階進行中')
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階の途中です。どのユニットのどこかは、この画面では分かりません。')
+    expect(steps(phases()[3])[0].textContent).toBe('12-16ユニットごとの段階進行中')
     expect(shown.querySelector('.ab-stage[aria-current]')).toBeNull()
     expect(shown.querySelector('[data-next]')).toBeNull()
     first.unmount()
 
     view([walking({ name: 'u2-booking', stage: 'Something Else', state: 'in-progress' }, '')])
     const again = await section()
-    expect(again.querySelector('[data-now]')?.textContent).toBe('今は、ユニットごとの段階を進めています。')
-    expect(steps(phases()[3])[0].textContent).toBe('•ユニットごとの段階進行中')
-    expect(again.textContent).toContain('今のユニット: u2-booking')
+    expect(again.querySelector('[data-now]')?.textContent).toBe('今は、ユニット「u2-booking」の、ユニットごとの段階の途中です。')
+    expect(steps(phases()[3])[0].textContent).toBe('12-16ユニットごとの段階u2-booking進行中')
+    expect(again.textContent).not.toContain('今のユニット') // the sentence names it
+  })
+
+  it('says that the stages wait for approval, or are put right, as a whole when the box of the first says so', async () => {
+    // Once every unit is through, AI-DLC may ask for one approval of all of them, on the first: no unit is in work then.
+    for (const [state, sentence, words] of [
+      ['awaiting-approval', '今は「機能の設計」など、ユニットごとの段階の承認を待っています。', '承認待ち'],
+      ['revising', '今は「機能の設計」など、ユニットごとの段階を直しています。', '直し中'],
+    ] as const) {
+      const waiting = walking(null)
+      const drawn = view([{ ...waiting, stages: waiting.stages.map((one) => (one.name === 'functional-design' ? { ...one, state } : one)) }])
+      const shown = await section()
+      expect(shown.querySelector('[data-now]')?.textContent).toBe(sentence)
+      const now = steps(phases()[3])[0]
+      expect([now.textContent, badge(now).dataset.variant]).toEqual([`12-16ユニットごとの段階${words}`, 'warn'])
+      // The list shows the box that asks, and marks it: the card under the progress names that stage.
+      expect([...shown.querySelectorAll('.ab-stage[aria-current="step"]')]).toEqual([stage('functional-design')])
+      expect(BLOCK.map((name) => badge(stage(name)).textContent)).toEqual([words, 'ユニットごと', 'ユニットごと', 'ユニットごと', 'ユニットごと'])
+      expect(shown.querySelector('[data-next]')).toBeNull()
+      drawn.unmount()
+    }
+  })
+
+  it('says in the list, once, that those stages are gone through by unit', async () => {
+    const first = view([walking({ name: 'u2-booking', stage: 'code-generation', state: 'in-progress' })])
+    const shown = await section()
+    const notes = [...shown.querySelectorAll('[data-by-unit]')]
+    expect(notes.map((note) => note.textContent)).toEqual(['番号 12-16 の段階は、ユニットごとに順に通ります。どのユニットが済んだかは、この画面では分かりません。'])
+    expect(groups(shown)[3].contains(notes[0])).toBe(true)
+    first.unmount()
+
+    view(PROGRESS)
+    expect((await section()).querySelector('[data-by-unit]')).toBeNull()
+  })
+
+  it('goes through one stage only when the work came back to it, the done ones staying done', async () => {
+    const back = stages.map((one): Stage => (BLOCK.includes(one.name) ? { ...one, state: one.name === 'code-generation' ? 'in-progress' : 'completed' } : one))
+    view([work({ stages: back, unit: null, walk: { stages: ['code-generation'], stage: '' }, current: { ...NOW.current, phase: 'construction', stage: 'code-generation', next: 'build-and-test' }, counts: { planned: 18, completed: done + 4 } })])
+    const shown = await section()
+    const own = steps(phases()[3])
+    expect(own.map((step) => step.dataset.step)).toEqual(['done', 'done', 'done', 'done', 'now', 'todo', 'todo'])
+    expect(own[4].textContent).toBe('16コードを書く進行中')
+    expect(shown.querySelector('[data-by-unit]')?.textContent).toBe('番号 16 の段階は、ユニットごとに通ります。どのユニットが済んだかは、この画面では分かりません。')
+    expect(badge(stage('functional-design')).textContent).toBe('済み')
   })
 
   it('draws the stages one by one again before and after them, and once the work is over', async () => {
@@ -199,6 +243,15 @@ describe('work taken one unit at a time', () => {
     expect(steps(phases()[3])).toHaveLength(7)
     expect(shown.querySelector('.ab-step[aria-current], .ab-stage[aria-current]')).toBeNull()
     expect(badge(stage('code-generation')).textContent).toBe('これから')
+  })
+
+  it('draws the stages one by one for an answer that says nothing about it', async () => {
+    const { walk: _none, ...older } = NOW
+    view([older as Progress])
+    const shown = await section()
+    expect(steps(phases()[3]).map(mark)).toEqual(['12', '13', '14', '15', '16', '17', '18'])
+    expect(shown.querySelector('[data-next]')?.textContent).toBe('次は「ユーザーストーリー」です。')
+    expect(shown.querySelector('[data-by-unit]')).toBeNull()
   })
 
   it('draws the names of the unit and its stage as text', async () => {
@@ -261,7 +314,7 @@ describe('how far the work has come', () => {
     expect(shown.textContent).toContain('やる段階 18 のうち 4 が済み')
     const bar = within(shown).getByRole('progressbar', { name: '済んだ段階' }) as HTMLProgressElement
     expect([bar.value, bar.max]).toEqual([4, 18])
-    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」の承認を待っています。次は「ユーザーストーリー」です。')
+    expect(shown.querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」の承認を待っています。 次は「ユーザーストーリー」です。')
     expect(within(shown).getByText('mvp').dataset.variant).toBe('muted')
     expect(shown.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-02T03:04:05Z')
     expect(screen.queryByRole('alert')).toBeNull()
@@ -341,12 +394,12 @@ describe('how far the work has come', () => {
 
   it('says a stage is being worked on, or being put right', async () => {
     const first = view([work({ stages: staged('requirements-analysis', { state: 'in-progress' }) })])
-    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を進めています。次は「ユーザーストーリー」です。')
+    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を進めています。 次は「ユーザーストーリー」です。')
     expect([badge(stage('requirements-analysis')).textContent, badge(stage('requirements-analysis')).dataset.variant]).toEqual(['進行中', 'aim'])
     first.unmount()
 
     view([work({ stages: staged('requirements-analysis', { state: 'revising' }) })])
-    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を直しています。次は「ユーザーストーリー」です。')
+    expect((await section()).querySelector('[data-now]')?.textContent).toBe('今は「要件の整理」を直しています。 次は「ユーザーストーリー」です。')
     expect([badge(stage('requirements-analysis')).textContent, badge(stage('requirements-analysis')).dataset.variant]).toEqual(['直し中', 'warn'])
   })
 
