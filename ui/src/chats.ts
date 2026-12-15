@@ -95,9 +95,10 @@ export function opening(wish: string, scope?: string | null): string {
 /**
  * The message that asks AI-DLC, in a chat that never ran it, to go on with the work in hand. AI-DLC then asks
  * again what it asked in an earlier chat and got no answer to. `--resume` is its own name for this. The message
+ * says that it is no new work, which AI-DLC may ask about words that come while work is in hand. It
  * is in words, not the command `/aidlc --resume`: the dashboard refuses some commands that a page sends.
  */
-export const RESUME = 'AI-DLC で、このプロジェクトの作業の続きをお願いします（--resume）。'
+export const RESUME = 'AI-DLC で、このプロジェクトの今の作業の続きをお願いします。新しい作業ではありません（--resume）。'
 
 /** A folder path without the slashes at its end, so `/work/demo/` and `/work/demo` are one folder. */
 function folder(path: string): string {

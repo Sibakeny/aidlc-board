@@ -7,7 +7,7 @@ import { MAX_REPLY_LENGTH, approvalId, approvalTitle, outcome, replies, saysMore
 import { chats, chatName, RESUME, type Begun, type Chat, type Send } from '../src/chats'
 import type { Approvals, GateApproval, PlanApproval } from '../src/types'
 import { embeds, hostSessions, launches, sends, setApi, setHostSessions } from './host'
-import { APPROVALS, APPROVALS_WITH_PLAN, FILE, FILES, PROGRESS, SETUP } from './sample'
+import { APPROVALS, APPROVALS_WITH_PLAN, FILE, FILES, PROGRESS, SETUP, WAITING } from './sample'
 
 afterEach(() => {
   cleanup()
@@ -698,7 +698,7 @@ describe('answering in the person\'s chat', () => {
       const { send, resume } = view({ lists: [[]] })
       const card = await asked()
       const said = (await form(card)).textContent
-      expect(said).toContain('このプロジェクトのチャットがありません。新しいチャットを開いて、AI-DLC に作業の続きを頼めます。AI-DLC がそこでもう一度聞いたら、ここから答えてください。')
+      expect(said).toContain('このプロジェクトのチャットがありません。先に新しいチャットを開いて、AI-DLC に作業の続きを頼みます。答えは、まだ送りません。AI-DLC がそこでもう一度聞いたら、ここから答えてください。')
       expect(said).toContain(`あなたの文として送る文: 「${RESUME}」`)
       expect(within(card).queryByRole('textbox')).toBeNull()
       expect(within(card).queryByRole('button', { name: 'チャットへ送る' })).toBeNull()
@@ -717,6 +717,16 @@ describe('answering in the person\'s chat', () => {
       expect(send).not.toHaveBeenCalled() // the approval itself went nowhere
       expect(within(card).getByRole('status').textContent).toBe('新しいチャットで、続きを頼みました。AI-DLC がもう一度聞いたら、ここから答えてください。')
       expect(within(card).queryByRole('form')).toBeNull()
+    })
+
+    it('says to tell AI-DLC once more where the answers are written and it may still wait for the word', async () => {
+      const { onAnswered } = view({ reads: [WAITING.answers], lists: [[]] })
+      const card = await screen.findByRole('article', { name: /に答え終えた$/ })
+      await asked('答え終えたと伝える', card)
+      expect((await form(card)).textContent).not.toContain('答えは、まだ送りません')
+      fireEvent.click(reopen(card))
+      await waitFor(() => expect(onAnswered).toHaveBeenCalledTimes(1))
+      expect(within(card).getByRole('status').textContent).toBe('新しいチャットで、続きを頼みました。AI-DLC が答えを読まずに待っていたら、もう一度ここから伝えてください。')
     })
 
     it('opens none where a chat has come meanwhile: the answer can go there', async () => {
@@ -742,7 +752,7 @@ describe('answering in the person\'s chat', () => {
 
     it('says so when nothing proves the words arrived, when the folder is not sure, and when no chat could be opened', async () => {
       for (const [resumed, text, told] of [
-        [{ key: 'new', how: 'unsure' }, '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。', [['new', 'unsure']]],
+        [{ key: 'new', how: 'unsure' }, '送れたかどうかが分かりません。「対話」で確かめてください。文が届いていなければ、そのチャットで「/aidlc --resume」と打ってください。', [['new', 'unsure']]],
         [{ key: 'new', how: 'draft' }, 'チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。', []],
         [refusal(500, 'server_error'), '新しいチャットを開けませんでした。バックエンドで問題が起きました。もう一度試してください。', []],
       ] as Array<[Begun | Error, string, unknown[]]>) {

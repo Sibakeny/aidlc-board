@@ -210,7 +210,7 @@ describe('setting AI-DLC up from the page', () => {
   it('says before the install what the tool writes beyond the plan', async () => {
     await planned({ plan: PLANS.ready })
     const beside = (setUp() as HTMLButtonElement).parentElement?.textContent
-    expect(beside).toContain('上の数には出ませんが、aidlc は自分用の写しも aidlc/active-memory/ に書きます。そこに同じ名前のファイルがあれば、置きかわります。')
+    expect(beside).toContain('上の数のほかに、AI-DLC の決まりの写しを aidlc/active-memory/ に置きます。そこに自分で置いた .md ファイルは、置きかわるか消えます。')
   })
 
   it('says so when a request is refused', async () => {

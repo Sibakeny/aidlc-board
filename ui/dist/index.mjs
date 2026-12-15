@@ -305,7 +305,7 @@ function J(e, t) {
 	let n = q(t);
 	return `AI-DLC を始めてください。${n ? `スコープは「${n}」で進めてください。` : ""}${w}\n\n作りたいもの:\n\n${e.trim()}`;
 }
-var Y = "AI-DLC で、このプロジェクトの作業の続きをお願いします（--resume）。";
+var Y = "AI-DLC で、このプロジェクトの今の作業の続きをお願いします。新しい作業ではありません（--resume）。";
 function X(e) {
 	return e.replace(/[\\/]+$/, "") || e;
 }
@@ -416,154 +416,154 @@ function ae(e, t, n) {
 	let r = (t) => t !== null && e.some((e) => e.key === t) ? t : null;
 	return r(t) ?? r(n) ?? e[0]?.key ?? null;
 }
-function Z({ project: e, chats: t, send: r, name: i, called: a, options: l, before: h, after: g, quiet: _ = !1, asksAgain: y = !0, sent: b, onAnswered: x }) {
-	let S = s(), [w, T] = d(null), [E, D] = d(""), [O, k] = d(null), [A, j] = d(null), [M, N] = d(null), [P, F] = d(!1), I = u(!1), L = u(!0);
+function Z({ project: e, chats: t, send: r, name: i, called: a, options: l, before: h, after: g, quiet: _ = !1, asksAgain: y = !0, resumed: b = "続きは「対話」に出ます。", sent: x, onAnswered: S }) {
+	let w = s(), [T, E] = d(null), [D, O] = d(""), [k, A] = d(null), [j, M] = d(null), [N, P] = d(null), [F, I] = d(!1), L = u(!1), R = u(!0);
 	o(() => () => {
-		L.current = !1;
+		R.current = !1;
 	}, []);
-	let R = async (n) => {
-		if (T(n), D(n.words), N(null), t && !I.current) {
-			I.current = !0, F(!0);
+	let z = async (n) => {
+		if (E(n), O(n.words), P(null), t && !L.current) {
+			L.current = !0, I(!0);
 			try {
-				let n = await W();
-				if (!L.current) return;
-				k(n), j((r) => ae(n, r, t.begun(e)));
+				let n = await G();
+				if (!R.current) return;
+				A(n), M((r) => ae(n, r, t.begun(e)));
 			} catch (e) {
-				L.current && N({
+				R.current && P({
 					tone: "error",
 					text: `チャットの一覧を読めませんでした。${v(e).message}`
 				});
 			} finally {
-				I.current = !1, L.current && F(!1);
+				L.current = !1, R.current && I(!1);
 			}
 		}
-	}, z = u(null);
+	}, B = u(null);
 	c(() => {
-		let e = z.current;
+		let e = B.current;
 		e && (e.style.height = "auto", e.scrollHeight > e.clientHeight && (e.style.height = `${Math.min(e.scrollHeight + 2, ie)}px`));
-	}, [E, O]);
-	let B = u(null);
+	}, [D, k]);
+	let V = u(null);
 	o(() => {
-		let e = z.current;
-		e && w && B.current !== w && (B.current = w, e.setSelectionRange(e.value.length, e.value.length), e.scrollTop = e.scrollHeight);
-	}, [w, O]);
-	let V = u(/* @__PURE__ */ new Set()), W = async () => (await t.list(e)).filter((e) => !V.current.has(e.key)), G = w !== null && E.trim() !== "" && (!w.wordsNeeded || H(E, w)), K = async (n) => {
-		if (n.preventDefault(), t && r && G && !I.current) {
-			I.current = !0, F(!0), N(null);
+		let e = B.current;
+		e && T && V.current !== T && (V.current = T, e.setSelectionRange(e.value.length, e.value.length), e.scrollTop = e.scrollHeight);
+	}, [T, k]);
+	let W = u(/* @__PURE__ */ new Set()), G = async () => (await t.list(e)).filter((e) => !W.current.has(e.key)), K = T !== null && D.trim() !== "" && (!T.wordsNeeded || H(D, T)), te = async (n) => {
+		if (n.preventDefault(), t && r && K && !L.current) {
+			L.current = !0, I(!0), P(null);
 			try {
-				let n = await W();
-				if (!L.current) return;
-				k(n);
-				let i = n.find((e) => e.key === A);
+				let n = await G();
+				if (!R.current) return;
+				A(n);
+				let i = n.find((e) => e.key === j);
 				if (!i) {
-					j(ae(n, null, t.begun(e))), N({
+					M(ae(n, null, t.begun(e))), P({
 						tone: "error",
 						text: "選んだチャットは、もうありません。送り先を確かめて、もう一度送ってください。"
 					});
 					return;
 				}
 				if (i.running) {
-					N({
+					P({
 						tone: "error",
 						text: "そのチャットは今動いています。止まってから、もう一度送ってください。"
 					});
 					return;
 				}
-				let a = await r(i.key, E.trim());
-				if (!L.current) return;
+				let a = await r(i.key, D.trim());
+				if (!R.current) return;
 				let o = U(a.status);
-				o === "refused" ? N({
+				o === "refused" ? P({
 					tone: "error",
 					text: `チャットが受け取りませんでした${a.reason ? `（${a.reason}）` : ""}。`
-				}) : o === "failed" ? N({
+				}) : o === "failed" ? P({
 					tone: "error",
 					text: "送れませんでした。もう一度試してください。"
-				}) : (t.answered(e, i.key), T(null), N(o === "sent" ? {
+				}) : (t.answered(e, i.key), E(null), P(o === "sent" ? {
 					tone: "ok",
-					text: b
+					text: x
 				} : {
 					tone: "error",
 					text: "送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。"
-				}), x(i.key, o));
+				}), S(i.key, o));
 			} catch (e) {
-				L.current && N({
+				R.current && P({
 					tone: "error",
 					text: `送れませんでした。${v(e).message}`
 				});
 			} finally {
-				I.current = !1, L.current && F(!1);
+				L.current = !1, R.current && I(!1);
 			}
 		}
-	}, te = async (n) => {
-		if (n.preventDefault(), t && !I.current) {
-			I.current = !0, F(!0), N(null);
+	}, q = async (n) => {
+		if (n.preventDefault(), t && !L.current) {
+			L.current = !0, I(!0), P(null);
 			try {
-				let n = await W();
-				if (!L.current) return;
+				let n = await G();
+				if (!R.current) return;
 				if (n.length > 0) {
-					k(n), j(ae(n, null, t.begun(e))), N({
+					A(n), M(ae(n, null, t.begun(e))), P({
 						tone: "error",
 						text: "このプロジェクトのチャットが見つかりました。送り先を確かめて、送ってください。"
 					});
 					return;
 				}
 				let r = await t.resume(e);
-				if (r.how === "unsent" && V.current.add(r.key), !L.current) return;
-				if (r.how === "unsent") N({
+				if (r.how === "unsent" && W.current.add(r.key), !R.current) return;
+				if (r.how === "unsent") P({
 					tone: "error",
 					text: `新しいチャットに文を送れませんでした${r.reason ? `（${r.reason}）` : ""}。空のチャットが 1 つ残りました。もう一度押すと、別のチャットで送ります。`
 				});
-				else if (r.how === "draft") N({
+				else if (r.how === "draft") P({
 					tone: "error",
 					text: "チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。"
 				});
 				else {
 					let e = r.how === "unsure" ? "unsure" : "sent";
-					T(null), N(e === "sent" ? {
+					E(null), P(e === "sent" ? {
 						tone: "ok",
-						text: `新しいチャットで、続きを頼みました。${y ? "AI-DLC がもう一度聞いたら、ここから答えてください。" : "続きは「対話」に出ます。"}`
+						text: `新しいチャットで、続きを頼みました。${y ? "AI-DLC がもう一度聞いたら、ここから答えてください。" : b}`
 					} : {
 						tone: "error",
-						text: "送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。"
-					}), x(r.key, e);
+						text: "送れたかどうかが分かりません。「対話」で確かめてください。文が届いていなければ、そのチャットで「/aidlc --resume」と打ってください。"
+					}), S(r.key, e);
 				}
 			} catch (e) {
-				L.current && N({
+				R.current && P({
 					tone: "error",
 					text: `新しいチャットを開けませんでした。${v(e).message}`
 				});
 			} finally {
-				I.current = !1, L.current && F(!1);
+				L.current = !1, R.current && I(!1);
 			}
 		}
-	}, q = t !== null && r !== void 0, J = O !== null && O.length === 0;
+	}, J = t !== null && r !== void 0, X = k !== null && k.length === 0;
 	return /* @__PURE__ */ m(f, { children: [
 		/* @__PURE__ */ m("div", {
 			className: "ab-foot",
 			children: [
 				h,
-				q ? l.map((e, t) => /* @__PURE__ */ p(n, {
+				J ? l.map((e, t) => /* @__PURE__ */ p(n, {
 					primary: t === 0 && !_,
-					"aria-pressed": w?.label === e.label,
-					onClick: () => void R(e),
+					"aria-pressed": T?.label === e.label,
+					onClick: () => void z(e),
 					children: e.label
 				}, e.label)) : null,
 				g
 			]
 		}),
-		q ? null : /* @__PURE__ */ p("p", {
+		J ? null : /* @__PURE__ */ p("p", {
 			className: "ab-muted",
 			children: "この版の Kiro Crew では、ここから答えを送れません。AI-DLC を動かしているチャットで答えてください。"
 		}),
-		w && q ? /* @__PURE__ */ p("form", {
+		T && J ? /* @__PURE__ */ p("form", {
 			className: "ab-reply",
 			"aria-label": a ?? `${i}への答え`,
-			onSubmit: (e) => void (J ? te(e) : K(e)),
-			children: O === null ? P ? /* @__PURE__ */ p("p", {
+			onSubmit: (e) => void (X ? q(e) : te(e)),
+			children: k === null ? F ? /* @__PURE__ */ p("p", {
 				className: "ab-muted",
 				children: "チャットを読んでいます…"
-			}) : null : O.length === 0 ? /* @__PURE__ */ m(f, { children: [
-				/* @__PURE__ */ m("p", { children: ["このプロジェクトのチャットがありません。新しいチャットを開いて、AI-DLC に作業の続きを頼めます。", y ? "AI-DLC がそこでもう一度聞いたら、ここから答えてください。" : null] }),
+			}) : null : k.length === 0 ? /* @__PURE__ */ m(f, { children: [
+				/* @__PURE__ */ m("p", { children: ["このプロジェクトのチャットがありません。先に新しいチャットを開いて、AI-DLC に作業の続きを頼みます。", y ? "答えは、まだ送りません。AI-DLC がそこでもう一度聞いたら、ここから答えてください。" : null] }),
 				/* @__PURE__ */ m("p", {
 					className: "ab-muted",
 					children: [
@@ -577,20 +577,20 @@ function Z({ project: e, chats: t, send: r, name: i, called: a, options: l, befo
 					children: [/* @__PURE__ */ p(n, {
 						type: "submit",
 						primary: !0,
-						busy: P,
+						busy: F,
 						children: "新しいチャットで続きを頼む"
 					}), /* @__PURE__ */ p(n, {
-						onClick: () => T(null),
+						onClick: () => E(null),
 						children: "やめる"
 					})]
 				})
 			] }) : /* @__PURE__ */ m(f, { children: [
-				O.length > 1 ? /* @__PURE__ */ m("label", {
+				k.length > 1 ? /* @__PURE__ */ m("label", {
 					className: "ab-note",
 					children: ["送り先のチャット", /* @__PURE__ */ p("select", {
-						value: A ?? "",
-						onChange: (e) => j(e.target.value),
-						children: O.map((e) => /* @__PURE__ */ m("option", {
+						value: j ?? "",
+						onChange: (e) => M(e.target.value),
+						children: k.map((e) => /* @__PURE__ */ m("option", {
 							value: e.key,
 							children: [ee(e), e.running ? "（進行中）" : ""]
 						}, e.key))
@@ -599,56 +599,56 @@ function Z({ project: e, chats: t, send: r, name: i, called: a, options: l, befo
 					className: "ab-muted",
 					children: [
 						"送り先のチャット: ",
-						ee(O[0]),
-						O[0].running ? "（進行中）" : ""
+						ee(k[0]),
+						k[0].running ? "（進行中）" : ""
 					]
 				}),
-				O.length > 1 && w.where || w.elsewhere ? /* @__PURE__ */ m("p", {
+				k.length > 1 && T.where || T.elsewhere ? /* @__PURE__ */ m("p", {
 					className: "ab-muted",
-					children: [O.length > 1 ? w.where : null, w.elsewhere ? /* @__PURE__ */ m(f, { children: [
-						w.elsewhere.before,
+					children: [k.length > 1 ? T.where : null, T.elsewhere ? /* @__PURE__ */ m(f, { children: [
+						T.elsewhere.before,
 						/* @__PURE__ */ p("code", {
 							className: "ab-typed",
-							children: w.elsewhere.typed
+							children: T.elsewhere.typed
 						}),
-						w.elsewhere.after
+						T.elsewhere.after
 					] }) : null]
 				}) : null,
 				/* @__PURE__ */ m("label", {
 					className: "ab-note",
 					children: ["チャットへ送る文（あなたの文として送ります。書き足したり、書きかえたりできます）", /* @__PURE__ */ p("textarea", {
-						ref: z,
+						ref: B,
 						rows: 4,
 						maxLength: C,
-						value: E,
-						"aria-describedby": w.wordsNeeded && !H(E, w) ? S : void 0,
-						onChange: (e) => D(e.target.value)
+						value: D,
+						"aria-describedby": T.wordsNeeded && !H(D, T) ? w : void 0,
+						onChange: (e) => O(e.target.value)
 					})]
 				}),
-				w.wordsNeeded && !H(E, w) ? /* @__PURE__ */ p("p", {
+				T.wordsNeeded && !H(D, T) ? /* @__PURE__ */ p("p", {
 					className: "ab-muted",
-					id: S,
-					children: w.hint ?? "何を直してほしいかを、文に書き足してください。"
+					id: w,
+					children: T.hint ?? "何を直してほしいかを、文に書き足してください。"
 				}) : null,
 				/* @__PURE__ */ m("div", {
 					className: "ab-foot",
 					children: [/* @__PURE__ */ p(n, {
 						type: "submit",
 						primary: !0,
-						busy: P,
-						disabled: !G,
+						busy: F,
+						disabled: !K,
 						children: "チャットへ送る"
 					}), /* @__PURE__ */ p(n, {
-						onClick: () => T(null),
+						onClick: () => E(null),
 						children: "やめる"
 					})]
 				})
 			] })
 		}) : null,
-		M ? /* @__PURE__ */ p("p", {
-			className: M.tone === "ok" ? "ab-ok" : "ab-warn",
-			role: M.tone === "ok" ? "status" : "alert",
-			children: M.text
+		N ? /* @__PURE__ */ p("p", {
+			className: N.tone === "ok" ? "ab-ok" : "ab-warn",
+			role: N.tone === "ok" ? "status" : "alert",
+			children: N.text
 		}) : null
 	] });
 }
@@ -947,6 +947,7 @@ function _e({ approval: e, first: r, way: i, project: a, chats: o, send: s, onQu
 					children: "答えを見直す"
 				}) : null,
 				asksAgain: !1,
+				resumed: "AI-DLC が答えを読まずに待っていたら、もう一度ここから伝えてください。",
 				sent: oe.answers,
 				onAnswered: l
 			})
@@ -2531,9 +2532,9 @@ function ht({ project: e, board: t, state: r, onDone: i, onStale: a }) {
 				}), /* @__PURE__ */ m("span", {
 					className: "ab-muted",
 					children: [
-						"ファイルを書くのは aidlc です。上の数には出ませんが、aidlc は自分用の写しも ",
+						"ファイルを書くのは aidlc です。上の数のほかに、AI-DLC の決まりの写しを ",
 						/* @__PURE__ */ p("code", { children: "aidlc/active-memory/" }),
-						" に書きます。そこに同じ名前のファイルがあれば、置きかわります。"
+						" に置きます。そこに自分で置いた .md ファイルは、置きかわるか消えます。"
 					]
 				})]
 			}) : null

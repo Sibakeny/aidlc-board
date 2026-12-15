@@ -13,7 +13,7 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
 ## What it does today
 
 - The top of the page always says what comes next, in one line: it is your move
-  (something waits for your answer, AI-DLC is not set up yet, or there is
+  (something waits for your answer, AI-DLC is not set up yet, there is
   nothing to build yet, or the chat you started work in stands still before
   AI-DLC has written a record), it is AI-DLC's move (a chat of the project is in a
   turn), or the work stands still, with a button that writes the message
@@ -40,9 +40,9 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
 - Where AI-DLC is not set up yet, set it up from the page: pick the AI tool it
   is for, look at what would be written, then press install. What you looked at
   is written, and beside it AI-DLC's own copies of its memory files under
-  `aidlc/active-memory/`, which `aidlc` does not count in what it shows first (7
-  files with release 2.11.3). A file already there under one of those names is
-  replaced; no other file of yours is.
+  `aidlc/active-memory/`, which the dry run does not count (7 files with release
+  2.11.3). AI-DLC keeps that folder for itself: an `.md` file of yours in it, or
+  in its `phases/` folder, is replaced or removed. No other file of yours is.
 - Pick the default scope and the model preset from a list and save: the `aidlc`
   tool records them in the project's settings.
 - Write what you want to build and press start: the page opens a new chat on

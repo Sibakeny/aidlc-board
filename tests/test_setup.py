@@ -665,6 +665,16 @@ class SetUpTest(unittest.TestCase):
         self.assertEqual(calls_made(calls), [])
         self.assertTrue(cli.plan(str(self.project), "claude")["ready"])  # the project itself is not inside its records
 
+    def test_records_kept_behind_a_link_are_refused_too(self):
+        kept = self.folder / "kept"
+        (kept / "spaces" / "default").mkdir(parents=True)
+        (kept / "active-space").write_text("default\n", encoding="utf-8")
+        (self.project / "aidlc").symlink_to(kept, target_is_directory=True)
+        for inside in (self.project / "aidlc", kept, kept / "spaces" / "default"):
+            with self.subTest(folder=str(inside)), self.assertRaises(aidlc_cli.Stopped) as stopped:
+                self.cli()[0].plan(str(inside), "claude")
+            self.assertEqual(stopped.exception.code, "inside_records")
+
     def test_the_records_are_known_by_the_folder_and_not_by_its_spelling(self):
         root = self.project / "aidlc"
         (root / "spaces" / "default").mkdir(parents=True)

@@ -108,7 +108,7 @@ export function InstallPanel({ project, board, state, onDone, onStale }: Props) 
             導入する
           </Btn>
           <span className="ab-muted">
-            ファイルを書くのは aidlc です。上の数には出ませんが、aidlc は自分用の写しも <code>aidlc/active-memory/</code> に書きます。そこに同じ名前のファイルがあれば、置きかわります。
+            ファイルを書くのは aidlc です。上の数のほかに、AI-DLC の決まりの写しを <code>aidlc/active-memory/</code> に置きます。そこに自分で置いた .md ファイルは、置きかわるか消えます。
           </span>
         </div>
       ) : null}

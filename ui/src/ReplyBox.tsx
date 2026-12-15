@@ -24,6 +24,8 @@ interface Props {
   quiet?: boolean
   /** What is answered is a question AI-DLC asked in a chat, which it asks again in a new one. Not so for written answers, or a word to go on. */
   asksAgain?: boolean
+  /** What is said once a new chat was asked to go on, where nothing is asked again. */
+  resumed?: string
   /** What is said once the message is in the chat. */
   sent: string
   /** An answer went to this chat, or may have: the page shows the chat. */
@@ -43,7 +45,7 @@ function target(found: Chat[], current: string | null, begun: string | null): st
  * The answers to something that waits, and the sending of one: the message is written here,
  * read by the person, and sent to one of their chats on the project as their own message.
  */
-export function ReplyBox({ project, chats, send, name, called, options, before, after, quiet = false, asksAgain = true, sent, onAnswered }: Props) {
+export function ReplyBox({ project, chats, send, name, called, options, before, after, quiet = false, asksAgain = true, resumed = '続きは「対話」に出ます。', sent, onAnswered }: Props) {
   const hint = useId()
   // The answer being written, when one is.
   const [reply, setReply] = useState<Reply | null>(null)
@@ -181,8 +183,8 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
         setReply(null)
         setNotice(
           came === 'sent'
-            ? { tone: 'ok', text: `新しいチャットで、続きを頼みました。${asksAgain ? 'AI-DLC がもう一度聞いたら、ここから答えてください。' : '続きは「対話」に出ます。'}` }
-            : { tone: 'error', text: '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。' },
+            ? { tone: 'ok', text: `新しいチャットで、続きを頼みました。${asksAgain ? 'AI-DLC がもう一度聞いたら、ここから答えてください。' : resumed}` }
+            : { tone: 'error', text: '送れたかどうかが分かりません。「対話」で確かめてください。文が届いていなければ、そのチャットで「/aidlc --resume」と打ってください。' },
         )
         onAnswered(begun.key, came)
       }
@@ -218,8 +220,8 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
           ) : list.length === 0 ? (
             <>
               <p>
-                このプロジェクトのチャットがありません。新しいチャットを開いて、AI-DLC に作業の続きを頼めます。
-                {asksAgain ? 'AI-DLC がそこでもう一度聞いたら、ここから答えてください。' : null}
+                このプロジェクトのチャットがありません。先に新しいチャットを開いて、AI-DLC に作業の続きを頼みます。
+                {asksAgain ? '答えは、まだ送りません。AI-DLC がそこでもう一度聞いたら、ここから答えてください。' : null}
               </p>
               <p className="ab-muted">あなたの文として送る文: 「{RESUME}」</p>
               <div className="ab-foot">

@@ -267,14 +267,18 @@ class Cli:
 def _inside_records(folder: Path) -> bool:
     """Whether the folder is a project's `aidlc/` folder, or anywhere under one.
 
-    Told by what AI-DLC puts there, `aidlc/spaces/`: a project that is itself
-    called `aidlc` has its records one folder further down, and is let through.
+    Told by what AI-DLC puts there, `spaces/`: a project that is itself called
+    `aidlc` has its records one folder further down, and is let through. Where
+    `aidlc` is a link, its target has another name: the `active-space` file tells it.
     """
     for place in (folder, *folder.parents):
-        records_root = place.parent / records.RECORD_ROOT
+        if not os.path.isdir(place / "spaces"):
+            continue
+        if os.path.isfile(place / "active-space"):
+            return True
         try:
             # The same folder, not the same spelling: some disks take `AIDLC` for `aidlc`.
-            if os.path.isdir(place / "spaces") and os.path.samefile(place, records_root):
+            if os.path.samefile(place, place.parent / records.RECORD_ROOT):
                 return True
         except OSError:  # there is no `aidlc` beside this one
             continue

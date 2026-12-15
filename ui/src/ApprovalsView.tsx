@@ -294,6 +294,7 @@ function AnswersCard({ approval, first, way, project, chats, send, onQuestions, 
         options={replies(approval, way)}
         before={onQuestions ? <Btn onClick={() => onQuestions(approval.path)}>答えを見直す</Btn> : null}
         asksAgain={false}
+        resumed="AI-DLC が答えを読まずに待っていたら、もう一度ここから伝えてください。"
         sent={SENT.answers}
         onAnswered={onAnswered}
       />

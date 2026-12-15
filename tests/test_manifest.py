@@ -311,6 +311,7 @@ class StoreListingTest(unittest.TestCase):
         self.assertIn("`aidlc/active-memory/`", readme)
         self.assertNotIn("Only what you looked at is written", readme)
         self.assertNotIn("none of your own files is replaced", readme)
+        self.assertIn("an `.md` file of yours in it, or in its `phases/` folder, is replaced or removed", readme)
         self.assertIn("A copy of the `aidlc` program alone is not enough", readme)
 
     def test_the_readme_does_not_enable_from_a_terminal_before_the_app_is_trusted(self):
