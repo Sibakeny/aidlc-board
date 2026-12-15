@@ -92,8 +92,9 @@ They are not part of the app: `app.json` lists no agent and no skill, so install
 
 ## Install
 
-It needs Kiro Crew 0.15.0 or later, and AI-DLC's `aidlc` command-line tool on the same machine.
-[AI-DLC's README](https://github.com/awslabs/aidlc-workflows) says how to install that tool.
+It needs Kiro Crew 0.15.0 or later.
+To set AI-DLC up in a project or change its settings from the page, AI-DLC's `aidlc` command-line tool has to be on the same machine;
+[AI-DLC's README](https://github.com/awslabs/aidlc-workflows) says how to install it. Reading and answering work without it.
 
 1. Install the app:
 
@@ -104,7 +105,7 @@ It needs Kiro Crew 0.15.0 or later, and AI-DLC's `aidlc` command-line tool on th
    From a clone, give the folder in place of the address: `kirocrew app install /path/to/aidlc-board`.
 
 2. Enable it in the dashboard. On the Library page, open the app's ⋯ menu, open Details, and press Enable.
-   Kiro Crew shows what the app receives and asks you to trust it: say yes. That trusts this one app, and enables it.
+   Kiro Crew shows what the app may do and asks you to trust it: say yes. That trusts this one app, and enables it.
 
 3. Open "AI-DLC Board" in the dashboard's sidebar, and pick a project.
 
@@ -118,8 +119,10 @@ It listens on `127.0.0.1` only. The app has no install script and no hook.
 
 The backend starts one other program, the `aidlc` tool, in the project you pick. It starts it without a shell,
 with arguments from a fixed list in `backend/aidlc_cli.py`: three commands read how the project is set up,
-two record the scope and the model preset you pick, and two set AI-DLC up when you press install
-(a dry run you look at, then that plan applied). It starts no test, no server and no git.
+two record the scope and the model preset you pick, and two set AI-DLC up
+(a dry run when you ask to see what would be written, then that plan applied when you press install).
+The backend itself starts no other program. During set-up, `aidlc` in turn runs `git check-ignore` in the project,
+once in the dry run and once in the install, to see which paths the project ignores; the other five commands run no git.
 
 Kiro Crew runs no code of a third-party app until you trust the app.
 An app that is not trusted is refused with `app_execution_denied` in place of a working install.
