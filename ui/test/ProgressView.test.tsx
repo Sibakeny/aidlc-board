@@ -137,7 +137,7 @@ describe('work that was set aside', () => {
     view([work({ parked: true })])
     const shown = await section()
     // The sample's stage waits for approval: the answer to that is the one next step, and it moves the work on.
-    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。承認するか直しを頼むと、そこから続きます。')
+    expect(notice(shown)).toBe('この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。「あなたを待っているもの」で承認するか直しを頼むと、そこから続きます。')
     // Nothing is said to be going on: not in the sentence, the row of steps or the list.
     expect(shown.querySelector('[data-now]')?.textContent).toMatch(/^今は「要件の整理」/)
     expect(shown.querySelector('[data-now]')?.textContent).not.toContain('進めています')

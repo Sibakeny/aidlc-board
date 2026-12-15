@@ -214,6 +214,26 @@ class SentBackTest(unittest.TestCase):
         self.assertTrue(self.sent_back([self.rejected("03:00:01", "gamma", CG)], CG))
         self.assertFalse(self.sent_back([self.rejected("03:00:01", "gamma", CG)], FD))
 
+    def test_a_step_done_from_scratch_is_not_one_sent_back(self):
+        # AI-DLC asks the questions of such a step afresh: the answers to them are still to be told.
+        done = unit_row("UNIT_COMPLETED", "03:00:01", CG, "gamma")
+        redo = self.rejected("03:00:02", "gamma", CG, CG, Reopen="redo")
+        self.assertFalse(self.sent_back([done, redo], CG))
+        # The row that comes last says which it is.
+        self.assertTrue(self.sent_back([done, redo, self.rejected("03:00:03", "gamma", CG, CG, Reopen="change")], CG))
+        self.assertFalse(self.sent_back([done, self.rejected("03:00:02", "gamma", CG, CG, Reopen="change"), self.rejected("03:00:03", "gamma", CG, CG, Reopen="redo")], CG))
+
+    def test_the_answers_of_a_step_done_from_scratch_are_heard_from_its_new_start(self):
+        heard = lambda *rows: decisions.heard(read(*rows), CG, "gamma", walking=True)  # noqa: E731
+        first = (started("03:00:00", FD), asked("03:00:01", stage=CG, Unit="gamma"), answered("03:00:02", stage=CG, Unit="gamma"), unit_row("UNIT_COMPLETED", "03:00:03", CG, "gamma"))
+        redo = self.rejected("03:00:04", "gamma", CG, CG, Reopen="redo")
+        self.assertTrue(heard(*first))  # the step is over
+        self.assertFalse(heard(*first, redo))  # begun again: what was heard before does not count
+        self.assertTrue(heard(*first, redo, asked("03:00:05", stage=CG, Unit="gamma"), answered("03:00:06", stage=CG, Unit="gamma")))
+        # A change asked for, and another unit's step done from scratch, begin nothing for this unit's answers.
+        self.assertTrue(heard(*first, self.rejected("03:00:04", "gamma", CG, CG, Reopen="change")))
+        self.assertTrue(heard(*first, self.rejected("03:00:04", "beta", CG, CG, Reopen="redo")))
+
     def test_another_units_rejection_and_one_that_names_no_unit_do_not_count(self):
         self.assertFalse(self.sent_back([self.rejected("03:00:01", "beta", CG, CG)], CG))
         self.assertFalse(self.sent_back([audit_row("GATE_REJECTED", "03:00:01", Stage=CG)], CG))

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { ApprovalsView } from '../src/ApprovalsView'
 import { board, type Board } from '../src/api'
-import { MAX_REPLY_LENGTH, TOGETHER_HINT, approvalId, approvalTitle, outcome, replies, saysMore } from '../src/approvals'
+import { MAX_REPLY_LENGTH, approvalId, approvalTitle, outcome, replies, saysMore, togetherHint } from '../src/approvals'
 import { chats, chatName, type Chat, type Send } from '../src/chats'
 import type { Approvals, GateApproval, PlanApproval } from '../src/types'
 import { embeds, hostSessions, launches, sends, setApi, setHostSessions } from './host'
@@ -110,17 +110,32 @@ describe('the box of the message', () => {
     // jsdom measures nothing: the heights a browser would give are put in its place.
     const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(150)
     const shown = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(96)
+    const caret = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
     try {
       view()
       const card = await answering('直しを頼む')
       await waitFor(() => expect(words(card).style.height).toBe('152px'))
-      expect([words(card).selectionStart, words(card).selectionEnd]).toEqual([words(card).value.length, words(card).value.length])
+      // The page itself puts the place to write at the end of the message, and brings the end into view: once for the answer chosen.
+      const end = words(card).value.length
+      await waitFor(() => expect(caret.mock.calls).toEqual([[end, end]]))
+      expect(words(card).scrollTop).toBe(150)
+      // Writing does not move it again.
+      write(card, `${words(card).value}あ`)
+      await waitFor(() => expect(words(card).value.endsWith('あ')).toBe(true))
+      expect(caret).toHaveBeenCalledTimes(1)
+      // Another answer chosen is another message: its end is the place to write.
+      press(card, '承認する')
+      await waitFor(() => expect(caret.mock.calls.at(-1)).toEqual([APPROVE.length, APPROVE.length]))
+      expect(caret).toHaveBeenCalledTimes(2)
+      press(card, '直しを頼む')
+      await waitFor(() => expect(caret).toHaveBeenCalledTimes(3))
       tall.mockReturnValue(900)
       write(card, `${words(card).value}${'直してください。\n'.repeat(40)}`)
       await waitFor(() => expect(words(card).style.height).toBe('280px'))
     } finally {
       tall.mockRestore()
       shown.mockRestore()
+      caret.mockRestore()
     }
   })
 
@@ -150,10 +165,10 @@ describe('a gate that answers several stages together', () => {
     expect(words(card).value).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。')
     // Asking for changes says what AI-DLC needs to hear: which unit and which stage, or the change is to the first stage.
     await answering('直しを頼む', card)
-    expect(within(card).getByText(TOGETHER_HINT)).toBeTruthy()
+    expect(within(card).getByText(togetherHint('functional-design'))).toBeTruthy()
     expect(sendButton(card).disabled).toBe(true)
     write(card, `${words(card).value}u2-admin の「コードを書く」: 期限の確かめ方を直してください。`)
-    expect(within(card).queryByText(TOGETHER_HINT)).toBeNull()
+    expect(within(card).queryByText(togetherHint('functional-design'))).toBeNull()
     expect(sendButton(card).disabled).toBe(false)
   })
 
@@ -183,7 +198,9 @@ describe('the words of an answer', () => {
     const [approve, change] = replies(gate)
     expect(approve.words).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。')
     expect(change.words).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」に直しをお願いします（Request Changes）。\n\n')
-    expect([approve.hint, change.hint]).toEqual([undefined, TOGETHER_HINT])
+    // The hint names the stage a change goes to when the person names none, and the way that names unit and stage for them.
+    expect([approve.hint, change.hint]).toEqual([undefined, 'どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「機能の設計」の直しになります。文書を開いて、その下で頼むと、ユニットと段階が文に入ります。'])
+    expect(change.hint).toBe(togetherHint('functional-design'))
     expect(replies(GATE)[1].hint).toBeUndefined()
     expect(approvalTitle(gate)).toBe('「機能の設計」など 3 つの段階の承認')
     // A gate of its own stage only, also as a backend from before this was read tells it, is answered as before.

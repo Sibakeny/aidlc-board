@@ -736,6 +736,31 @@ class UnitWalkWaitingTest(unittest.TestCase):
             project.log(*first, again, asked("03:00:07", stage=self.NR, Unit="u2-admin"))
             self.assertEqual([one["kind"] for one in self.waiting(project)], ["ask"])
 
+    def test_answers_of_a_step_done_from_scratch_wait_to_be_told(self):
+        with SampleProject() as project:
+            # The person asked for the unit's step to be done from scratch: AI-DLC asks its questions afresh, in the file.
+            of_unit = f"{RECORD}/construction/u2-admin/{self.NR}/{self.NR}-questions.md"
+            project.file(of_unit).parent.mkdir(parents=True)
+            project.file(of_unit).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            self.walk(project, self.unit("u2-admin", self.NR))
+            first = (
+                started("03:00:00", self.FD),
+                asked("03:00:01", stage=self.NR, Unit="u2-admin"),
+                answered("03:00:02", stage=self.NR, Unit="u2-admin"),
+                audit_row("UNIT_COMPLETED", "03:00:03", Stage=self.NR, Unit="u2-admin"),
+            )
+            redo = audit_row("GATE_REJECTED", "03:00:04", Stage=self.NR, Unit="u2-admin", Gate_Stages=self.NR, Reopen="redo")
+            project.log(*first, redo)
+            self.assertEqual(self.waiting(project), [])  # the new questions are not answered yet
+            project.answer_all(of_unit)
+            self.assertEqual([one["kind"] for one in self.waiting(project)], ["answers"])
+            # Before the step was begun again, it was over: there was nothing to tell.
+            project.log(*first)
+            self.assertEqual(self.waiting(project), [])
+            # Once AI-DLC took the new answers up, there is nothing to tell either.
+            project.log(*first, redo, asked("03:00:05", stage=self.NR, Unit="u2-admin"), answered("03:00:06", stage=self.NR, Unit="u2-admin"))
+            self.assertEqual(self.waiting(project), [])
+
 
 if __name__ == "__main__":
     unittest.main()

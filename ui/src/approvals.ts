@@ -52,8 +52,14 @@ export function staged(stage: string, unit = ''): string {
   return `「${known === stage ? stage : `${known}（${stage}）`}」${unit ? `（ユニット ${unit}）` : ''}`
 }
 
-/** What to write when asking for changes at an approval of several stages. */
-export const TOGETHER_HINT = 'どのユニットの、どの段階を、どう直すかを書き足してください。ユニットと段階を書くと、そのユニットのその段階からやり直します。書かなければ、最初の段階の直しになります。'
+/**
+ * What to write when asking for changes at an approval of several stages, the first of which is `first`.
+ * AI-DLC reads from the person's words which unit and stage to take again; with neither named, the change is to the first stage.
+ * Under a document the page writes both into the message itself, which is the easier way.
+ */
+export function togetherHint(first: string): string {
+  return `どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「${stageName(first)}」の直しになります。文書を開いて、その下で頼むと、ユニットと段階が文に入ります。`
+}
 
 /** The stages an approval of several is about, in the page's words, for the line under the heading. */
 export function togetherLine(stages: string[]): string {
@@ -137,8 +143,7 @@ export function replies(approval: Approval, way: Way | null = null): Reply[] {
       const what = all ? together(approval).map((stage) => staged(stage)).join('、') : staged(approval.stage, approval.unit)
       return [
         { label: '承認する', words: `${what}を${all ? 'まとめて' : ''}承認します（Approve）。`, wordsNeeded: false },
-        // AI-DLC reads from the person's words which unit and stage to take again; with neither named, the change is to the first stage.
-        { label: '直しを頼む', words: `${what}に直しをお願いします（Request Changes）。\n\n`, wordsNeeded: true, ...(all ? { hint: TOGETHER_HINT } : {}) },
+        { label: '直しを頼む', words: `${what}に直しをお願いします（Request Changes）。\n\n`, wordsNeeded: true, ...(all ? { hint: togetherHint(approval.stage) } : {}) },
       ]
     }
     case 'plan': {
