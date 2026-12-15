@@ -420,6 +420,14 @@ class ProjectWaitingTest(unittest.TestCase):
             (found,) = self.waiting(project)
             self.assertEqual(len(found["summary"]), records.MAX_SUMMARY_LENGTH)
 
+            # The two answers written as plain lines, with or without the question above them, are not part of the summary.
+            asked_it = audit_row("DECISION_RECORDED", "03:00:01", Stage=STAGE, Decision="Does this all look correct before I generate the artifact?", Options="Looks correct,Request changes", **summary)
+            project.log(started("03:00:00"), asked_it)
+            for written in ("Does this all look correct before I generate the artifact?\n\nLooks correct\nRequest changes", "looks correct\n\nRequest changes  "):
+                project.file().write_text(text.replace("Does this all look correct before I generate the artifact?\n\n- Looks correct\n- Request changes", written), encoding="utf-8")
+                (found,) = self.waiting(project)
+                self.assertEqual(found["summary"], "- 通知: 急ぎだけすぐ送る（Q1）\n- 上限: その日は止める（Q2）\n  - 止めたことは知らせる", written)
+
             # A file without the entry has no summary.
             project.file().write_text(text[: text.index("## Consolidated Summary Confirmation")], encoding="utf-8")
             (found,) = self.waiting(project)

@@ -210,7 +210,7 @@ def approvals(project: str) -> dict:
         asked = decisions.open_question(log, stage["name"], stage["state"] == "revising")
         if asked:
             file = _question_path(root, asked["file"])
-            summary = _summary(root, file, asked["question"]) if asked["type"] == decisions.SUMMARY else ""
+            summary = _summary(root, file, asked["question"], asked["choices"]) if asked["type"] == decisions.SUMMARY else ""
             waiting.append({"kind": "ask", "phase": stage["phase"], "stage": stage["name"], **asked, "file": file, "summary": summary})
         elif stage["state"] == "in-progress":
             of_unit = unit["name"] if _same_stage(unit["stage"], stage["name"]) else ""
@@ -279,7 +279,7 @@ def _question_path(root: Path, named: str) -> str:
     return relative
 
 
-def _summary(root: Path, relative: str, question: str) -> str:
+def _summary(root: Path, relative: str, question: str, choices: list[str]) -> str:
     """AI-DLC's summary of the stage's answers, as it wrote it into the question file above its question; '' when the file holds none."""
     if not relative:
         return ""
@@ -290,7 +290,12 @@ def _summary(root: Path, relative: str, question: str) -> str:
     entry = next((item for item in reversed(items) if item.kind == questions.CONFIRMATION), None)
     if entry is None:
         return ""
-    text = entry.context.strip()
+    lines = entry.context.strip().splitlines()
+    # AI-DLC may write the two answers as plain lines, which the reader of questions does not take for choices: the page offers them as buttons.
+    offered = {choice.strip().casefold() for choice in choices if choice.strip()}
+    while lines and (not lines[-1].strip() or lines[-1].strip().casefold() in offered):
+        lines.pop()
+    text = "\n".join(lines)
     # The entry ends with the question itself, which the page asks in its own words.
     if question.strip() and text.endswith(question.strip()):
         text = text[: -len(question.strip())].rstrip()

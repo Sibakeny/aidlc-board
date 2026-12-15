@@ -377,10 +377,17 @@ describe('a stage that waits for approval', () => {
     expect(on.documents.mock.calls).toEqual([[{ stage: 'requirements-analysis', unit: '' }]])
   })
 
-  it('leads to the documents, of no one stage, for a code plan', async () => {
+  it('leads to the documents of the stage and of the first unit asked about, for a code plan', async () => {
     const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: APPROVALS_WITH_PLAN.approvals.filter((one) => one.kind === 'plan') })
     press(await card('コードの計画の承認'), '文書を読む')
-    expect(on.documents.mock.calls).toEqual([[undefined]])
+    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: 'u1-booking' }]])
+  })
+
+  it('leads to the documents of the stage for a code plan of the whole work', async () => {
+    const plan = APPROVALS_WITH_PLAN.approvals.find((one) => one.kind === 'plan')!
+    const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: [{ ...plan, units: [] }] })
+    press(await card('コードの計画の承認'), '文書を読む')
+    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: '' }]])
   })
 })
 
