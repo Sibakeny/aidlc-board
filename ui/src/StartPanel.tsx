@@ -1,11 +1,13 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { useId, useState, type FormEvent } from 'react'
 import { failure } from './api'
-import { MAX_WISH_LENGTH, type Begun, type Chats } from './chats'
+import { MAX_WISH_LENGTH, namedScope, type Begun, type Chats } from './chats'
 
 interface Props {
   project: string
   chats: Pick<Chats, 'begin'>
+  /** The scope the project has chosen; null or missing when none is chosen or it could not be read. */
+  scope?: string | null
   /** The wish went to this chat, or may have, and the page is still here to show it. */
   onBegun?: (key: string) => void
 }
@@ -17,13 +19,14 @@ const REFUSALS: Record<string, string> = {
 }
 
 /** Write what you want to build; it goes to a new chat on the project, where AI-DLC starts. The page stays. */
-export function StartPanel({ project, chats, onBegun }: Props) {
+export function StartPanel({ project, chats, scope = null, onBegun }: Props) {
   const field = useId()
   const [wish, setWish] = useState('')
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [went, setWent] = useState<Begun | null>(null)
   const ready = wish.trim() !== '' && !sending
+  const plan = namedScope(scope)
 
   const begin = async (event: FormEvent) => {
     event.preventDefault()
@@ -32,7 +35,7 @@ export function StartPanel({ project, chats, onBegun }: Props) {
     setProblem(null)
     setWent(null)
     try {
-      const begun = await chats.begin(project, wish)
+      const begun = await chats.begin(project, wish, plan)
       setWent(begun)
       // Only a wish known to be in the chat leaves the box: of any other, nothing is lost.
       if (begun.how === 'sent') setWish('')
@@ -60,7 +63,10 @@ export function StartPanel({ project, chats, onBegun }: Props) {
         <Btn primary type="submit" busy={sending} disabled={wish.trim() === ''}>
           AI-DLC を始める
         </Btn>
-        <span className="ab-muted">このプロジェクトの新しいチャットに送ります。「質問には、質問ファイルに書いて答える」と添えます。質問には、この画面の「質問」で答えます。</span>
+        <span className="ab-muted">
+          このプロジェクトの新しいチャットに送ります。{plan ? `「スコープは ${plan}」と、` : ''}「質問には、質問ファイルに書いて答える」と添えます。質問には、この画面の「質問」で答えます。
+          {plan ? '' : 'スコープを決めていないので、AI-DLC が進め方を提案して、チャットで聞きます。'}
+        </span>
       </div>
       {problem ? (
         <p className="ab-warn" role="alert">

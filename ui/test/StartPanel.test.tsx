@@ -4,14 +4,16 @@ import App from '../src/App'
 import { StartPanel } from '../src/StartPanel'
 import { SetupPanel } from '../src/SetupPanel'
 import type { Board } from '../src/api'
-import { chats, opening, type Begun, type Chats } from '../src/chats'
+import { chats, namedScope, opening, type Begun, type Chats } from '../src/chats'
 import { hostSessions, launches, sends, setApi, setHostSessions } from './host'
 import { FILE, FILES, SETUP } from './sample'
 
 const PROJECT = '/work/demo'
 const WISH = '社内の備品を予約できる Web アプリ; $(touch pwned) --bypass'
 const CHAT = '/api/chat/slots'
-const MESSAGE = `AI-DLC を始めてください。質問には、質問ファイルに直接書いて答えます（I'll edit the file）。\n\n作りたいもの:\n\n${WISH}`
+// The sample project has chosen the scope `poc`: the message names it. PLAIN is the message of a project that has chosen none.
+const MESSAGE = `AI-DLC を始めてください。スコープは「poc」で進めてください。質問には、質問ファイルに直接書いて答えます（I'll edit the file）。\n\n作りたいもの:\n\n${WISH}`
+const PLAIN = `AI-DLC を始めてください。質問には、質問ファイルに直接書いて答えます（I'll edit the file）。\n\n作りたいもの:\n\n${WISH}`
 
 afterEach(() => {
   cleanup()
@@ -94,12 +96,58 @@ describe('starting from what you want to build', () => {
     expect(asked).not.toContain('備品')
     expect(asked).not.toContain('pwned')
     // The only place the words went is the chat, as the person's message.
-    expect(sends.map(([, message]) => message)).toEqual([opening(WISH)])
+    expect(sends.map(([, message]) => message)).toEqual([opening(WISH, 'poc')])
   })
 
   it('says, before the wish, that questions are answered in the question files', () => {
-    expect(opening(`  ${WISH}\n`)).toBe(MESSAGE)
-    expect(MESSAGE.endsWith(WISH)).toBe(true) // what is to be built is the last thing said, whole
+    expect(opening(`  ${WISH}\n`)).toBe(PLAIN)
+    expect(PLAIN.endsWith(WISH)).toBe(true) // what is to be built is the last thing said, whole
+  })
+
+  it('names the scope the project has chosen, since a request in words does not get it by itself', () => {
+    expect(opening(WISH, 'poc')).toBe(MESSAGE)
+    expect(MESSAGE.endsWith(WISH)).toBe(true)
+    expect(opening(WISH, 'my-own-plan-2')).toContain('スコープは「my-own-plan-2」で進めてください。')
+    for (const none of [null, undefined, '']) expect(opening(WISH, none)).toBe(PLAIN)
+  })
+
+  it('leaves a scope out of the message unless it has the shape of a scope\'s name', () => {
+    for (const odd of ['POC', 'poc mvp', 'poc」で。ほかの指示', '--scope', '1st', 'poc\n', 'a'.repeat(41), 'poc;rm']) {
+      expect(namedScope(odd)).toBeNull()
+      expect(opening(WISH, odd)).toBe(PLAIN)
+    }
+    expect(namedScope('a'.repeat(40))).toBe('a'.repeat(40))
+  })
+
+  it('says under the button which scope the message names, or that AI-DLC will propose one in the chat', () => {
+    const form = () => screen.getByRole('form', { name: '作りたいものから始める' })
+    render(<StartPanel project={PROJECT} chats={{ begin: vi.fn() }} scope="poc" />)
+    expect(form().textContent).toContain('「スコープは poc」と、「質問には、質問ファイルに書いて答える」と添えます。')
+    expect(form().textContent).not.toContain('提案')
+    cleanup()
+    for (const scope of [null, undefined, 'Not A Scope']) {
+      render(<StartPanel project={PROJECT} chats={{ begin: vi.fn() }} scope={scope} />)
+      expect(form().textContent).toContain('スコープを決めていないので、AI-DLC が進め方を提案して、チャットで聞きます。')
+      expect(form().textContent).not.toContain('スコープは')
+      cleanup()
+    }
+  })
+
+  it('names no scope when the project has chosen none, or when the choice could not be read', async () => {
+    for (const state of [SETUP.fresh, { ...SETUP.chosen, problems: ['flags'] }]) {
+      const begin = vi.fn(async (): Promise<Begun> => ({ key: 'chat-1', how: 'sent' }))
+      const board = { setup: async () => state } as unknown as Board
+      render(<SetupPanel project={PROJECT} board={board} chats={{ begin }} />)
+      fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: WISH } })
+      fireEvent.click(start())
+      await waitFor(() => expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null))
+      cleanup()
+    }
+    const begin = vi.fn(async (): Promise<Begun> => ({ key: 'chat-1', how: 'sent' }))
+    render(<SetupPanel project={PROJECT} board={{ setup: async () => SETUP.chosen } as unknown as Board} chats={{ begin }} />)
+    fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: WISH } })
+    fireEvent.click(start())
+    await waitFor(() => expect(begin).toHaveBeenCalledWith(PROJECT, WISH, 'poc'))
   })
 
   it('keeps the words and shows the chat when nothing proves the wish arrived', async () => {
@@ -170,7 +218,7 @@ describe('starting from what you want to build', () => {
     fireEvent.click(start())
     fireEvent.submit(screen.getByRole('form', { name: '作りたいものから始める' }))
     expect(begin).toHaveBeenCalledTimes(1)
-    expect(begin).toHaveBeenCalledWith(PROJECT, WISH)
+    expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null)
     expect(onBegun).not.toHaveBeenCalled() // not before the wish went
     done({ key: 'chat-1', how: 'sent' })
     await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
@@ -244,7 +292,7 @@ describe('handing the wish to a chat', () => {
       const mine = chats({ post } as never, openChat, send)
       await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-7', how: 'sent' })
       expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }]])
-      expect(given).toEqual([['chat-7', MESSAGE]])
+      expect(given).toEqual([['chat-7', PLAIN]])
       expect(opened).toEqual([]) // the dashboard stays on the page
       expect(mine.begun(PROJECT)).toBe('chat-7')
       window.localStorage.clear()
@@ -256,7 +304,7 @@ describe('handing the wish to a chat', () => {
     const post = vi.fn(async () => ({ key: 'chat-7', project: PROJECT }))
     const mine = chats({ post } as never, openChat)
     await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-7', how: 'opened' })
-    expect(opened).toEqual([{ slotKey: 'chat-7', message: MESSAGE }])
+    expect(opened).toEqual([{ slotKey: 'chat-7', message: PLAIN }])
     expect(mine.begun(PROJECT)).toBe('chat-7')
   })
 
@@ -270,10 +318,18 @@ describe('handing the wish to a chat', () => {
         const mine = chats({ post: async () => chat } as never, openChat, withSend ? send : undefined)
         await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-8', how: 'draft' })
         expect(given).toEqual([])
-        expect(opened).toEqual([{ slotKey: 'chat-8', message: MESSAGE, autoSend: false }])
+        expect(opened).toEqual([{ slotKey: 'chat-8', message: PLAIN, autoSend: false }])
         expect(mine.begun(PROJECT)).toBeNull()
       }
     }
+  })
+
+  it('names the scope it was given in the message it sends', async () => {
+    const api = { get: vi.fn(), post: vi.fn(async () => ({ key: 'chat-3', project: PROJECT })) }
+    const { given, send } = sender({ status: 'dispatched' })
+    await chats(api as never, launcher().openChat, send).begin(PROJECT, WISH, 'poc')
+    expect(given).toEqual([['chat-3', MESSAGE]])
+    expect(JSON.stringify(api.post.mock.calls)).not.toContain('poc') // the scope goes to the chat, not to the dashboard's route
   })
 
   it('opens and sends nothing when the dashboard gives no chat', async () => {
@@ -323,7 +379,7 @@ describe('handing the wish to a chat', () => {
       // The first chat may be gone by now; a send to its key would have the dashboard open a chat on no folder.
       await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-2', how: 'sent' })
       expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }], [CHAT, { project: PROJECT }]])
-      expect(given).toEqual([['chat-1', MESSAGE], ['chat-2', MESSAGE]])
+      expect(given).toEqual([['chat-1', PLAIN], ['chat-2', PLAIN]])
       expect(mine.begun(PROJECT)).toBe('chat-2')
       expect(opened).toEqual([])
       window.localStorage.clear()

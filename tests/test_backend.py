@@ -289,7 +289,7 @@ class ApprovalsTest(BackendCase):
         gate, plan = body["approvals"]
         self.assertEqual(gate, {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": ""})
         self.assertEqual((plan["kind"], plan["stage"], plan["question"], plan["choices"], plan["units"]), ("plan", "code-generation", PLAN_QUESTION, PLAN_CHOICES, ["u1-booking"]))
-        self.assertEqual(set(body), {"project", "work", "approvals"})
+        self.assertEqual(set(body), {"project", "work", "way", "approvals"})
 
     def test_reading_needs_the_gateway_but_not_the_person(self):
         with SampleProject() as project:

@@ -5,7 +5,7 @@
 // else: not to this app's backend, and so never into a command.
 
 import type { AppApi, ChatLaunchOptions, HostSessionSendResult } from '@kirocrew/app-sdk'
-import { outcome } from './approvals'
+import { ANSWER_WAY, outcome } from './approvals'
 
 export const MAX_WISH_LENGTH = 4000
 const BEGUN = 'aidlc-board:chat:'
@@ -43,9 +43,10 @@ export interface Chats {
   /**
    * Open a new chat on the project's folder and send the wish there, without
    * leaving the page where the dashboard lets a page send. The wish is sent only
-   * to a chat known to be on that folder.
+   * to a chat known to be on that folder. `scope` is the scope the project has
+   * chosen, which the message names.
    */
-  begin(project: string, wish: string): Promise<Begun>
+  begin(project: string, wish: string, scope?: string | null): Promise<Begun>
   /** The person's chats on the project's folder, the one that moved last first. */
   list(project: string): Promise<Chat[]>
   /** The chat this page began or answered in on the project last, when this browser remembers one. */
@@ -59,16 +60,24 @@ export interface Chats {
 /** What a chat is called on the page. */
 export const chatName = (chat: Chat) => chat.title || '無題のチャット'
 
-/**
- * How questions are answered from this page: in AI-DLC's question files, which
- * the page writes. AI-DLC asks which way once for a piece of work, unless the
- * request has said already. The words in brackets are AI-DLC's own name for it.
- */
-export const ANSWER_WAY = "質問には、質問ファイルに直接書いて答えます（I'll edit the file）。"
+export { ANSWER_WAY }
 
-/** The message that asks for AI-DLC, with the wish as the person wrote it, last. */
-export function opening(wish: string): string {
-  return `AI-DLC を始めてください。${ANSWER_WAY}\n\n作りたいもの:\n\n${wish.trim()}`
+/** The shape of a scope's name, as AI-DLC and this app's backend take it. */
+const SCOPE = /^[a-z][a-z0-9-]{0,39}$/
+
+/** The scope as the message may name it, or null: a name in any other shape is left out of the message. */
+export function namedScope(scope: string | null | undefined): string | null {
+  return typeof scope === 'string' && SCOPE.test(scope) ? scope : null
+}
+
+/**
+ * The message that asks for AI-DLC, with the wish as the person wrote it, last.
+ * It names the scope the project has chosen: a request in words does not get
+ * the project's default scope by itself, AI-DLC proposes one instead.
+ */
+export function opening(wish: string, scope?: string | null): string {
+  const plan = namedScope(scope)
+  return `AI-DLC を始めてください。${plan ? `スコープは「${plan}」で進めてください。` : ''}${ANSWER_WAY}\n\n作りたいもの:\n\n${wish.trim()}`
 }
 
 /** A folder path without the slashes at its end, so `/work/demo/` and `/work/demo` are one folder. */
@@ -88,14 +97,15 @@ function moved(row: Record<string, unknown>): number {
 
 export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: ChatLaunchOptions) => void, send?: Send): Chats {
   return {
-    async begin(project, wish) {
+    async begin(project, wish, scope) {
+      const message = opening(wish, scope)
       // The dashboard's own route for a new chat. It checks the folder as it checks one the person picks.
       const chat = await api.post<{ key?: unknown; project?: unknown }>('/api/chat/slots', { project })
       if (typeof chat?.key !== 'string' || !chat.key) throw new Error('the dashboard did not open a chat')
       const key = chat.key
       // A dashboard that does not read `project` still gives the chat a folder: its own default.
       if (typeof chat.project !== 'string' || folder(chat.project) !== folder(project)) {
-        openChat({ slotKey: key, message: opening(wish), autoSend: false })
+        openChat({ slotKey: key, message, autoSend: false })
         return { key, how: 'draft' }
       }
       const remember = () => {
@@ -108,7 +118,7 @@ export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: Ch
       if (!send) {
         // An older dashboard: only its own chat page can send, and it shows that page.
         remember()
-        openChat({ slotKey: key, message: opening(wish) })
+        openChat({ slotKey: key, message })
         return { key, how: 'opened' }
       }
       // Sent at once, to the chat the dashboard has just said is on the folder, and never to a chat
@@ -117,7 +127,7 @@ export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: Ch
       let came: ReturnType<typeof outcome>
       let reason: string | undefined
       try {
-        const result = await send(key, opening(wish))
+        const result = await send(key, message)
         came = outcome(result.status)
         reason = result.reason
       } catch {

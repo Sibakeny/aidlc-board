@@ -11,6 +11,13 @@ export const PROGRESS = answers.progress as Progress[]
 /** What the newer piece of work waits for: one stage's gate, and then the same with AI-DLC's code plan question. */
 export const APPROVALS = answers.approvals as Approvals
 export const APPROVALS_WITH_PLAN = answers.approvals_with_plan as Approvals
+/**
+ * What the work waits for while its stage is worked on: AI-DLC asks how to answer (`way`), asks one question with its
+ * choices in words (`one`), asks several by letter (`batch`), asks whether the answers look correct (`summary`), has every
+ * answer written and has not heard (`answers`; `unsaid` is the same in a work whose log names no way to answer), and
+ * asks something only the chat shows (`chat`).
+ */
+export const WAITING = answers.waiting as Record<'way' | 'one' | 'batch' | 'summary' | 'answers' | 'unsaid' | 'chat', Approvals>
 /** The documents of the newer piece of work, of the older one, and one document's text. `project` is added by the route. */
 export const DOCUMENTS = { project: '/work/demo', ...answers.documents } as DocumentList
 export const OLDER_DOCUMENTS = { project: '/work/demo', ...answers.older_documents } as DocumentList

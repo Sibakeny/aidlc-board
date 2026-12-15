@@ -681,6 +681,7 @@
       "intent": "261201-sample",
       "title": "社内の備品を予約できる小さな Web アプリ"
     },
+    "way": null,
     "approvals": [
       {
         "kind": "gate",
@@ -1675,6 +1676,7 @@
       "intent": "261201-sample",
       "title": "社内の備品を予約できる小さな Web アプリ"
     },
+    "way": null,
     "approvals": [
       {
         "kind": "gate",
@@ -1698,5 +1700,162 @@
         "asked": "2026-12-03T01:02:03.000Z"
       }
     ]
+  },
+  "waiting": {
+    "way": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": null,
+      "approvals": [
+        {
+          "kind": "ask",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "type": "answer-mode",
+          "unit": "",
+          "question": "How would you like to answer the questions?",
+          "choices": [
+            "Guide me",
+            "I'll edit the file",
+            "Chat"
+          ],
+          "file": "",
+          "asked": "2026-12-02T03:00:01Z",
+          "more": 0
+        }
+      ]
+    },
+    "one": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": "file",
+      "approvals": [
+        {
+          "kind": "ask",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "type": "stage-question",
+          "unit": "",
+          "question": "Q4: 通知の送り先（Q1 と Q2 の食い違い）",
+          "choices": [
+            "メールで送る",
+            "チャットで送る",
+            "Not yet defined"
+          ],
+          "file": "",
+          "asked": "2026-12-02T03:00:03Z",
+          "more": 0
+        }
+      ]
+    },
+    "batch": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": "guide",
+      "approvals": [
+        {
+          "kind": "ask",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "type": "stage-question",
+          "unit": "",
+          "question": "Q1-Q3: 通知, 上限, 設定",
+          "choices": [
+            "A",
+            "B",
+            "C",
+            "X"
+          ],
+          "file": "",
+          "asked": "2026-12-02T03:00:03Z",
+          "more": 0
+        }
+      ]
+    },
+    "summary": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": "file",
+      "approvals": [
+        {
+          "kind": "ask",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "type": "summary-confirmation",
+          "unit": "",
+          "question": "Does this all look correct before I generate the artifact?",
+          "choices": [
+            "Looks correct",
+            "Request changes"
+          ],
+          "file": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+          "asked": "2026-12-02T03:00:05Z",
+          "more": 0
+        }
+      ]
+    },
+    "answers": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": "file",
+      "approvals": [
+        {
+          "kind": "answers",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "unit": "",
+          "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+          "total": 3
+        }
+      ]
+    },
+    "unsaid": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": null,
+      "approvals": [
+        {
+          "kind": "answers",
+          "phase": "inception",
+          "stage": "requirements-analysis",
+          "unit": "",
+          "path": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
+          "total": 3
+        }
+      ]
+    },
+    "chat": {
+      "work": {
+        "space": "default",
+        "intent": "261201-sample",
+        "title": "社内の備品を予約できる小さな Web アプリ"
+      },
+      "way": "file",
+      "approvals": [
+        {
+          "kind": "chat",
+          "type": "unit-paused",
+          "stage": "requirements-analysis"
+        }
+      ]
+    }
   }
 }

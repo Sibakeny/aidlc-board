@@ -1,0 +1,181 @@
+import { Btn } from '@kirocrew/app-sdk/ui'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { failure } from './api'
+import { MAX_REPLY_LENGTH, outcome, saysMore, type Reply } from './approvals'
+import { chatName, type Chat, type Chats, type Send } from './chats'
+
+interface Props {
+  project: string
+  /** Missing on a dashboard that cannot open a chat from a page. */
+  chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
+  /** Missing where the dashboard cannot send for a page, or this app may not. */
+  send: Send | undefined
+  /** What is answered, for the form's name: `<name>への答え`. */
+  name: string
+  /** The answers to offer, each a button; the first is the one made to stand out. */
+  options: Reply[]
+  /** What comes before the answers on their row, such as a way to read first. */
+  before?: ReactNode
+  /** What is said once the message is in the chat. */
+  sent: string
+  /** An answer went to this chat, or may have: the page shows the chat. */
+  onAnswered: (key: string) => void
+}
+
+/** The chat an answer goes to: the person's pick while it is in the list, else the one begun or answered in here, else the one that moved last. */
+function target(found: Chat[], current: string | null, begun: string | null): string | null {
+  const listed = (key: string | null) => (key !== null && found.some((one) => one.key === key) ? key : null)
+  return listed(current) ?? listed(begun) ?? found[0]?.key ?? null
+}
+
+/**
+ * The answers to something that waits, and the sending of one: the message is written here,
+ * read by the person, and sent to one of their chats on the project as their own message.
+ */
+export function ReplyBox({ project, chats, send, name, options, before, sent, onAnswered }: Props) {
+  // The answer being written, when one is.
+  const [reply, setReply] = useState<Reply | null>(null)
+  const [message, setMessage] = useState('')
+  const [list, setList] = useState<Chat[] | null>(null)
+  const [to, setTo] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  // One reading or sending at a time, and nothing is done for a box no longer on the page.
+  const working = useRef(false)
+  const alive = useRef(true)
+  useEffect(
+    () => () => {
+      alive.current = false
+    },
+    [],
+  )
+
+  const begin = async (next: Reply) => {
+    setReply(next)
+    setMessage(next.words)
+    setNotice(null)
+    if (!chats || working.current) return
+    working.current = true
+    setBusy(true)
+    try {
+      const found = await chats.list(project)
+      if (!alive.current) return
+      setList(found)
+      setTo((current) => target(found, current, chats.begun(project)))
+    } catch (error) {
+      if (alive.current) setNotice({ tone: 'error', text: `チャットの一覧を読めませんでした。${failure(error).message}` })
+    } finally {
+      working.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
+
+  const complete = reply !== null && message.trim() !== '' && (!reply.wordsNeeded || saysMore(message, reply))
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!chats || !send || !complete || working.current) return
+    working.current = true
+    setBusy(true)
+    setNotice(null)
+    try {
+      // Read again just before sending: since the list was read, the chat may have gone or begun a turn.
+      const found = await chats.list(project)
+      if (!alive.current) return
+      setList(found)
+      const chat = found.find((one) => one.key === to)
+      if (!chat) {
+        setTo(target(found, null, chats.begun(project)))
+        setNotice({ tone: 'error', text: '選んだチャットは、もうありません。送り先を確かめて、もう一度送ってください。' })
+        return
+      }
+      if (chat.running) {
+        setNotice({ tone: 'error', text: 'そのチャットは今動いています。止まってから、もう一度送ってください。' })
+        return
+      }
+      const result = await send(chat.key, message.trim())
+      if (!alive.current) return
+      const came = outcome(result.status)
+      if (came === 'refused') {
+        setNotice({ tone: 'error', text: `チャットが受け取りませんでした${result.reason ? `（${result.reason}）` : ''}。` })
+      } else if (came === 'failed') {
+        setNotice({ tone: 'error', text: '送れませんでした。もう一度試してください。' })
+      } else {
+        chats.answered(project, chat.key)
+        setReply(null)
+        setNotice(came === 'sent' ? { tone: 'ok', text: sent } : { tone: 'error', text: '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。' })
+        // The page shows this chat next, to follow the work or to see whether the message arrived.
+        onAnswered(chat.key)
+      }
+    } catch (error) {
+      if (alive.current) setNotice({ tone: 'error', text: `送れませんでした。${failure(error).message}` })
+    } finally {
+      working.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
+
+  const able = chats !== null && send !== undefined
+
+  return (
+    <>
+      <div className="ab-foot">
+        {before}
+        {able
+          ? options.map((one, index) => (
+              <Btn key={one.label} primary={index === 0} aria-pressed={reply?.label === one.label} onClick={() => void begin(one)}>
+                {one.label}
+              </Btn>
+            ))
+          : null}
+      </div>
+      {able ? null : <p className="ab-muted">この版の Kiro Crew では、ここから答えを送れません。AI-DLC を動かしているチャットで答えてください。</p>}
+      {reply && able ? (
+        <form className="ab-reply" aria-label={`${name}への答え`} onSubmit={(event) => void submit(event)}>
+          {list === null ? (
+            busy ? <p className="ab-muted">チャットを読んでいます…</p> : null
+          ) : list.length === 0 ? (
+            <p className="ab-notice">このプロジェクトのチャットがありません。AI-DLC を動かしているチャットで答えてください。</p>
+          ) : (
+            <>
+              {list.length > 1 ? (
+                <label className="ab-note">
+                  送り先のチャット
+                  <select value={to ?? ''} onChange={(event) => setTo(event.target.value)}>
+                    {list.map((one) => (
+                      <option key={one.key} value={one.key}>
+                        {chatName(one)}
+                        {one.running ? '（進行中）' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="ab-muted">
+                  送り先のチャット: {chatName(list[0])}
+                  {list[0].running ? '（進行中）' : ''}
+                </p>
+              )}
+              <label className="ab-note">
+                チャットへ送る文（あなたの文として送ります。書き足したり、書きかえたりできます）
+                <textarea rows={4} maxLength={MAX_REPLY_LENGTH} value={message} onChange={(event) => setMessage(event.target.value)} />
+              </label>
+              {reply.wordsNeeded && !saysMore(message, reply) ? <p className="ab-muted">{reply.hint ?? '何を直してほしいかを、文に書き足してください。'}</p> : null}
+              <div className="ab-foot">
+                <Btn type="submit" primary busy={busy} disabled={!complete}>
+                  チャットへ送る
+                </Btn>
+                <Btn onClick={() => setReply(null)}>やめる</Btn>
+              </div>
+            </>
+          )}
+        </form>
+      ) : null}
+      {notice ? (
+        <p className={notice.tone === 'ok' ? 'ab-ok' : 'ab-warn'} role={notice.tone === 'ok' ? 'status' : 'alert'}>
+          {notice.text}
+        </p>
+      ) : null}
+    </>
+  )
+}

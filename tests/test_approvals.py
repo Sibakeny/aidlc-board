@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import approvals  # noqa: E402
 import records  # noqa: E402
-from project import OLDER_RECORD, PLAN_CHOICES, PLAN_QUESTION, RECORD, STATE, WORK_ID, SampleProject, plan_ask, plan_step  # noqa: E402
+from project import OLDER_RECORD, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, STATE, WORK_ID, SampleProject, audit_row, plan_ask, plan_step  # noqa: E402
 
 GATE = {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": ""}
 PLAN = {
@@ -42,6 +42,29 @@ class StepTest(unittest.TestCase):
     def test_work_without_an_id_is_filed_under_the_name_aidlc_uses(self):
         self.assertEqual(approvals.asked_of(text(plan_step(intent_uuid=None))), "bare-space")
         self.assertEqual(approvals.asked_of(text({**plan_step(), "intent_uuid": None})), "bare-space")  # written as null
+
+    def test_a_question_of_aidlcs_own_is_named_by_its_type(self):
+        self.assertEqual(approvals.asked_in_chat(text(plan_step(ask_type="scope-confirm", stage=None, unit=None))), {"type": "scope-confirm", "stage": ""})
+        self.assertEqual(approvals.asked_in_chat(text(plan_step(ask_type="unit-paused", stage="functional-design"))), {"type": "unit-paused", "stage": "functional-design"})
+        self.assertEqual(approvals.asked_in_chat(text(plan_step(ask_type="intent-pick", stage="s" * 500)))["stage"], "s" * approvals.MAX_NAME_LENGTH)
+        for name in sorted(approvals.CHAT_ASKS):
+            with self.subTest(name):
+                self.assertEqual(approvals.asked_in_chat(text(plan_step(ask_type=name)))["type"], name)
+
+    def test_the_plan_question_and_other_steps_are_not_chat_questions(self):
+        for name, step in {
+            "the code plan question": plan_step(),
+            "a stage being run": plan_step(kind="run-stage", ask_type="scope-confirm"),
+            "a type not known here": plan_step(ask_type="something-new"),
+            "a type that is not text": plan_step(ask_type=["scope-confirm"]),
+            "no type": plan_step(ask_type=None),
+            "an older shape": plan_step(ask_type="scope-confirm", version=1),
+        }.items():
+            with self.subTest(name):
+                self.assertIsNone(approvals.asked_in_chat(text(step)))
+        for raw in ("", "not json", "[]", "null"):
+            with self.subTest(raw):
+                self.assertIsNone(approvals.asked_in_chat(raw))
 
     def test_any_other_step_is_no_question(self):
         for name, step in {
@@ -167,21 +190,21 @@ class ProjectApprovalsTest(unittest.TestCase):
     def test_an_open_gate_is_read_from_the_state_file(self):
         with SampleProject() as project:
             before = project.snapshot()
-            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "approvals": [GATE]})
+            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "way": None, "approvals": [GATE]})
             self.assertEqual(project.snapshot(), before)
 
     def test_the_plan_question_comes_after_the_gates(self):
         with SampleProject() as project:
             project.ask_about_the_plan()
             before = project.snapshot()
-            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "approvals": [GATE, PLAN]})
+            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "way": None, "approvals": [GATE, PLAN]})
             self.assertEqual(project.snapshot(), before)
 
     def test_nothing_waits_when_no_gate_is_open(self):
         with SampleProject() as project:
             state = project.file(f"{RECORD}/aidlc-state.md")
             state.write_text(STATE.read_text(encoding="utf-8").replace("- [?] requirements-analysis", "- [-] requirements-analysis"), encoding="utf-8")
-            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "approvals": []})
+            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "way": None, "approvals": []})
 
     def test_a_stage_in_any_other_state_does_not_wait(self):
         with SampleProject() as project:
@@ -226,7 +249,7 @@ class ProjectApprovalsTest(unittest.TestCase):
         with SampleProject() as project:
             project.ask_about_the_plan()
             project.file("spaces/default/intents/active-intent").unlink()  # two pieces of work, and no cursor: AI-DLC is on neither
-            self.assertEqual(records.approvals(str(project.path)), {"work": None, "approvals": []})
+            self.assertEqual(records.approvals(str(project.path)), {"work": None, "way": None, "approvals": []})
 
     def test_a_project_without_records_is_not_found(self):
         with SampleProject() as project:
@@ -295,6 +318,232 @@ class ProjectApprovalsTest(unittest.TestCase):
             os.replace(project.ask_file().parent, outside)
             os.symlink(outside, project.ask_file().parent, target_is_directory=True)
             self.assertEqual(records.approvals(str(project.path))["approvals"], [GATE])
+
+
+STAGE = "requirements-analysis"
+UNIT_STAGE = "functional-design"
+
+
+def started(at, stage=STAGE, **more):
+    return audit_row("STAGE_STARTED", at, Stage=stage, **more)
+
+
+def asked(at, decision="Q4: 通知はいつ送りますか", options="朝にまとめて,すぐ送る,Other", stage=STAGE, **more):
+    return audit_row("DECISION_RECORDED", at, Stage=stage, Decision=decision, Options=options, Question_Type="stage-question", **more)
+
+
+def answered(at, details="すぐ送る", stage=STAGE, event="QUESTION_ANSWERED", **more):
+    return audit_row(event, at, Stage=stage, Details=details, **more)
+
+
+WAY_ASKED = audit_row("DECISION_RECORDED", "02:00:01", Stage=STAGE, Decision="How would you like to answer the questions?", Options="Guide me,I'll edit the file,Chat", Question_Kind="answer-mode", Question_Type="answer-mode")
+ASK = {"kind": "ask", "type": "stage-question", "phase": "inception", "stage": STAGE, "unit": "", "question": "Q4: 通知はいつ送りますか", "choices": ["朝にまとめて", "すぐ送る", "Other"], "file": "", "asked": "2026-12-02T03:00:01Z", "more": 0}
+ANSWERS = {"kind": "answers", "phase": "inception", "stage": STAGE, "unit": "", "path": QUESTIONS, "total": 3}
+
+
+class ProjectWaitingTest(unittest.TestCase):
+    """What the stage in hand waits for beyond its gate: a question asked in the chat, or word that the answers are written."""
+
+    def waiting(self, project):
+        return records.approvals(str(project.path))["approvals"]
+
+    def test_a_question_asked_in_the_chat_and_not_answered_waits(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.log(started("03:00:00"), asked("03:00:01"))
+            before = project.snapshot()
+            self.assertEqual(records.approvals(str(project.path)), {"work": WORK, "way": None, "approvals": [ASK]})
+            self.assertEqual(project.snapshot(), before)
+            project.log(started("03:00:00"), asked("03:00:01"), answered("03:00:02"))
+            self.assertEqual(self.waiting(project), [])
+
+    def test_the_question_is_the_stage_in_hands_and_only_while_the_stage_is_worked_on(self):
+        with SampleProject() as project:
+            project.log(started("03:00:00"), asked("03:00:01"))
+            for box, kinds in (("-", ["ask"]), ("R", []), ("?", ["gate"]), ("x", []), (" ", []), ("S", [])):
+                with self.subTest(box=box):
+                    project.box(box)
+                    self.assertEqual([one["kind"] for one in self.waiting(project)], kinds)
+            project.box("-")
+            project.log(started("03:00:00", "user-stories"), asked("03:00:01", stage="user-stories"))  # a stage the work is not on
+            self.assertEqual(self.waiting(project), [])
+
+    def test_a_stage_being_revised_reads_from_its_request_for_changes(self):
+        with SampleProject() as project:
+            project.box("R")
+            rejected = audit_row("GATE_REJECTED", "03:00:05", Stage=STAGE)
+            project.log(started("03:00:00"), asked("03:00:01"), rejected)
+            self.assertEqual(self.waiting(project), [])
+            project.log(started("03:00:00"), asked("03:00:01"), rejected, asked("03:00:06", "Keep that for next time?", "Yes, for this project,No"))
+            self.assertEqual([(one["kind"], one["question"]) for one in self.waiting(project)], [("ask", "Keep that for next time?")])
+
+    def test_the_summary_question_names_the_question_file_by_its_path_under_the_records(self):
+        with SampleProject() as project:
+            project.box("-")
+            summary = {"Checkpoint": "Consolidated Summary Confirmation", "Question_Type": "summary-confirmation"}
+
+            def asked_about(file):
+                project.log(started("03:00:00"), audit_row("DECISION_RECORDED", "03:00:01", Stage=STAGE, Decision="Does this all look correct before I generate the artifact?", Options="Looks correct,Request changes", Questions_File=file, **summary))
+                (found,) = self.waiting(project)
+                return found
+
+            found = asked_about(f"aidlc/{QUESTIONS}")
+            self.assertEqual((found["kind"], found["type"], found["file"], found["choices"]), ("ask", "summary-confirmation", QUESTIONS, ["Looks correct", "Request changes"]))
+            for name, file in (
+                ("a file that is not there", f"aidlc/{QUESTIONS}".replace("requirements-analysis-questions", "missing-questions")),
+                ("a file that is no question file", f"aidlc/{RECORD}/aidlc-state.md"),
+                ("a path out of the records", "aidlc/../outside-questions.md"),
+                ("a path from the machine's root", str(project.outside)),
+                ("no path", ""),
+            ):
+                with self.subTest(name):
+                    self.assertEqual(asked_about(file)["file"], "")
+
+    def test_answers_all_written_wait_to_be_told(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.log(started("03:00:00"))
+            self.assertEqual(self.waiting(project), [])  # one question is still open in the file
+            project.answer_all()
+            before = project.snapshot()
+            self.assertEqual(self.waiting(project), [ANSWERS])
+            self.assertEqual(project.snapshot(), before)
+
+    def test_they_do_not_while_something_else_is_the_next_thing(self):
+        with SampleProject() as project:
+            project.answer_all()
+            looks = answered("03:00:03", "Looks correct", event="SUMMARY_CONFIRMATION_RECORDED")
+            for name, box, rows, kinds in (
+                ("a question is open in the chat", "-", (started("03:00:00"), asked("03:00:01")), ["ask"]),
+                ("the answers are confirmed", "-", (started("03:00:00"), looks), []),
+                ("a change to the answers was asked for", "-", (started("03:00:00"), answered("03:00:03", "Request changes", event="SUMMARY_CONFIRMATION_RECORDED")), ["answers"]),
+                ("the stage began again after they were confirmed", "-", (started("03:00:00"), looks, started("03:00:09")), ["answers"]),
+                ("the stage is being revised", "R", (started("03:00:00"),), []),
+                ("the stage waits at its gate", "?", (started("03:00:00"),), ["gate"]),
+                ("the stage is done", "x", (started("03:00:00"),), []),
+                ("no log", "-", (), ["answers"]),
+            ):
+                with self.subTest(name):
+                    project.box(box)
+                    project.log(*rows)
+                    self.assertEqual([one["kind"] for one in self.waiting(project)], kinds)
+
+    def test_a_stage_without_questions_has_nothing_to_tell(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.file().unlink()
+            self.assertEqual(self.waiting(project), [])
+            project.file().write_text("# 質問はありません\n", encoding="utf-8")
+            self.assertEqual(self.waiting(project), [])
+            project.file().unlink()
+            project.file().mkdir()
+            self.assertEqual(self.waiting(project), [])
+
+    def test_the_unit_in_hands_own_file_is_the_one_read(self):
+        with SampleProject() as project:
+            unit = "- **Active Unit**: u1-booking\n- **Unit Stage**: Functional Design\n"
+            state = project.file(f"{RECORD}/aidlc-state.md")
+            written = STATE.read_text(encoding="utf-8").replace("- [?] requirements-analysis", "- [x] requirements-analysis").replace("- [ ] functional-design", "- [-] functional-design")
+            written = written.replace("- **Current Stage**: requirements-analysis", "- **Current Stage**: functional-design").replace("## Runtime State\n", f"## Runtime State\n{unit}")
+            state.write_text(written, encoding="utf-8")
+            of_unit = f"{RECORD}/construction/u1-booking/{UNIT_STAGE}/{UNIT_STAGE}-questions.md"
+            of_stage = f"{RECORD}/construction/{UNIT_STAGE}/{UNIT_STAGE}-questions.md"
+            self.assertEqual(self.waiting(project), [])  # the stage has no question file
+            for relative in (of_unit, of_stage):
+                project.file(relative).parent.mkdir(parents=True, exist_ok=True)
+                project.file(relative).write_text(project.file().read_text(encoding="utf-8"), encoding="utf-8")
+            project.answer_all(of_stage)
+            self.assertEqual(self.waiting(project), [])  # the unit's own file has a question open
+            project.answer_all(of_unit)
+            self.assertEqual(self.waiting(project), [{"kind": "answers", "phase": "construction", "stage": UNIT_STAGE, "unit": "u1-booking", "path": of_unit, "total": 3}])
+            project.file(of_unit).unlink()
+            self.assertEqual(self.waiting(project), [{"kind": "answers", "phase": "construction", "stage": UNIT_STAGE, "unit": "", "path": of_stage, "total": 3}])
+
+    def test_a_question_of_aidlcs_own_is_told_by_its_type_after_the_rest(self):
+        with SampleProject() as project:
+            project.ask_about_the_plan(step=plan_step(ask_type="unit-paused", stage="functional-design"))
+            self.assertEqual(self.waiting(project), [GATE, {"kind": "chat", "type": "unit-paused", "stage": "functional-design"}])
+            project.ask_about_the_plan()
+            self.assertEqual(self.waiting(project), [GATE, PLAN])
+            project.step_file().write_text("{", encoding="utf-8")
+            self.assertEqual(self.waiting(project), [GATE])
+
+    def test_the_way_the_person_answers_is_read_from_the_log(self):
+        with SampleProject() as project:
+            project.log(WAY_ASKED, answered("02:00:02", "I'll edit the file"))
+            self.assertEqual(records.approvals(str(project.path))["way"], "file")
+            project.log(WAY_ASKED, answered("02:00:02", "1"))
+            self.assertEqual(records.approvals(str(project.path))["way"], "guide")
+            project.log(WAY_ASKED)
+            self.assertIsNone(records.approvals(str(project.path))["way"])
+
+    def test_every_file_of_the_log_is_read_in_the_order_of_the_rows_times(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.log(started("03:00:00"), asked("03:00:01"))
+            project.log(answered("03:00:02"), name="machine-2.md")
+            self.assertEqual(self.waiting(project), [])
+            project.log(answered("02:59:59"), name="machine-2.md")  # an answer from before the question
+            self.assertEqual(self.waiting(project), [ASK])
+
+    def test_what_is_not_a_file_of_the_log_is_not_read(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.log(started("03:00:00"), asked("03:00:01"))
+            for name in (".hidden.md", "notes.txt", "machine-2.md.bak"):
+                project.log(answered("03:00:02"), name=name)
+            (project.records / RECORD / "audit" / "folder.md").mkdir()
+            self.assertEqual(self.waiting(project), [ASK])
+            outside = project.path.parent / "outside-log.md"
+            os.replace(project.log(answered("03:00:02"), name="machine-2.md"), outside)
+            os.symlink(outside, project.records / RECORD / "audit" / "machine-2.md")
+            self.assertEqual(self.waiting(project), [ASK])  # a link out of the records is not followed
+            (project.records / RECORD / "audit" / "machine-3.md").write_bytes(b"\xff\xfe not text \xff")
+            self.assertEqual(self.waiting(project), [ASK])
+
+    def test_without_a_log_nothing_is_asked(self):
+        with SampleProject() as project:
+            project.box("-")
+            log = project.records / RECORD / "audit"
+            (log / "machine-1.md").unlink()
+            self.assertEqual(self.waiting(project), [])
+            log.rmdir()
+            self.assertEqual(self.waiting(project), [])
+            log.write_text("a file where the folder would be\n", encoding="utf-8")
+            self.assertEqual(self.waiting(project), [])
+
+    def test_of_a_long_file_the_end_is_read(self):
+        with SampleProject() as project:
+            project.box("-")
+            rows = [answered("02:59:00", "前の段階の答え", "practices-discovery"), started("03:00:00"), asked("03:00:01", "Q1: はじめの問い"), answered("03:00:02"), asked("03:00:03", "Q2: あとの問い")]
+            project.log(*rows)
+            size = lambda kept: len("".join(kept).encode("utf-8"))  # noqa: E731
+            limit = records.MAX_AUDIT_BYTES
+            try:
+                # The end that is read begins inside a row: what is left of that row is dropped, and the rows after it are read.
+                records.MAX_AUDIT_BYTES = size(rows[1:]) + 20
+                self.assertEqual([one["question"] for one in self.waiting(project)], ["Q2: あとの問い"])
+                records.MAX_AUDIT_BYTES = size(rows[2:]) + 20  # the row that says when the stage began is the one cut
+                self.assertEqual(self.waiting(project), [])
+                records.MAX_AUDIT_BYTES = size(rows[4:]) - 20  # nothing whole is left
+                self.assertEqual(self.waiting(project), [])
+            finally:
+                records.MAX_AUDIT_BYTES = limit
+            self.assertEqual([one["question"] for one in self.waiting(project)], ["Q2: あとの問い"])
+
+    def test_only_so_many_files_of_the_log_are_read(self):
+        with SampleProject() as project:
+            project.box("-")
+            limit = records.MAX_AUDIT_FILES
+            try:
+                records.MAX_AUDIT_FILES = 2
+                project.log(started("03:00:00"), name="a.md")
+                project.log(asked("03:00:01"), name="b.md")
+                project.log(answered("03:00:02"), name="c.md")
+                (project.records / RECORD / "audit" / "machine-1.md").unlink()
+                self.assertEqual(self.waiting(project), [ASK])
+            finally:
+                records.MAX_AUDIT_FILES = limit
 
 
 if __name__ == "__main__":
