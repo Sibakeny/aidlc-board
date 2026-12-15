@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CONFIRM_AFTER, GuideView, PRESSED_FOR, WATCH_EVERY } from '../src/GuideView'
+import { CONFIRM_AFTER, GuideView, PRESSED_FOR, READ_WITHIN, WATCH_EVERY } from '../src/GuideView'
 import type { Chat, Send } from '../src/chats'
 import type { Known } from '../src/next'
 import { APPROVALS, PROGRESS, SETUP } from './sample'
@@ -177,13 +177,23 @@ describe('asking AI-DLC to go on', () => {
     const words = (await within(form).findByRole('textbox')) as HTMLTextAreaElement
     expect(words.value).toBe(CONTINUE)
     expect(send).not.toHaveBeenCalled() // written for the person to read, not sent
-    // The words go on with the work only in a chat that ran AI-DLC for it: the form says which chat to pick.
-    expect(form.textContent).toContain('送り先は、この作業で AI-DLC を動かしていたチャットにしてください。新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。')
+    // With one chat there is no pick to make: the form says only what to do where that chat will not do.
+    expect(form.textContent).toContain('新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。')
+    expect(form.textContent).not.toContain('送り先は、')
 
     fireEvent.click(within(form).getByRole('button', { name: 'チャットへ送る' }))
     await waitFor(() => expect(send.mock.calls).toEqual([['a', CONTINUE]]))
     await waitFor(() => expect(on.answered.mock.calls).toEqual([['a', 'sent']]))
     expect(answered).toHaveBeenCalledWith(PROJECT, 'a')
+  })
+
+  it('says which chat to pick where there are several: the words go on with the work only in a chat that ran AI-DLC for it', async () => {
+    view({ lists: [[chat('a'), chat('b')]] })
+    await waitFor(() => expect(mark().textContent).toBe('止まっています'))
+    press('続きを頼む')
+    const form = await within(guide()).findByRole('form', { name: 'AI-DLC に続きを頼む文' })
+    await within(form).findByRole('combobox', { name: '送り先のチャット' })
+    expect(form.textContent).toContain('送り先は、この作業で AI-DLC を動かしていたチャットにしてください。新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。')
   })
 
   it('is offered for work that was set aside, without sending the person to the chat first', async () => {
@@ -236,13 +246,31 @@ describe('the turn of a chat', () => {
 
     redraw({ sent: { key: 'a', sure: true } })
     // At once: the person is not offered to ask twice, and reads that the message left.
-    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。今は、AI-DLC が読んでいます。'])
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。次は、AI-DLC が進めます。'])
     expect(list).toHaveBeenCalledTimes(1)
     await pass(CONFIRM_AFTER - 1)
     expect(list).toHaveBeenCalledTimes(1)
     await pass(1)
     expect(list).toHaveBeenCalledTimes(2)
-    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。今は、AI-DLC が読んでいます。'])
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。次は、AI-DLC が進めます。'])
+    expect(on.again).not.toHaveBeenCalled()
+  })
+
+  it('keeps what the page said of its message while the chat list cannot show the turn yet', async () => {
+    vi.useFakeTimers()
+    const { list, on, redraw } = view({ lists: [STILL, STILL, AT_WORK] })
+    await settle()
+    const message = { key: 'a', sure: true }
+    redraw({ sent: message })
+    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
+    // The page reads everything again a moment after the message (the person came back to it, or another turn ended): the list is still the old one.
+    redraw({ sent: message, again: 1 })
+    await settle()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(title()).toBe('送りました。次は、AI-DLC が進めます。') // not taken back
+    await pass(CONFIRM_AFTER)
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
     expect(on.again).not.toHaveBeenCalled()
   })
 
@@ -252,9 +280,9 @@ describe('the turn of a chat', () => {
     await settle()
     expect(title()).toBe('下の 1 件に答えてください。')
     redraw({ sent: { key: 'a', sure: true } }) // the answer to that one went out
-    expect(title()).toBe('送りました。今は、AI-DLC が読んでいます。')
+    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
     await pass(CONFIRM_AFTER)
-    expect(title()).toBe('送りました。今は、AI-DLC が読んでいます。')
+    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
     await pass(WATCH_EVERY)
     expect(on.again).toHaveBeenCalledTimes(1) // ended: the page reads what waits now
     expect(title()).toBe('下の 1 件に答えてください。') // until then the line says what the records say
@@ -322,11 +350,31 @@ describe('the turn of a chat', () => {
     await settle()
     await pass(WATCH_EVERY)
     expect(list).toHaveBeenCalledTimes(2) // on its way
-    await pass(WATCH_EVERY * 3)
+    await pass(WATCH_EVERY)
     expect(list).toHaveBeenCalledTimes(2) // no newer reading was started over it
     await act(async () => slow.send(STILL))
     expect(mark().textContent).toBe('止まっています') // the slow answer counts
     expect(on.again).toHaveBeenCalledTimes(1)
+  })
+
+  it('is asked about again when an answer does not come at all: the watch does not stop for it', async () => {
+    vi.useFakeTimers()
+    const never = later<Chat[]>()
+    const { list, on } = view({ lists: [AT_WORK, never.promise, STILL] })
+    await settle()
+    await pass(WATCH_EVERY)
+    expect(list).toHaveBeenCalledTimes(2) // on its way, and it stays there
+    await pass(READ_WITHIN - 1)
+    expect(list).toHaveBeenCalledTimes(2) // nothing newer is started over it until it is given up
+    expect(mark().textContent).toBe('AI-DLC の番')
+    expect(on.again).not.toHaveBeenCalled()
+    await pass(WATCH_EVERY)
+    expect(list).toHaveBeenCalledTimes(3) // given up, which itself says nothing of the turn: the next reading was free to begin, and saw the turn end
+    expect(mark().textContent).toBe('止まっています')
+    expect(on.again).toHaveBeenCalledTimes(1)
+    // The answer that comes after all is of no use any more.
+    await act(async () => never.send(AT_WORK))
+    expect(mark().textContent).toBe('止まっています')
   })
 
   it('is watched while it goes on, and the page reads everything again when it has ended', async () => {

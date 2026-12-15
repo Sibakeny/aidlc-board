@@ -187,7 +187,13 @@ export function ReplyBox({ project, chats, send, name, called, options, before, 
                   {list[0].running ? '（進行中）' : ''}
                 </p>
               )}
-              {reply.where ? <p className="ab-muted">{reply.where}</p> : null}
+              {/* Which chat to pick is said only where there is a pick to make. */}
+              {(list.length > 1 && reply.where) || reply.elsewhere ? (
+                <p className="ab-muted">
+                  {list.length > 1 ? reply.where : null}
+                  {reply.elsewhere}
+                </p>
+              ) : null}
               <label className="ab-note">
                 チャットへ送る文（あなたの文として送ります。書き足したり、書きかえたりできます）
                 {/* What is still to be written is said to whoever is in the box, not only shown under it. */}

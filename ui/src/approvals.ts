@@ -20,8 +20,10 @@ export interface Reply {
   wordsNeeded: boolean
   /** What to write into the message, when that is not what to change. */
   hint?: string
-  /** Which chat the message is for, where not every chat of the project will do. */
+  /** Which chat the message is for, where not every chat of the project will do: said where there are chats to choose from. */
   where?: string
+  /** What to do where no chat of the project will do: said whatever chats there are. */
+  elsewhere?: string
 }
 
 /**
@@ -46,7 +48,8 @@ export const CONTINUE: Reply = {
   label: '続きを頼む',
   words: 'AI-DLC の続きをお願いします。',
   wordsNeeded: false,
-  where: '送り先は、この作業で AI-DLC を動かしていたチャットにしてください。新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。',
+  where: '送り先は、この作業で AI-DLC を動かしていたチャットにしてください。',
+  elsewhere: '新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。',
 }
 
 /** AI-DLC's three ways to answer, by its own labels, in the page's words. The first is the one this page is made for. */

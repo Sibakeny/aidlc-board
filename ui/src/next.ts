@@ -52,19 +52,20 @@ export interface Known {
  * then how AI-DLC is set up: a card on the page can be answered whatever else is so.
  */
 export function nextStep({ setup, records, waiting, running, told }: Known): Next | null {
-  // AI-DLC is reading what the page sent. What waited for it is answered, though the records do not say so until the turn has ended.
+  // The page sent a message, and its chat is in a turn. What waited for it is answered, though the records do not say so until the turn has ended.
+  // The line does not say that AI-DLC is reading the message: sent while a turn went on, it is read once that turn is over.
   if (told && running === true) {
-    return { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。今は、AI-DLC が読んでいます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
+    return { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。次は、AI-DLC が進めます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
   }
   const waits = waiting?.approvals ?? []
   const count = waits.length
   if (count > 0) {
-    // The one thing that waits is the stage's question file: the line says which of its two steps is next.
+    // The one thing that waits is the stage's question file: the line says which of its two steps is next. What the step leads to is said by the card under the line, once.
     const file = count === 1 && waits[0].kind === 'answers' ? waits[0] : null
     if (file) {
       return file.open > 0
-        ? { turn: 'you', mark: 'あなたの番', title: `残りの質問 ${file.open} 件に答えてください。`, detail: '下の「質問を開く」から答えられます。全部答えると、AI-DLC に伝えられます。', leads: [] }
-        : { turn: 'you', mark: 'あなたの番', title: '下の 1 件を、AI-DLC に伝えてください。', detail: '伝えると、AI-DLC が答えを読んで、先へ進みます。', leads: [] }
+        ? { turn: 'you', mark: 'あなたの番', title: `残りの質問 ${file.open} 件に答えてください。`, detail: '下の「質問を開く」から答えられます。', leads: [] }
+        : { turn: 'you', mark: 'あなたの番', title: '下の 1 件を、AI-DLC に伝えてください。', detail: '伝えると、AI-DLC が先へ進みます。', leads: [] }
     }
     return {
       turn: 'you',

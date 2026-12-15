@@ -50,6 +50,23 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(q3.selected, ())
         self.assertFalse(q3.answered)
 
+    def test_a_line_of_underscores_marks_where_to_write_and_is_no_answer(self):
+        # AI-DLC takes an answer of nothing but underscores for one still to be given.
+        for written in ("____", "_", "  ___  "):
+            with self.subTest(written):
+                q3 = by_id(FIXTURE.replace("[Answer]:\n", f"[Answer]: {written}\n"))["Q3"]
+                self.assertFalse(q3.answered)
+                self.assertEqual((q3.selected, q3.note), ((), ""))
+        # Anything more than underscores is an answer, as AI-DLC reads it.
+        for written, note in (("_A_", "_A_"), ("_ _", "_ _"), ("__init__ のままにする", "__init__ のままにする")):
+            with self.subTest(written):
+                q3 = by_id(FIXTURE.replace("[Answer]:\n", f"[Answer]: {written}\n"))["Q3"]
+                self.assertTrue(q3.answered)
+                self.assertEqual((q3.selected, q3.note), ((), note))
+        # A question without options keeps no underscores as its text either.
+        plain = by_id("## Q1. 自由に書く質問\n\n[Answer]: ____\n")["Q1"]
+        self.assertEqual((plain.answered, plain.note), (False, ""))
+
     def test_fenced_code_is_not_read_as_a_question(self):
         items = by_id()
         self.assertNotIn("Q9", items)
@@ -422,6 +439,13 @@ class ChooseTest(unittest.TestCase):
         before, after = FIXTURE.splitlines(keepends=True), changed.splitlines(keepends=True)
         self.assertEqual(len(before), len(after))
         self.assertEqual([b for a, b in zip(before, after) if a != b], ["[Answer]: B\n"])
+
+    def test_a_choice_is_written_over_the_underscores(self):
+        marked = FIXTURE.replace("[Answer]:\n", "[Answer]: ____\n")
+        self.assertEqual(marked.count("[Answer]: ____\n"), 1)
+        self.assertEqual(questions.choose(marked, "Q3", ["B"]), marked.replace("[Answer]: ____\n", "[Answer]: B\n"))
+        # Nothing chosen leaves the mark as it is written.
+        self.assertEqual(questions.choose(marked, "Q3", []), marked)
 
     def test_the_same_choice_leaves_the_written_answer_as_it_is(self):
         text = QUESTION.format(" X — 自分の案")  # a person's own way of writing it

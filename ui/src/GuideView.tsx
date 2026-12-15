@@ -31,6 +31,27 @@ export const CONFIRM_AFTER = 2500
 export const WATCH_EVERY = 5000
 /** How long the button that reads again shows that it was pressed: the reading itself may change nothing on the page. */
 export const PRESSED_FOR = 800
+/** How long a reading of the chats may take. One that takes longer is given up, so that the watch reads again. */
+export const READ_WITHIN = 10000
+
+const LATE = Symbol('late')
+
+/** The promise's own end, or a refusal with `LATE` when it has not come in `time`. */
+function within<T>(promise: Promise<T>, time: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(LATE), time)
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        window.clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
 
 /**
  * The line at the top of the page: whose move it is, and the one thing to do next.
@@ -54,6 +75,8 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
   const was = useRef<boolean | null>(null)
   // How many readings are on their way. The watch starts none while one is: a slow answer is then not dropped for a newer reading, time after time.
   const flying = useRef(0)
+  // A message just went out, and the reading that looks for its turn has not begun: the chat list does not show the turn yet.
+  const confirming = useRef(false)
   const listed = chats !== null
   // A reading that ends after the line is gone is of a project no longer shown: it tells nothing.
   useEffect(
@@ -72,14 +95,17 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
       flying.current += 1
       let now: boolean | null
       try {
-        now = (await from.list(project)).some((one) => one.running)
-      } catch {
+        now = (await within(from.list(project), READ_WITHIN)).some((one) => one.running)
+      } catch (error) {
+        // No answer in time says nothing: the line stays as it is, and the next reading is free to begin.
+        if (error === LATE) return
         // Not known: the line then says less, and claims nothing about AI-DLC.
         now = null
       } finally {
         flying.current -= 1
       }
-      if (turn !== latest.current) return
+      // A list read before the message's turn can show does not take back what the page said of the message.
+      if (turn !== latest.current || confirming.current) return
       const ended = was.current === true && now === false
       was.current = now
       setRunning(now)
@@ -104,8 +130,15 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
       setRunning(true)
       setTold(true)
     }
-    const timer = window.setTimeout(() => void read(true), CONFIRM_AFTER)
-    return () => window.clearTimeout(timer)
+    confirming.current = true
+    const timer = window.setTimeout(() => {
+      confirming.current = false
+      void read(true)
+    }, CONFIRM_AFTER)
+    return () => {
+      confirming.current = false
+      window.clearTimeout(timer)
+    }
   }, [sent, read])
 
   // While a turn goes on, its end is looked for: nobody has to press a button to see that it is their move.

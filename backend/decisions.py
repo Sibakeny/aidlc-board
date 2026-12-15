@@ -23,7 +23,8 @@ AI-DLC agree on what is open:
                     Request Changes, for a stage being revised) and not
                     answered since. One reply answers all of them.
     answer_way      `latestRecordedAnswerMode`: the person's last answer to
-                    "How would you like to answer the questions?".
+                    "How would you like to answer the questions?", or the
+                    way a later stage's start says it took over.
     heard           whether AI-DLC took up the answers of the stage since the
                     stage began: it logged an answer to one of its
                     questions, or asked whether its summary is right.
@@ -213,10 +214,20 @@ def open_question(log: list[Row], stage: str, revising: bool = False, among: Ite
 
 
 def answer_way(log: list[Row]) -> str | None:
-    """How the person last said they answer a stage's questions: `guide`, `file` or `chat`; None when the log names no way."""
+    """How the person last said they answer a stage's questions: `guide`, `file` or `chat`; None when the log names no way.
+
+    The way is the answer to AI-DLC's question about it. A later stage asks no
+    such question: its start names the way it took over (`Answer Mode: file
+    (reused from <stage>)`), which is read too, so that the way is known where
+    the question itself is no longer in the part of the log that is read.
+    """
     open_at: dict[tuple[str, str], Row | None] = {}
     latest = None
     for row in log:
+        if row.event == STARTED and not _alone(row):
+            taken = (row.get("Answer Mode") or "").partition(" ")[0]
+            latest = taken if taken in WAYS else latest
+            continue
         if row.event not in PAIRING or _alone(row) or row.stage is None:
             continue
         key = (row.stage, row.get("Unit") or "")
@@ -247,7 +258,8 @@ def approves_together(log: list[Row], stage: str) -> list[str]:
     return []
 
 
-REDO = "redo"  # the `Reopen` of a step the person asked to have done from scratch
+REDO = "redo"  # the `Reopen` of a step the person asked to have done from scratch, and the `Decision` of one AI-DLC was told to redo
+REUSED = "ARTIFACT_REUSED"  # the person's answer to "keep, change or redo what is there already"
 
 
 def _taken_again(row: Row, stage: str, unit: str) -> bool:
@@ -261,17 +273,48 @@ def _taken_again(row: Row, stage: str, unit: str) -> bool:
     return bool(unit) and row.event == REJECTED and row.get("Unit") == unit and stage in {row.stage, *options(row.get("Gate Stages"))}
 
 
+def _redone(row: Row, stage: str, unit: str) -> bool:
+    """Whether the row says the unit's step at the stage is done from scratch, after AI-DLC's `reuseIsForUnit`.
+
+    Coming back to a step whose documents are there already, AI-DLC asks
+    whether to keep them, change them or redo the step, and logs the answer
+    (`ARTIFACT_REUSED`, `Decision`). The row names the unit in `Unit`, or
+    else only in the folders it lists (`Artifacts`:
+    `construction/<unit>/<stage>/`): then every one of them is the unit's.
+    """
+    if not unit or row.event != REUSED or row.get("Decision") != REDO or row.stage != stage or _alone(row):
+        return False
+    named = row.get("Unit")
+    if named is not None:
+        return named == unit
+    folders = [path.strip().replace("\\", "/") for path in (row.get("Artifacts") or "").split(",") if path.strip()]
+    return bool(folders) and all(_unit_of(folder) == unit for folder in folders)
+
+
+def _unit_of(folder: str) -> str | None:
+    """The unit whose folder under `construction/` the path is in; None when it is in none."""
+    parts = folder.split("/")
+    for index, part in enumerate(parts[:-2]):
+        if part == "construction":
+            return parts[index + 1]
+    return None
+
+
 def sent_back(log: list[Row], stage: str, unit: str) -> bool:
     """Whether the unit's step at the stage was sent back for changes, and has not ended again since.
 
     AI-DLC changes no file then, and does not ask again what is answered: the
     question file still holds the answers it took up the first time. A step
-    the person asked to have done from scratch (`Reopen: redo`) is not one
-    sent back: its questions are asked afresh (see `heard`).
+    done from scratch is not one sent back, whether the person asked for
+    that when they opened it again (`Reopen: redo`) or when AI-DLC asked what
+    to do with what is there (`_redone`): its questions are asked afresh
+    (see `heard`).
     """
     if not unit:
         return False
     for row in reversed(log):
+        if _redone(row, stage, unit):
+            return False
         if row.get("Unit") != unit:
             continue
         if row.event == UNIT_DONE and row.stage == stage:
@@ -301,13 +344,14 @@ def heard(log: list[Row], stage: str, unit: str = "", walking: bool = False) -> 
     is counted from the end of the step before it (`UNIT_COMPLETED`, of any
     unit: one is in work at a time), or from the last start of any stage
     when no step has ended since. A step of the unit done from scratch at
-    the person's word (`Reopen: redo`) begins with that row: its questions
-    are asked afresh, and the answers to them are still to be told.
+    the person's word (`Reopen: redo`, or `_redone`) begins with that row:
+    its questions are asked afresh, and the answers to them are still to be
+    told.
     """
-    relevant = [row for row in log if row.event in PAIRING or row.event == STARTED or (walking and row.event == UNIT_DONE)]
+    relevant = [row for row in log if row.event in PAIRING or row.event == STARTED or (walking and (row.event == UNIT_DONE or _redone(row, stage, unit)))]
 
     def begins(row: Row) -> bool:
-        if row.event == UNIT_DONE:
+        if row.event == UNIT_DONE or row.event == REUSED:
             return True
         if walking and _taken_again(row, stage, unit) and row.get("Reopen") == REDO:
             return True
