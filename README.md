@@ -1,10 +1,14 @@
 # aidlc-board
 
-A Kiro Crew app that shows AI-DLC's questions as a form, so a team can read and
+A Kiro Crew app for [AI-DLC](https://github.com/awslabs/aidlc-workflows) (AI-Driven Development Life Cycle).
+It shows AI-DLC's questions as a form, so a team can read and
 answer them without opening the Markdown files. What it is for, and what comes
 next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
 
-![The board: what comes next, what waits for you, and how far the work has come](assets/screenshots/board-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/board-dark.png">
+  <img alt="The board: what comes next, what waits for you, and how far the work has come" src="assets/screenshots/board-light.png">
+</picture>
 
 ## What it does today
 
@@ -88,23 +92,37 @@ They are not part of the app: `app.json` lists no agent and no skill, so install
 
 ## Install
 
-It needs Kiro Crew 0.15.0 or later.
+It needs Kiro Crew 0.15.0 or later, and AI-DLC's `aidlc` command-line tool on the same machine.
+[AI-DLC's README](https://github.com/awslabs/aidlc-workflows) says how to install that tool.
 
-```bash
-kirocrew app install https://github.com/Sibakeny/aidlc-board
-kirocrew app enable aidlc-board
-```
+1. Install the app:
 
-From a clone, give the folder in place of the address: `kirocrew app install /path/to/aidlc-board`.
+   ```bash
+   kirocrew app install https://github.com/Sibakeny/aidlc-board
+   ```
+
+   From a clone, give the folder in place of the address: `kirocrew app install /path/to/aidlc-board`.
+
+2. Enable it in the dashboard. On the Library page, open the app's ⋯ menu, open Details, and press Enable.
+   Kiro Crew shows what the app receives and asks you to trust it: say yes. That trusts this one app, and enables it.
+
+3. Open "AI-DLC Board" in the dashboard's sidebar, and pick a project.
+
+In a terminal, `kirocrew app enable aidlc-board` enables an app that is already trusted.
+Before that it is refused with `app_execution_denied`.
 
 ### The app runs code on your machine
 
 The app has a backend, `backend/server.py`: a Python program that Kiro Crew starts on your machine.
-It listens on `127.0.0.1` only, and it runs the `aidlc` tool in the project you pick.
-The app has no install script and no hook.
+It listens on `127.0.0.1` only. The app has no install script and no hook.
 
-Kiro Crew runs no code of a third-party app until you trust the app. It asks when you enable this one: say yes there.
-An app that is not trusted shows `app_execution_denied` in place of a working page.
+The backend starts one other program, the `aidlc` tool, in the project you pick. It starts it without a shell,
+with arguments from a fixed list in `backend/aidlc_cli.py`: three commands read how the project is set up,
+two record the scope and the model preset you pick, and two set AI-DLC up when you press install
+(a dry run you look at, then that plan applied). It starts no test, no server and no git.
+
+Kiro Crew runs no code of a third-party app until you trust the app.
+An app that is not trusted is refused with `app_execution_denied` in place of a working install.
 
 Trusting this one app is enough. The setting "Trust every third-party app" (Settings → Security → Third-party apps,
 `agent.apps_allow_third_party`) admits it as well, and every other app with it; this app does not need it.
@@ -117,7 +135,7 @@ Trusting this one app is enough. The setting "Trust every third-party app" (Sett
 |---|---|
 | `icon.svg`, `icon.png` | The icon. The PNG is the SVG drawn at 512 by 512, with no transparency. |
 | `hero-light.svg`, `hero-dark.svg` | The picture on store cards. One drawing in the two themes' colours. |
-| `screenshots/` | The page as it is built from `ui/src/`, drawn with sample data and the dashboard's own stylesheet, 1200 wide. Buttons and badges come from the dashboard at run time; in these pictures a plain stand-in draws them. |
+| `screenshots/` | The page as it is built from `ui/src/`, drawn with sample data and the dashboard's own stylesheet, 1200 wide. Buttons and badges come from the dashboard at run time; in these pictures a plain stand-in draws them. The script that drew them is not kept here: pictures taken from a running dashboard can take their place. |
 
 ## License
 

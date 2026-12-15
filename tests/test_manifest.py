@@ -45,11 +45,17 @@ def _png(rel: str) -> tuple[int, int, bool]:
 
 
 def _svg(rel: str) -> tuple[int, int]:
-    """The width and height an SVG is drawn in."""
-    box = re.search(r'<svg[^>]*\sviewBox="0 0 (\d+) (\d+)"', (ROOT / rel).read_text(encoding="utf-8"))
+    """The width and height an SVG is drawn in. Where it names a size of its own, that is the same one."""
+    opening = re.search(r"<svg\b[^>]*>", (ROOT / rel).read_text(encoding="utf-8"))
+    box = re.search(r'\sviewBox="0 0 (\d+) (\d+)"', opening.group(0)) if opening else None
     if not box:
         raise AssertionError(f"{rel} has no viewBox that starts at 0 0")
-    return int(box.group(1)), int(box.group(2))
+    size = int(box.group(1)), int(box.group(2))
+    for name, length in zip(("width", "height"), size):
+        named = re.search(rf'\s{name}="([^"]*)"', opening.group(0))
+        if named and named.group(1) != str(length):
+            raise AssertionError(f"{rel} is {named.group(1)} in {name} and {length} in its viewBox")
+    return size
 
 
 class ManifestTest(unittest.TestCase):
@@ -154,6 +160,19 @@ class StoreListingTest(unittest.TestCase):
                 # The store reads the bytes as committed: a Git LFS pointer in their place is no picture.
                 self.assertFalse(file.read_bytes().startswith(b"version https://git-lfs"))
 
+    def test_a_drawing_is_a_picture_and_nothing_more(self):
+        # The store serves an SVG as it is: one that runs a script, or draws from another address, is refused here.
+        drawings = sorted(path for path in (ROOT / "assets").rglob("*.svg"))
+        self.assertTrue(drawings)
+        for path in drawings:
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                for banned in ("<script", "<foreignObject", "<style", "<!ENTITY", "<!DOCTYPE", "<image", "<use", "<iframe", "href", "javascript:"):
+                    self.assertNotIn(banned.lower(), text.lower())
+                self.assertNotRegex(text, r"\son[a-z]+\s*=")  # no handler of a click or a load
+                # A colour or a shape named by address is one of the drawing's own.
+                self.assertEqual([found for found in re.findall(r"url\(([^)]*)\)", text) if not found.startswith("#")], [])
+
     def test_the_icon_is_a_square_of_512_that_nothing_shows_through(self):
         self.assertEqual(_png(MANIFEST["iconPath"]), (512, 512, False))
 
@@ -175,8 +194,11 @@ class StoreListingTest(unittest.TestCase):
         for rel in (*light, *dark):
             with self.subTest(path=rel):
                 width, height, _ = _png(rel)
-                self.assertEqual(width, 1200)
+                # The store asks for about 1200 wide; a picture taken on a dense screen is twice that.
+                self.assertTrue(1000 <= width <= 2400, width)
                 self.assertLess(height, width)
+        # A scene is one size in both themes, so the gallery does not jump when the theme changes.
+        self.assertEqual([_png(rel)[:2] for rel in light], [_png(rel)[:2] for rel in dark])
 
     def test_the_tags_file_the_app_under_developer_tools(self):
         tags = MANIFEST["tags"]
@@ -207,11 +229,19 @@ class StoreListingTest(unittest.TestCase):
                 self.assertRegex(locale, r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
                 # One key the store does not know, or one value too long, and it drops the whole language.
                 self.assertLessEqual(set(listing), {*L10N_LIMITS, "highlights"})
+                # The store reads a language that leaves a key out. What is there keeps to its length.
                 for key, limit in L10N_LIMITS.items():
-                    self.assertTrue(0 < len(listing[key]) <= limit, key)
-                self.assertEqual(len(listing["highlights"]), len(MANIFEST["highlights"]))  # it says as much as the English one
-                for line in listing["highlights"]:
+                    if key in listing:
+                        self.assertTrue(0 < len(listing[key]) <= limit, key)
+                lines = listing.get("highlights", [])
+                self.assertLessEqual(len(lines), 12)
+                for line in lines:
                     self.assertTrue(0 < len(line) <= 300)
+
+    def test_the_japanese_listing_says_as_much_as_the_english_one(self):
+        listing = MANIFEST["l10n"]["ja"]
+        self.assertEqual(set(listing), {*L10N_LIMITS, "highlights"})
+        self.assertEqual(len(listing["highlights"]), len(MANIFEST["highlights"]))
 
     def test_the_page_is_named_as_the_app_is(self):
         self.assertEqual(MANIFEST["ui"]["pages"][0]["label"], MANIFEST["displayName"])
@@ -245,6 +275,15 @@ class StoreListingTest(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertIn(said, readme)
         self.assertIn(f'Kiro Crew {MANIFEST["minKiroCrewVersion"]} or later', readme)
+
+    def test_the_readme_does_not_enable_from_a_terminal_before_the_app_is_trusted(self):
+        # `kirocrew app enable` refuses an app that is not trusted yet: the steps trust it in the dashboard first.
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        install = readme[readme.index("## Install"):readme.index("### The app runs code on your machine")]
+        commands = "\n".join(re.findall(r"```bash\n(.*?)```", install, flags=re.S))
+        self.assertIn(f"kirocrew app install {MANIFEST['links'][0]['url']}", commands)
+        self.assertNotIn("app enable", commands)
+        self.assertLess(install.index("asks you to trust it"), install.index(f"kirocrew app enable {NAME}"))
 
 
 if __name__ == "__main__":

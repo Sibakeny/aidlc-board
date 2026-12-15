@@ -8,7 +8,7 @@
   </defs>
   <rect id="background" width="512" height="512" fill="url(#ground)"/>
   <g id="track" fill="none" stroke-linecap="round" stroke-width="22">
-    <line id="track-rest" x1="256" y1="256" x2="412" y2="256" stroke="#7fc4b0"/>
+    <line id="track-rest" x1="256" y1="256" x2="412" y2="256" stroke="#b4e0d3"/>
     <line id="track-done" x1="100" y1="256" x2="256" y2="256" stroke="#ffffff"/>
   </g>
   <g id="step-done">
@@ -20,6 +20,6 @@
     <circle cx="256" cy="256" r="24" fill="#ffffff"/>
   </g>
   <g id="step-next">
-    <circle cx="412" cy="256" r="48" fill="#046a50" stroke="#7fc4b0" stroke-width="18"/>
+    <circle cx="412" cy="256" r="47" fill="#046a50" stroke="#b4e0d3" stroke-width="22"/>
   </g>
 </svg>
