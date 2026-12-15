@@ -8,7 +8,7 @@ const NONE = { ...APPROVALS, approvals: [] }
 const work = (changes: Partial<Progress>): Progress => ({ ...NOW, ...changes })
 const ended = work({ current: { ...NOW.current, status: 'Completed' } })
 /** What the page knows of a project with work in hand and nothing that waits, with some of it changed. */
-const known = (changes: Partial<Known> = {}): Known => ({ setup: SETUP.chosen, records: PROGRESS, waiting: NONE, running: null, told: false, ...changes })
+const known = (changes: Partial<Known> = {}): Known => ({ setup: SETUP.chosen, records: PROGRESS, waiting: NONE, running: null, told: false, started: false, ...changes })
 const said = (changes: Partial<Known> = {}) => {
   const next = nextStep(known(changes))
   return next && [next.turn, next.mark, next.title, next.leads]
@@ -117,6 +117,17 @@ describe('the next thing', () => {
     expect(nextStep(known({ records: [], setup: { ...SETUP.fresh, problems: ['flags'] } }))?.detail).toBe(little) // not read is not "not chosen"
     expect(said({ records: [{ ...NOW, active: false }], running: null })?.[2]).toBe('下の「作りたいもの」に書いて、AI-DLC を始めます。') // work AI-DLC is not on
     expect(nextStep(known({ records: [ended, OLDER], running: false }))).toEqual({ turn: 'none', mark: '完了', title: 'この作業は終わりました。', detail: `次に作りたいものがあれば、${start}`, leads: [] })
+  })
+
+  it('is to look at the chat new work was started in, where that chat stands still and no work is written yet', () => {
+    const look = { turn: 'you', mark: '止まっています', title: '始めたチャットは今、動いていません。', detail: '「対話」で、何か聞かれていないかを見てください。記録ができると、ここに進みぐあいが出ます。', leads: ['chat'] }
+    expect(nextStep(known({ records: [], running: false, started: true }))).toEqual(look)
+    expect(nextStep(known({ records: [ended], running: false, started: true }))).toEqual(look)
+    // A chat in a turn, one that could not be read, and work in hand are told of as before.
+    expect(said({ records: [], running: true, started: true })?.[1]).toBe('AI-DLC の番')
+    expect(said({ records: [], running: null, started: true })?.[1]).toBe('あなたの番')
+    expect(said({ running: false, started: true })?.[2]).toBe('AI-DLC は今、動いていません。')
+    expect(said({ records: [], running: false, started: true, setup: SETUP.absent })?.[2]).toBe('まず、このプロジェクトに AI-DLC を入れます。')
   })
 
   it('is to wait where a chat is in a turn and no work is written yet: AI-DLC may have just begun', () => {

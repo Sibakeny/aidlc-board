@@ -180,11 +180,15 @@ class StoreListingTest(unittest.TestCase):
         drawing = Path(MANIFEST["iconPath"]).with_suffix(".svg").as_posix()
         self.assertEqual(_svg(drawing), (512, 512))
 
-    def test_the_hero_is_16_to_9_in_both_themes(self):
+    def test_the_hero_is_a_16_to_9_png_in_both_themes(self):
+        # The store's catalog hosts pixels only, up to 1 MiB a picture: an SVG hero is left out of the listing.
         for key in ("heroImage", "heroImageDark"):
             with self.subTest(key=key):
-                width, height = _svg(MANIFEST[key])
-                self.assertEqual(width * 9, height * 16)
+                width, height, see_through = _png(MANIFEST[key])
+                self.assertEqual((width, height, see_through), (1600, 900, False))
+                self.assertLess((ROOT / MANIFEST[key]).stat().st_size, 1024 * 1024)
+                drawing = _svg(Path(MANIFEST[key]).with_suffix(".svg").as_posix())  # it keeps its drawing beside it
+                self.assertEqual(drawing[0] * 9, drawing[1] * 16)
         self.assertNotEqual(MANIFEST["heroImage"], MANIFEST["heroImageDark"])
 
     def test_each_screenshot_is_wide_and_comes_in_both_themes(self):
@@ -301,6 +305,13 @@ class StoreListingTest(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertIn(said, readme)
         self.assertIn(f'Kiro Crew {MANIFEST["minKiroCrewVersion"]} or later', readme)
+
+    def test_the_readme_says_what_set_up_writes_that_the_dry_run_leaves_out(self):
+        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("`aidlc/active-memory/`", readme)
+        self.assertNotIn("Only what you looked at is written", readme)
+        self.assertNotIn("none of your own files is replaced", readme)
+        self.assertIn("A copy of the `aidlc` program alone is not enough", readme)
 
     def test_the_readme_does_not_enable_from_a_terminal_before_the_app_is_trusted(self):
         # `kirocrew app enable` refuses an app that is not trusted yet: the steps trust it in the dashboard first.

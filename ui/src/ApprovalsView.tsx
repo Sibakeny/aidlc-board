@@ -11,7 +11,7 @@ interface Props {
   project: string
   board: Board
   /** Missing on a dashboard that cannot open a chat from a page. */
-  chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
+  chats: Pick<Chats, 'list' | 'begun' | 'answered' | 'resume'> | null
   /** Missing where the dashboard cannot send for a page, or this app may not. */
   send: Send | undefined
   /** Changes each time the work may have moved on: what waits is read again then. */
@@ -293,6 +293,7 @@ function AnswersCard({ approval, first, way, project, chats, send, onQuestions, 
         name={approvalTitle(approval)}
         options={replies(approval, way)}
         before={onQuestions ? <Btn onClick={() => onQuestions(approval.path)}>答えを見直す</Btn> : null}
+        asksAgain={false}
         sent={SENT.answers}
         onAnswered={onAnswered}
       />

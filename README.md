@@ -14,7 +14,8 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
 
 - The top of the page always says what comes next, in one line: it is your move
   (something waits for your answer, AI-DLC is not set up yet, or there is
-  nothing to build yet), it is AI-DLC's move (a chat of the project is in a
+  nothing to build yet, or the chat you started work in stands still before
+  AI-DLC has written a record), it is AI-DLC's move (a chat of the project is in a
   turn), or the work stands still, with a button that writes the message
   asking AI-DLC to go on. While AI-DLC works the page looks for the end of its
   turn and then reads the records again by itself. While a stage's questions
@@ -37,8 +38,11 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
 - The page says how AI-DLC is set up in the project: set up or not, the default
   scope, the model preset, and each agent's model and effort.
 - Where AI-DLC is not set up yet, set it up from the page: pick the AI tool it
-  is for, look at what would be written, then press install. Only what you
-  looked at is written, and none of your own files is replaced.
+  is for, look at what would be written, then press install. What you looked at
+  is written, and beside it AI-DLC's own copies of its memory files under
+  `aidlc/active-memory/`, which `aidlc` does not count in what it shows first (7
+  files with release 2.11.3). A file already there under one of those names is
+  replaced; no other file of yours is.
 - Pick the default scope and the model preset from a list and save: the `aidlc`
   tool records them in the project's settings.
 - Write what you want to build and press start: the page opens a new chat on
@@ -56,6 +60,8 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
   the card of a stage opens that stage's document. Pick an answer, read the
   message the page wrote for you, change it if you like, and send it to your
   chat. AI-DLC reads it there as your reply. The app itself approves nothing.
+  With no chat left on the project, the card opens a new one and asks AI-DLC
+  there to go on; you answer once AI-DLC has asked again.
 - Review where you read: a document of a stage that waits for approval is
   marked in the list, and the two answers (approve, ask for changes) are under
   its text.
@@ -70,7 +76,7 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
 | Project files | `backend/records.py` | Finds, reads and writes question files, and reads each piece of work's `aidlc-state.md` and its documents (the `.md` files under its phase folders), only inside `<project>/aidlc/`. |
 | What waits | `backend/approvals.py`, `backend/decisions.py`, `ui/src/approvals.ts`, `ui/src/ApprovalsView.tsx`, `ui/src/ReplyBox.tsx` | Reads what the work in hand waits for: stages whose box is `[?]`, the code plan question from two of AI-DLC's working files, the question asked in the chat and not yet answered from the work's audit log (`decisions.py`, which has no file or network access of its own), and whether every question of the stage is answered. Shown only in the shape read there. Nothing is written. The answer is a message the person sends to their own chat through the dashboard (`useHostSessions().send`, the path `=/api/chat`), never to a running turn and never through this app's backend. |
 | Progress | `backend/progress.py` | Reads the text of an `aidlc-state.md`: each stage's box and plan, the phases, the current stage. No file or network access of its own. |
-| Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder is refused. |
+| Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder, and a folder inside a project's `aidlc/` records, are refused. |
 | Start and chat | `ui/src/chats.ts`, `ui/src/ChatView.tsx` | Opens a chat on the project (`POST /api/chat/slots`) and hands your words to the dashboard's chat. Finds the project's chats in the dashboard's list and shows one with the dashboard's own `ChatEmbed`. Your words and the chat's text never reach this app's backend. The page may call `/api/chat/slots` and the one path `=/api/chat`, and so not `/api/chat/mode`. |
 | What comes next | `ui/src/next.ts`, `ui/src/GuideView.tsx` | Says whose move it is from what the page has read: what waits, the work in hand, the setup state, and whether one of the project's chats is in a turn (the dashboard's list of chats; nothing of a chat's text is read). While work is in hand, the setup and the start of new work are folded away under the rest. |
 | Caller check | `backend/proxy_auth.py` | Accepts only requests Kiro Crew signed. Answering a question and running `aidlc` also need the person's own dashboard session, so an agent cannot do either through the app. |
@@ -95,7 +101,9 @@ They are not part of the app: `app.json` lists no agent and no skill, so install
 It needs Kiro Crew 0.15.0 or later.
 To set AI-DLC up in a project or change its settings from the page, AI-DLC's `aidlc` command-line tool has to be on the same machine:
 on the `PATH`, or at `~/.local/bin/aidlc`, where AI-DLC's installer puts it by default on macOS and Linux.
-[AI-DLC's README](https://github.com/awslabs/aidlc-workflows) says how to install it. Reading and answering work without it.
+Use AI-DLC's installer, as [AI-DLC's README](https://github.com/awslabs/aidlc-workflows) says: it also puts in place the files for each AI tool.
+A copy of the `aidlc` program alone is not enough: set-up then stops with "harness … is not installed".
+Reading and answering work without `aidlc`.
 
 1. Install the app:
 
@@ -141,7 +149,7 @@ Trusting this one app is enough. The setting "Trust every third-party app" (Sett
 | File | What it is |
 |---|---|
 | `icon.svg`, `icon.png` | The icon. The PNG is the SVG drawn at 512 by 512, with no transparency. |
-| `hero-light.svg`, `hero-dark.svg` | The picture on store cards. One drawing in the two themes' colours. |
+| `hero-light.svg`, `hero-dark.svg`, and a `.png` of each | The picture on store cards. One drawing in the two themes' colours. `app.json` names the PNGs, the SVGs drawn at 1600 by 900: the store's catalog takes no SVG. |
 | `screenshots/` | The page as it is built from `ui/src/`, drawn with sample data and the dashboard's own stylesheet, 1200 wide. Buttons and badges come from the dashboard at run time; in these pictures a plain stand-in draws them. The script that drew them is not kept here: pictures taken from a running dashboard can take their place. |
 
 ## License

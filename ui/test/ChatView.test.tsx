@@ -44,7 +44,7 @@ function view(lists: Listing[], { begun = null as string | null, shown = true } 
     if (answer instanceof Error) throw answer
     return answer
   })
-  const fake: Chats = { begin: vi.fn(), list, begun: vi.fn(() => begun), open: vi.fn(), answered: vi.fn() }
+  const fake: Chats = { begin: vi.fn(), list, begun: vi.fn(() => begun), open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
   const drawn = render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={shown} />)
   return { ...fake, list, fake, ...drawn }
 }
@@ -233,7 +233,7 @@ describe('the chat view', () => {
     const lists: Chat[][] = [[chat('a')], [chat('mine'), chat('a')], [chat('other'), chat('mine'), chat('a')]]
     let asked = 0
     const list = vi.fn(async () => lists[Math.min(asked++, lists.length - 1)])
-    const fake: Chats = { begin: vi.fn(), list, begun: () => begun, open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => begun, open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown />)
     await waitFor(() => expect(shown()).toEqual(['a']))
 
@@ -247,7 +247,7 @@ describe('the chat view', () => {
 
   it('reads the list again, and shows the chat an answer went to, when the page sent one', async () => {
     const list = vi.fn(async () => [chat('a'), chat('b')])
-    const fake: Chats = { begin: vi.fn(), list, begun: () => 'b', open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => 'b', open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     const draw = (sent: { key: string } | null | undefined, front = true) => <ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={front} sent={sent} />
     const { rerender } = render(draw(undefined))
     await waitFor(() => expect(shown()).toEqual(['b'])) // the one begun here
@@ -320,7 +320,7 @@ describe('the chat view', () => {
   it('tells the page when a turn of the chat on show ends, and not when one begins', async () => {
     const onTurnEnd = vi.fn()
     const list = vi.fn(async () => [chat('a'), chat('busy', { running: true })])
-    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown onTurnEnd={onTurnEnd} />)
     await waitFor(() => expect(shown()).toEqual(['a']))
     act(() => embed('a').read({ at: 1, running: false }))
@@ -450,7 +450,7 @@ describe('the chat view', () => {
     const lists: Chat[][] = [[chat('a')], [chat('b'), chat('a')]]
     let asked = 0
     const list = vi.fn(async () => lists[Math.min(asked++, lists.length - 1)])
-    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     const { rerender } = render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={false} />)
     await act(async () => {})
     expect(list).not.toHaveBeenCalled()
@@ -491,7 +491,7 @@ describe('the chat view', () => {
     const lists: Listing[] = [[chat('a')], older.promise, newer.promise]
     let asked = 0
     const list = vi.fn(async () => lists[Math.min(asked++, lists.length - 1)] as Chat[] | Promise<Chat[]>)
-    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     const { rerender } = render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown />)
     await waitFor(() => expect(shown()).toEqual(['a']))
     rerender(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={false} />)
@@ -513,7 +513,7 @@ describe('the chat view', () => {
     const lists: Listing[] = [[chat('a')], first.promise, [chat('b')]]
     let asked = 0
     const list = vi.fn(async () => lists[Math.min(asked++, lists.length - 1)] as Chat[] | Promise<Chat[]>)
-    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     const { rerender } = render(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown />)
     await waitFor(() => expect(shown()).toEqual(['a']))
     rerender(<ChatView project={PROJECT} chats={fake} Embed={ChatEmbed} shown={false} />)
@@ -529,7 +529,7 @@ describe('the chat view', () => {
 
   it('says so on a dashboard that has no embed or cannot open a chat, and asks it for nothing', () => {
     const list = vi.fn(async () => [chat('a')])
-    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn() }
+    const fake: Chats = { begin: vi.fn(), list, begun: () => null, open: vi.fn(), answered: vi.fn(), resume: vi.fn(), started: () => null }
     const old = render(<ChatView project={PROJECT} chats={fake} Embed={undefined} shown />)
     expect(screen.getByText(/この版の Kiro Crew では、チャットをここに出せません。/)).toBeTruthy()
     expect(shown()).toEqual([])

@@ -167,7 +167,7 @@ export default function AidlcBoard() {
   const settings = (
     // Until the work is read nothing says where this belongs: it is not shown in one place only to move to another.
     <div key="settings" hidden={records === null}>
-      <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} onBegun={lead} onState={setSetup} folded={working} />
+      <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} works={records?.length ?? null} onBegun={lead} onState={setSetup} folded={working} />
     </div>
   )
   const waits = (

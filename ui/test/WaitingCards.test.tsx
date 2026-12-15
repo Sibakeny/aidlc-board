@@ -35,7 +35,7 @@ function view(read: Approvals | Error, { withSend = true }: { withSend?: boolean
     if (read instanceof Error) throw read
     return read
   })
-  const fake = { list: vi.fn(async (_project: string) => [chat('a')]), begun: vi.fn((_project: string) => null), answered: vi.fn() }
+  const fake = { list: vi.fn(async (_project: string) => [chat('a')]), begun: vi.fn((_project: string) => null), answered: vi.fn(), resume: vi.fn() }
   const send = vi.fn(async (_key: string, _message: string): ReturnType<Send> => ({ status: 'dispatched' }) as never)
   const on = { documents: vi.fn(), questions: vi.fn(), chat: vi.fn(), answered: vi.fn(), found: vi.fn() }
   const backend = { approvals } as unknown as Board

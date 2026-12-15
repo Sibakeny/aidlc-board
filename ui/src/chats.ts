@@ -9,6 +9,7 @@ import { ANSWER_WAY, outcome } from './approvals'
 
 export const MAX_WISH_LENGTH = 4000
 const BEGUN = 'aidlc-board:chat:'
+const STARTED = 'aidlc-board:started:'
 
 /** One of the person's chats, as the dashboard's list of them tells it. */
 export interface Chat {
@@ -39,14 +40,25 @@ export interface Begun {
   reason?: string
 }
 
+/** A chat in which this page started new work, and how many pieces of work the project had then: with more than that, AI-DLC has written its record. */
+export interface Started {
+  key: string
+  works: number
+}
+
 export interface Chats {
   /**
    * Open a new chat on the project's folder and send the wish there, without
    * leaving the page where the dashboard lets a page send. The wish is sent only
    * to a chat known to be on that folder. `scope` is the scope the project has
-   * chosen, which the message names.
+   * chosen, which the message names. `works` is how many pieces of work the
+   * project has; where that is not known, the start is not remembered as one.
    */
-  begin(project: string, wish: string, scope?: string | null): Promise<Begun>
+  begin(project: string, wish: string, scope?: string | null, works?: number | null): Promise<Begun>
+  /** Open a new chat on the project's folder, as `begin` does, and ask AI-DLC there to go on with the work in hand. */
+  resume(project: string): Promise<Begun>
+  /** The chat this page started new work in last, when this browser remembers one. */
+  started(project: string): Started | null
   /** The person's chats on the project's folder, the one that moved last first. */
   list(project: string): Promise<Chat[]>
   /** The chat this page began or answered in on the project last, when this browser remembers one. */
@@ -80,6 +92,13 @@ export function opening(wish: string, scope?: string | null): string {
   return `AI-DLC を始めてください。${plan ? `スコープは「${plan}」で進めてください。` : ''}${ANSWER_WAY}\n\n作りたいもの:\n\n${wish.trim()}`
 }
 
+/**
+ * The message that asks AI-DLC, in a chat that never ran it, to go on with the work in hand. AI-DLC then asks
+ * again what it asked in an earlier chat and got no answer to. `--resume` is its own name for this. The message
+ * is in words, not the command `/aidlc --resume`: the dashboard refuses some commands that a page sends.
+ */
+export const RESUME = 'AI-DLC で、このプロジェクトの作業の続きをお願いします（--resume）。'
+
 /** A folder path without the slashes at its end, so `/work/demo/` and `/work/demo` are one folder. */
 function folder(path: string): string {
   return path.replace(/[\\/]+$/, '') || path
@@ -96,49 +115,74 @@ function moved(row: Record<string, unknown>): number {
 }
 
 export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: ChatLaunchOptions) => void, send?: Send): Chats {
+  const keep = (name: string, project: string, value: string) => {
+    try {
+      window.localStorage.setItem(name + folder(project), value)
+    } catch {
+      // Remembering a chat is a convenience; it is found in the list without it.
+    }
+  }
+  const kept = (name: string, project: string) => {
+    try {
+      return window.localStorage.getItem(name + folder(project))
+    } catch {
+      return null
+    }
+  }
+  /** Open a new chat on the folder and send the message there. `remember` is told the chat once the message is in it, or may be. */
+  const open = async (project: string, message: string, remember: (key: string) => void): Promise<Begun> => {
+    // The dashboard's own route for a new chat. It checks the folder as it checks one the person picks.
+    const chat = await api.post<{ key?: unknown; project?: unknown }>('/api/chat/slots', { project })
+    if (typeof chat?.key !== 'string' || !chat.key) throw new Error('the dashboard did not open a chat')
+    const key = chat.key
+    // A dashboard that does not read `project` still gives the chat a folder: its own default.
+    if (typeof chat.project !== 'string' || folder(chat.project) !== folder(project)) {
+      openChat({ slotKey: key, message, autoSend: false })
+      return { key, how: 'draft' }
+    }
+    if (!send) {
+      // An older dashboard: only its own chat page can send, and it shows that page.
+      remember(key)
+      openChat({ slotKey: key, message })
+      return { key, how: 'opened' }
+    }
+    // Sent at once, to the chat the dashboard has just said is on the folder, and never to a chat
+    // opened by an earlier start: a send to a key whose chat is gone makes the dashboard open one
+    // again under that key, on no folder.
+    let came: ReturnType<typeof outcome>
+    let reason: string | undefined
+    try {
+      const result = await send(key, message)
+      came = outcome(result.status)
+      reason = result.reason
+    } catch {
+      // Nothing says whether it left.
+      came = 'unsure'
+    }
+    if (came === 'sent' || came === 'unsure') {
+      remember(key)
+      return { key, how: came }
+    }
+    return { key, how: 'unsent', ...(reason ? { reason } : {}) }
+  }
   return {
-    async begin(project, wish, scope) {
-      const message = opening(wish, scope)
-      // The dashboard's own route for a new chat. It checks the folder as it checks one the person picks.
-      const chat = await api.post<{ key?: unknown; project?: unknown }>('/api/chat/slots', { project })
-      if (typeof chat?.key !== 'string' || !chat.key) throw new Error('the dashboard did not open a chat')
-      const key = chat.key
-      // A dashboard that does not read `project` still gives the chat a folder: its own default.
-      if (typeof chat.project !== 'string' || folder(chat.project) !== folder(project)) {
-        openChat({ slotKey: key, message, autoSend: false })
-        return { key, how: 'draft' }
-      }
-      const remember = () => {
-        try {
-          window.localStorage.setItem(BEGUN + folder(project), key)
-        } catch {
-          // Remembering which chat was begun here is a convenience; the chat is found in the list without it.
-        }
-      }
-      if (!send) {
-        // An older dashboard: only its own chat page can send, and it shows that page.
-        remember()
-        openChat({ slotKey: key, message })
-        return { key, how: 'opened' }
-      }
-      // Sent at once, to the chat the dashboard has just said is on the folder, and never to a chat
-      // opened by an earlier start: a send to a key whose chat is gone makes the dashboard open one
-      // again under that key, on no folder.
-      let came: ReturnType<typeof outcome>
-      let reason: string | undefined
+    begin(project, wish, scope, works = null) {
+      return open(project, opening(wish, scope), (key) => {
+        keep(BEGUN, project, key)
+        // Without the number nothing would say when the start is over: an older start is then forgotten too.
+        keep(STARTED, project, works === null ? '' : JSON.stringify({ key, works }))
+      })
+    },
+    resume(project) {
+      return open(project, RESUME, (key) => keep(BEGUN, project, key))
+    },
+    started(project) {
       try {
-        const result = await send(key, message)
-        came = outcome(result.status)
-        reason = result.reason
+        const { key, works } = JSON.parse(kept(STARTED, project) || 'null') ?? {}
+        return typeof key === 'string' && key && Number.isInteger(works) ? { key, works } : null
       } catch {
-        // Nothing says whether it left.
-        came = 'unsure'
+        return null // not what this page writes there
       }
-      if (came === 'sent' || came === 'unsure') {
-        remember()
-        return { key, how: came }
-      }
-      return { key, how: 'unsent', ...(reason ? { reason } : {}) }
     },
     async list(project) {
       // The dashboard's own list of the person's chats. Each row names the folder its chat is on.
@@ -159,18 +203,10 @@ export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: Ch
         }))
     },
     begun(project) {
-      try {
-        return window.localStorage.getItem(BEGUN + folder(project))
-      } catch {
-        return null
-      }
+      return kept(BEGUN, project)
     },
     answered(project, key) {
-      try {
-        window.localStorage.setItem(BEGUN + folder(project), key)
-      } catch {
-        // As for a chat begun here: without the memory the chat is still in the list.
-      }
+      keep(BEGUN, project, key)
     },
     open(key) {
       openChat({ slotKey: key })

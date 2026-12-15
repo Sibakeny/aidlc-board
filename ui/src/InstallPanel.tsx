@@ -107,7 +107,9 @@ export function InstallPanel({ project, board, state, onDone, onStale }: Props) 
           <Btn primary busy={working === 'install'} disabled={working === 'plan'} onClick={() => ask('install')}>
             導入する
           </Btn>
-          <span className="ab-muted">ファイルを書くのは aidlc です。上の内容のとおりに書きます。</span>
+          <span className="ab-muted">
+            ファイルを書くのは aidlc です。上の数には出ませんが、aidlc は自分用の写しも <code>aidlc/active-memory/</code> に書きます。そこに同じ名前のファイルがあれば、置きかわります。
+          </span>
         </div>
       ) : null}
     </div>

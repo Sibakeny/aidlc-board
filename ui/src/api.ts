@@ -93,6 +93,7 @@ const MESSAGES: Record<string, string> = {
   not_set_up: 'このプロジェクトに AI-DLC が入っていることを確かめられませんでした。',
   busy: 'ほかの変更を書いているところです。少し待って、もう一度試してください。',
   home_folder: 'ホームフォルダと、その上のフォルダには入れられません。プロジェクトのフォルダを選んでください。',
+  inside_records: 'このフォルダは、AI-DLC が記録を置く aidlc フォルダの中です。その上にある、プロジェクトのフォルダを選んでください。',
   no_tool: 'この機械に AI-DLC のツール（aidlc）がありません。',
   already_set_up: 'このプロジェクトには、もう AI-DLC が入っています。',
   state_unread: 'このプロジェクトに AI-DLC が入っているかどうかを読めませんでした。',

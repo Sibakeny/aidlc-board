@@ -4,7 +4,7 @@ import App from '../src/App'
 import { StartPanel } from '../src/StartPanel'
 import { SetupPanel } from '../src/SetupPanel'
 import type { Board } from '../src/api'
-import { chats, namedScope, opening, type Begun, type Chats } from '../src/chats'
+import { chats, namedScope, opening, RESUME, type Begun, type Chats } from '../src/chats'
 import { hostSessions, launches, sends, setApi, setHostSessions } from './host'
 import { FILE, FILES, SETUP } from './sample'
 
@@ -63,6 +63,64 @@ async function written(api = dashboard(), wish = WISH) {
   fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: wish } })
   return api
 }
+
+describe('what this browser remembers of a start', () => {
+  const mine = (came = 'dispatched') => {
+    let opened = 0
+    const post = vi.fn(async (_path: string, _body?: unknown) => ({ key: `chat-${++opened}`, project: PROJECT }))
+    const send = vi.fn(async (_key: string, _message: string) => ({ status: came }) as never)
+    return { post, send, chats: chats({ post } as never, vi.fn(), send) }
+  }
+
+  it('is the chat and how many pieces of work there were, until the next start', async () => {
+    const { chats: here } = mine()
+    expect(here.started(PROJECT)).toBeNull()
+    await here.begin(PROJECT, WISH, null, 2)
+    expect(here.started(`${PROJECT}/`)).toEqual({ key: 'chat-1', works: 2 })
+    expect(here.started('/work/other')).toBeNull()
+    here.answered(PROJECT, 'another') // an answer elsewhere does not move the start
+    expect(here.started(PROJECT)).toEqual({ key: 'chat-1', works: 2 })
+    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain('備品')
+    await here.begin(PROJECT, WISH) // how many there were is not known: nothing is claimed of it
+    expect(here.started(PROJECT)).toBeNull()
+  })
+
+  it('is nothing where the words did not get in, or what is kept is not what the page wrote', async () => {
+    const { chats: here } = mine('refused')
+    await here.begin(PROJECT, WISH, null, 0)
+    expect(here.started(PROJECT)).toBeNull()
+    for (const odd of ['x', '1', '[]', '{"key":"","works":0}', '{"key":"a"}', '{"key":"a","works":"0"}']) {
+      window.localStorage.setItem(`aidlc-board:started:${PROJECT}`, odd)
+      expect(here.started(PROJECT)).toBeNull()
+    }
+  })
+
+  it('asks AI-DLC to go on in a new chat on the folder, in words and not as a command, and is no start', async () => {
+    const { post, send, chats: here } = mine()
+    await expect(here.resume(PROJECT)).resolves.toEqual({ key: 'chat-1', how: 'sent' })
+    expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }]])
+    expect(send.mock.calls).toEqual([['chat-1', RESUME]])
+    expect(RESUME.startsWith('/')).toBe(false) // the dashboard may refuse a command from a page
+    expect([here.begun(PROJECT), here.started(PROJECT)]).toEqual(['chat-1', null])
+  })
+
+  it('leads the page opened anew to the chat, and not to start again', async () => {
+    const api = dashboard()
+    const before = api.get.getMockImplementation() as (path: string) => Promise<unknown>
+    api.get.mockImplementation(async (path) => (path.startsWith('/apps/aidlc-board/api/progress?') ? { project: PROJECT, records: [] } : before(path)))
+    const line = () => screen.getByRole('region', { name: '次にすること' }).querySelector('h2')?.textContent
+    await written(api)
+    await waitFor(() => expect(line()).toBe('下の「作りたいもの」に書いて、AI-DLC を始めます。'))
+    fireEvent.click(start())
+    await waitFor(() => expect(sends).toHaveLength(1))
+    await waitFor(() => expect(window.localStorage.getItem(`aidlc-board:started:${PROJECT}`)).toBe('{"key":"chat-1","works":0}'))
+    cleanup()
+
+    render(<App />)
+    await waitFor(() => expect(line()).toBe('始めたチャットは今、動いていません。'))
+    expect(box()).toBeTruthy() // something else can still be started
+  })
+})
 
 describe('starting from what you want to build', () => {
   it('opens a new chat on the project, sends the wish there, and stays on the page', async () => {
@@ -140,14 +198,14 @@ describe('starting from what you want to build', () => {
       render(<SetupPanel project={PROJECT} board={board} chats={{ begin }} />)
       fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: WISH } })
       fireEvent.click(start())
-      await waitFor(() => expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null))
+      await waitFor(() => expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null, null))
       cleanup()
     }
     const begin = vi.fn(async (): Promise<Begun> => ({ key: 'chat-1', how: 'sent' }))
     render(<SetupPanel project={PROJECT} board={{ setup: async () => SETUP.chosen } as unknown as Board} chats={{ begin }} />)
     fireEvent.change(await screen.findByRole('textbox', { name: '作りたいもの' }), { target: { value: WISH } })
     fireEvent.click(start())
-    await waitFor(() => expect(begin).toHaveBeenCalledWith(PROJECT, WISH, 'poc'))
+    await waitFor(() => expect(begin).toHaveBeenCalledWith(PROJECT, WISH, 'poc', null))
   })
 
   it('keeps the words and shows the chat when nothing proves the wish arrived', async () => {
@@ -218,7 +276,7 @@ describe('starting from what you want to build', () => {
     fireEvent.click(start())
     fireEvent.submit(screen.getByRole('form', { name: '作りたいものから始める' }))
     expect(begin).toHaveBeenCalledTimes(1)
-    expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null)
+    expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null, null)
     expect(onBegun).not.toHaveBeenCalled() // not before the wish went
     done({ key: 'chat-1', how: 'sent' })
     await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))

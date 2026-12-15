@@ -8,6 +8,8 @@ interface Props {
   chats: Pick<Chats, 'begin'>
   /** The scope the project has chosen; null or missing when none is chosen or it could not be read. */
   scope?: string | null
+  /** How many pieces of work the project has; null or missing when that is not known. */
+  works?: number | null
   /** The wish went to this chat, or may have, and the page is still here to show it. */
   onBegun?: (key: string) => void
 }
@@ -19,7 +21,7 @@ const REFUSALS: Record<string, string> = {
 }
 
 /** Write what you want to build; it goes to a new chat on the project, where AI-DLC starts. The page stays. */
-export function StartPanel({ project, chats, scope = null, onBegun }: Props) {
+export function StartPanel({ project, chats, scope = null, works = null, onBegun }: Props) {
   const field = useId()
   const [wish, setWish] = useState('')
   const [sending, setSending] = useState(false)
@@ -35,7 +37,7 @@ export function StartPanel({ project, chats, scope = null, onBegun }: Props) {
     setProblem(null)
     setWent(null)
     try {
-      const begun = await chats.begin(project, wish, plan)
+      const begun = await chats.begin(project, wish, plan, works)
       setWent(begun)
       // Only a wish known to be in the chat leaves the box: of any other, nothing is lost.
       if (begun.how === 'sent') setWish('')

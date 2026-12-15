@@ -44,6 +44,8 @@ export interface Known {
   running: boolean | null
   /** A message went from the page to a chat, and the turn it began has not been seen to end. */
   told: boolean
+  /** The page started new work in a chat that is still there, and AI-DLC has not written a record of it. */
+  started: boolean
 }
 
 /**
@@ -51,7 +53,7 @@ export interface Known {
  * A message the page just sent comes first, then what waits for the person, then the work in hand,
  * then how AI-DLC is set up: a card on the page can be answered whatever else is so.
  */
-export function nextStep({ setup, records, waiting, running, told }: Known): Next | null {
+export function nextStep({ setup, records, waiting, running, told, started }: Known): Next | null {
   // The page sent a message, and its chat is in a turn. What waited for it is answered, though the records do not say so until the turn has ended.
   // The line does not say that AI-DLC is reading the message: sent while a turn went on, it is read once that turn is over.
   if (told && running === true) {
@@ -108,6 +110,16 @@ export function nextStep({ setup, records, waiting, running, told }: Known): Nex
   }
   if (running === true) {
     return { turn: 'aidlc', mark: 'AI-DLC の番', title: 'このプロジェクトのチャットが動いています。', detail: 'AI-DLC を始めたところなら、記録ができると、ここに進みぐあいが出ます。', leads: ['chat'] }
+  }
+  // Nothing on the page shows that start yet, and AI-DLC may have asked something in the chat: without this line the person would be told to start again.
+  if (started && running === false) {
+    return {
+      turn: 'you',
+      mark: '止まっています',
+      title: '始めたチャットは今、動いていません。',
+      detail: '「対話」で、何か聞かれていないかを見てください。記録ができると、ここに進みぐあいが出ます。',
+      leads: ['chat'],
+    }
   }
   const start = '下の「作りたいもの」に書いて、「AI-DLC を始める」を押してください。'
   if (records.some((record) => record.active)) {

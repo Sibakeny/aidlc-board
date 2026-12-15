@@ -4,7 +4,7 @@ import App from '../src/App'
 import { ApprovalsView } from '../src/ApprovalsView'
 import { board, type Board } from '../src/api'
 import { MAX_REPLY_LENGTH, approvalId, approvalTitle, outcome, replies, saysMore, togetherHint } from '../src/approvals'
-import { chats, chatName, type Chat, type Send } from '../src/chats'
+import { chats, chatName, RESUME, type Begun, type Chat, type Send } from '../src/chats'
 import type { Approvals, GateApproval, PlanApproval } from '../src/types'
 import { embeds, hostSessions, launches, sends, setApi, setHostSessions } from './host'
 import { APPROVALS, APPROVALS_WITH_PLAN, FILE, FILES, PROGRESS, SETUP } from './sample'
@@ -47,6 +47,8 @@ type Listing = Chat[] | Error | Promise<Chat[]>
 type Result = Awaited<ReturnType<Send>>
 
 interface Setting {
+  /** How opening a new chat goes. */
+  resumed?: Begun | Error
   /** What the backend answers, one for each time it is asked (the last one from then on). */
   reads?: Reading[]
   /** The project's chats, one list for each time they are asked for (the last one from then on). */
@@ -59,7 +61,7 @@ interface Setting {
   withSend?: boolean
 }
 
-function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result = { status: 'dispatched' }, withChats = true, withSend = true }: Setting = {}) {
+function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result = { status: 'dispatched' }, withChats = true, withSend = true, resumed = { key: 'new', how: 'sent' } }: Setting = {}) {
   let read = 0
   const approvals = vi.fn(async (_project: string) => {
     const answer = reads[Math.min(read++, reads.length - 1)]
@@ -72,7 +74,11 @@ function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result
     if (answer instanceof Error) throw answer
     return answer
   })
-  const fake = { list, begun: vi.fn((_project: string) => begun), answered: vi.fn() }
+  const resume = vi.fn(async (_project: string) => {
+    if (resumed instanceof Error) throw resumed
+    return resumed
+  })
+  const fake = { list, begun: vi.fn((_project: string) => begun), answered: vi.fn(), resume }
   const send = vi.fn(async (_key: string, _message: string): Promise<Result> => {
     if (result instanceof Error) throw result
     return result
@@ -84,7 +90,7 @@ function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result
     <ApprovalsView project={PROJECT} board={backend} chats={withChats ? fake : null} send={withSend ? send : undefined} again={again} onDocuments={onDocuments} onAnswered={onAnswered} />
   )
   const drawn = render(draw(0))
-  return { approvals, list, answered: fake.answered, begunAsked: fake.begun, send, onDocuments, onAnswered, again: (count: number) => drawn.rerender(draw(count)), ...drawn }
+  return { approvals, list, resume, answered: fake.answered, begunAsked: fake.begun, send, onDocuments, onAnswered, again: (count: number) => drawn.rerender(draw(count)), ...drawn }
 }
 
 const section = () => screen.findByRole('region', { name: 'あなたを待っているもの' })
@@ -679,14 +685,75 @@ describe('answering in the person\'s chat', () => {
     expect(words(card).value).toBe(APPROVE)
   })
 
-  it('says so when the project has no chat, and sends nothing', async () => {
-    const { send } = view({ lists: [[]] })
-    const card = await gateCard()
-    press(card, '承認する')
-    expect(await within(card).findByText('このプロジェクトのチャットがありません。AI-DLC を動かしているチャットで答えてください。')).toBeTruthy()
-    expect(within(card).queryByRole('textbox')).toBeNull()
-    expect(within(card).queryByRole('button', { name: 'チャットへ送る' })).toBeNull()
-    expect(send).not.toHaveBeenCalled()
+  describe('with no chat on the project', () => {
+    const reopen = (card: HTMLElement) => within(card).getByRole('button', { name: '新しいチャットで続きを頼む' })
+    const asked = async (name = '承認する', card?: HTMLElement) => {
+      const found = card ?? (await gateCard())
+      press(found, name)
+      await waitFor(() => expect(reopen(found)).toBeTruthy())
+      return found
+    }
+
+    it('offers a new chat, says what is sent there, and sends nothing before the person presses', async () => {
+      const { send, resume } = view({ lists: [[]] })
+      const card = await asked()
+      const said = (await form(card)).textContent
+      expect(said).toContain('このプロジェクトのチャットがありません。新しいチャットを開いて、AI-DLC に作業の続きを頼めます。AI-DLC がそこでもう一度聞いたら、ここから答えてください。')
+      expect(said).toContain(`あなたの文として送る文: 「${RESUME}」`)
+      expect(within(card).queryByRole('textbox')).toBeNull()
+      expect(within(card).queryByRole('button', { name: 'チャットへ送る' })).toBeNull()
+      press(card, 'やめる')
+      expect(within(card).queryByRole('form')).toBeNull()
+      expect([send.mock.calls, resume.mock.calls]).toEqual([[], []])
+    })
+
+    it('opens the chat once, asks AI-DLC there to go on, and leaves the approval to be given when it is asked again', async () => {
+      const { send, resume, onAnswered } = view({ lists: [[]] })
+      const card = await asked()
+      fireEvent.click(reopen(card))
+      fireEvent.submit(await form(card))
+      await waitFor(() => expect(onAnswered.mock.calls).toEqual([['new', 'sent']]))
+      expect(resume.mock.calls).toEqual([[PROJECT]])
+      expect(send).not.toHaveBeenCalled() // the approval itself went nowhere
+      expect(within(card).getByRole('status').textContent).toBe('新しいチャットで、続きを頼みました。AI-DLC がもう一度聞いたら、ここから答えてください。')
+      expect(within(card).queryByRole('form')).toBeNull()
+    })
+
+    it('opens none where a chat has come meanwhile: the answer can go there', async () => {
+      const { resume, send } = view({ lists: [[], [chat('a')]] })
+      const card = await asked()
+      fireEvent.click(reopen(card))
+      await waitFor(() => expect(words(card).value).toBe(APPROVE))
+      expect(within(card).getByRole('alert').textContent).toBe('このプロジェクトのチャットが見つかりました。送り先を確かめて、送ってください。')
+      expect([resume.mock.calls, send.mock.calls]).toEqual([[], []])
+    })
+
+    it('does not take the chat the words did not get into for one to answer in', async () => {
+      const { resume, onAnswered } = view({ lists: [[], [], [chat('new')]], resumed: { key: 'new', how: 'unsent', reason: 'busy' } })
+      const card = await asked()
+      fireEvent.click(reopen(card))
+      expect((await within(card).findByRole('alert')).textContent).toBe('新しいチャットに文を送れませんでした（busy）。空のチャットが 1 つ残りました。もう一度押すと、別のチャットで送ります。')
+      fireEvent.click(reopen(card))
+      await waitFor(() => expect(resume).toHaveBeenCalledTimes(2))
+      await act(async () => {})
+      expect(within(card).queryByRole('textbox')).toBeNull()
+      expect(onAnswered).not.toHaveBeenCalled()
+    })
+
+    it('says so when nothing proves the words arrived, when the folder is not sure, and when no chat could be opened', async () => {
+      for (const [resumed, text, told] of [
+        [{ key: 'new', how: 'unsure' }, '送れたかどうかが分かりません。もう一度送る前に、「対話」でチャットを確かめてください。', [['new', 'unsure']]],
+        [{ key: 'new', how: 'draft' }, 'チャットのフォルダが、このプロジェクトと同じか確かめられませんでした。文は送っていません。チャットのフォルダを見てから、送ってください。', []],
+        [refusal(500, 'server_error'), '新しいチャットを開けませんでした。バックエンドで問題が起きました。もう一度試してください。', []],
+      ] as Array<[Begun | Error, string, unknown[]]>) {
+        const { onAnswered } = view({ lists: [[]], resumed })
+        const card = await asked()
+        fireEvent.click(reopen(card))
+        expect((await within(card).findByRole('alert')).textContent).toBe(text)
+        expect(onAnswered.mock.calls).toEqual(told)
+        cleanup()
+      }
+    })
   })
 
   it('says it is reading the chats while it is', async () => {
