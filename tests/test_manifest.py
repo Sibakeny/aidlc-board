@@ -271,6 +271,9 @@ class StoreListingTest(unittest.TestCase):
         self.assertEqual(MANIFEST["dependencies"], {"optionalCommands": ["aidlc"]})
         tool = (ROOT / "backend" / "aidlc_cli.py").read_text(encoding="utf-8")
         self.assertIn('shutil.which("aidlc")', tool)
+        # The README names the two places the backend looks in.
+        self.assertIn('USUAL_PLACES = ("~/.local/bin/aidlc",)', tool)
+        self.assertIn("on the `PATH`, or at `~/.local/bin/aidlc`", (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_the_store_card_says_the_page_is_in_japanese(self):
         # The card shows the first sentence only, cut at 200 characters.
@@ -285,7 +288,10 @@ class StoreListingTest(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(MANIFEST["backend"]["entryPoint"], readme)
         # The tool the backend starts runs git itself while it sets a project up: the README says so, not "no git".
-        self.assertIn("`aidlc` in turn runs `git check-ignore`", readme)
+        self.assertIn("`aidlc` in turn runs `git` in the project", readme)
+        for query in ("`git check-ignore`", "`git rev-parse`", "`git ls-files`"):
+            with self.subTest(query=query):
+                self.assertIn(query, readme)
         self.assertNotIn("no test, no server and no git", readme)
         for said in ("app_execution_denied", "agent.apps_allow_third_party", "Trusting this one app is enough"):
             with self.subTest(said=said):
