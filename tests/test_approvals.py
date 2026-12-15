@@ -447,6 +447,21 @@ class ProjectWaitingTest(unittest.TestCase):
             self.assertEqual(self.waiting(project), [ANSWERS])
             self.assertEqual(project.snapshot(), before)
 
+    def test_open_answers_wait_only_where_the_person_writes_them_in_the_file(self):
+        with SampleProject() as project:
+            project.box("-")
+            for said, kinds in (("I'll edit the file", ["answers"]), ("Guide me", []), ("Chat", [])):
+                with self.subTest(said):
+                    # Asked one at a time in the chat, or talked through there, the next question comes from AI-DLC: the file is not what waits.
+                    project.log(started("03:00:00"), WAY_ASKED, answered("03:00:02", said))
+                    self.assertEqual([one["kind"] for one in self.waiting(project)], kinds)
+            project.log(started("03:00:00"))
+            self.assertEqual([one["kind"] for one in self.waiting(project)], ["answers"])  # no way was named: the page's own way is the file
+            # Once every answer is written, AI-DLC is to be told whatever the way: it does not read the file by itself.
+            project.answer_all()
+            project.log(started("03:00:00"), WAY_ASKED, answered("03:00:02", "Guide me"))
+            self.assertEqual(self.waiting(project), [ANSWERS])
+
     def test_every_entry_without_an_answer_is_counted(self):
         with SampleProject() as project:
             project.box("-")

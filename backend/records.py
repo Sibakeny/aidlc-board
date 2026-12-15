@@ -58,6 +58,7 @@ STEP_FILE = (".aidlc-engine", "active-directive.json")  # in a record: the step 
 PLAN_ASKS = (".aidlc-sessions", "plan-approval")  # in `aidlc/`: where AI-DLC keeps its code plan questions
 PLAN_STAGE = "code-generation"
 AUDIT_FOLDER = "audit"  # in a record: the audit log, one `.md` file for each machine that worked on it
+FILE_WAY = "file"  # of the ways to answer a stage's questions (`WAYS` in decisions.py): written into the question file
 MAX_SUMMARY_LENGTH = 6000
 MAX_AUDIT_FILES = 64
 MAX_AUDIT_BYTES = 4 * 1024 * 1024  # of each file, the end is read: what is open was asked last
@@ -185,7 +186,9 @@ def approvals(project: str) -> dict:
     on, the question AI-DLC asked in the chat and has no answer to (`ask`),
     or else the stage's question file, whose answers AI-DLC has yet to hear
     of (`answers`: `open` says how many of them are still to be written,
-    and at none the person tells AI-DLC so); and last a question of
+    and at none the person tells AI-DLC so; while some are open it is
+    listed only where the person answers in the file, or has named no way);
+    and last a question of
     AI-DLC's own whose words only the chat shows (`chat`). `way` is the way
     the person said they answer: `guide`, `file` or `chat`, or None when the
     work's log names none. Work AI-DLC is not on is left out: an answer goes
@@ -205,6 +208,7 @@ def approvals(project: str) -> dict:
         return {"work": None, "way": None, "approvals": []}
     unit = work["unit"] or {"name": "", "stage": ""}
     log = _audit(root, work["folder"])
+    way = decisions.answer_way(log)
     by_name = {stage["name"]: stage for stage in work["stages"]}
     waiting: list[dict] = []
     for stage in work["stages"]:
@@ -237,12 +241,13 @@ def approvals(project: str) -> dict:
             if on and (of_unit or not walk) and not (walk and decisions.sent_back(log, on["name"], of_unit)):
                 # Once AI-DLC took the answers up, it is working with them: there is nothing to write, and nothing to tell it.
                 answers = None if decisions.heard(log, on["name"], of_unit, walking=bool(walk)) else _answers(root, work, on, of_unit)
-                if answers:
+                # Answers still to be written wait for the person where the person writes them in the file. Asked one at a time in the chat, or talked through there, the next question comes from AI-DLC.
+                if answers and (answers["open"] == 0 or way in (None, FILE_WAY)):
                     waiting.append(answers)
     chat = _chat_ask(root, work["folder"])
     if chat:
         waiting.append({"kind": "chat", **chat})
-    return {"work": {name: work[name] for name in ("space", "intent", "title")}, "way": decisions.answer_way(log), "approvals": waiting}
+    return {"work": {name: work[name] for name in ("space", "intent", "title")}, "way": way, "approvals": waiting}
 
 
 def _audit(root: Path, record: Path) -> list[decisions.Row]:
