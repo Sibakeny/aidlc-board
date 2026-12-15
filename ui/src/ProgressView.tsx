@@ -74,8 +74,9 @@ function on(work: Progress): string {
 }
 
 /**
- * The stage whose box says a person is asked about those stages as a whole, while the work is taken one unit at a time; null otherwise.
- * Once every unit is through, AI-DLC may ask for one approval of all of them, on the first: that box then waits, or is put right, as any stage's.
+ * The stage whose box says a person is asked, while the work is taken one unit at a time; null otherwise.
+ * Once every unit is through, AI-DLC may ask for one approval of all those stages, on the first, or of that stage alone:
+ * the box then waits, or is put right, as any stage's, and does not say which of the two it is.
  */
 function asked(work: Progress): Stage | null {
   if (!walk(work)) return null
@@ -108,8 +109,9 @@ function now(work: Progress): string | null {
   if (work.walk) {
     const whole = asked(work)
     if (whole) {
-      const named = work.walk.stages.length > 1 ? `「${stageName(whole.name)}」など、ユニットごとの段階` : `「${stageName(whole.name)}」`
-      return whole.state === 'awaiting-approval' ? `今は${named}の承認を待っています。` : `今は${named}を直しています。`
+      // One approval of all those stages, or of this one alone: the box does not say which, so only its own stage is named.
+      const named = `ユニットごとの段階「${stageName(whole.name)}」`
+      return whole.state === 'awaiting-approval' ? `今は、${named}の承認を待っています。` : `今は、${named}を直しています。`
     }
     // The box of the file's current stage is not the unit's: only the unit's own lines say where the work is.
     if (work.unit && work.walk.stage) return `今は、ユニット「${work.unit.name}」の「${stageName(work.walk.stage)}」を${work.unit.state === 'paused' ? '止めています' : '進めています'}。`
@@ -174,16 +176,17 @@ function Steps({ work, numbers }: { work: Progress; numbers: Map<Stage, number> 
                 {own.map((stage, place) => {
                   if (block.includes(stage.name)) {
                     const whole = asked(work)
-                    // The unit's own stage, when the file says it; asked about as a whole, or between a unit's steps, the stages are named together.
-                    const known = !whole && work.unit && work.walk?.stage ? work.walk.stage : ''
-                    const [variant, words] = known ? unitStanding(work) : standing(work.stages.find((candidate) => candidate.name === work.current.stage) ?? stage)
+                    // The stage a person is asked about, or the unit's own, when the file says one; between a unit's steps the stages are named together.
+                    const known = whole ? whole.name : work.unit && work.walk?.stage ? work.walk.stage : ''
+                    // Between a unit's steps the box of the file's current stage is not the unit's: nothing is said to be going on.
+                    const [variant, words] = whole ? standing(whole) : known ? unitStanding(work) : (['muted', '途中'] as [Variant, string])
                     return (
                       <li key={`${place}:${stage.name}`} className="ab-step" data-step="now" aria-current="step">
                         <span className="ab-step-now">
                           <span className="ab-step-dot ab-step-span" aria-hidden="true">
                             {span(work, numbers) || '•'}
                           </span>
-                          {known ? stageName(known) : block.length === 1 ? stageName(block[0]) : 'ユニットごとの段階'}
+                          <span className="ab-step-name">{known ? stageName(known) : block.length === 1 ? stageName(block[0]) : 'ユニットごとの段階'}</span>
                           {!whole && work.unit ? <span className="ab-step-unit">{work.unit.name}</span> : null}
                           <Badge variant={variant}>{words}</Badge>
                         </span>
@@ -200,7 +203,7 @@ function Steps({ work, numbers }: { work: Progress; numbers: Map<Stage, number> 
                           <span className="ab-step-dot" aria-hidden="true">
                             {mark}
                           </span>
-                          {stageName(stage.name)}
+                          <span className="ab-step-name">{stageName(stage.name)}</span>
                           <Badge variant={variant}>{words}</Badge>
                         </span>
                       </li>
@@ -332,7 +335,8 @@ export function ProgressView({ project, board, again = 0 }: Props) {
           {after ? <span data-next>次は「{stageName(after)}」です。</span> : null}
         </p>
       ) : null}
-      {work.unit && !walk(work) ? <p className="ab-muted">今のユニット: {work.unit.name}</p> : null}
+      {/* Taken one unit at a time, the unit is named in the sentence and the row; asked about a stage, the file's unit is only named here. */}
+      {work.unit && (!walk(work) || asked(work)) ? <p className="ab-muted">今のユニット: {work.unit.name}</p> : null}
       <Steps work={work} numbers={numbers} />
       {work.stages.length > 0 ? (
         <details className="ab-stages">
@@ -342,7 +346,9 @@ export function ProgressView({ project, board, again = 0 }: Props) {
               <h4>{phaseName(phase) || 'そのほか'}</h4>
               {work.stages.some((stage) => stage.phase === phase && block.includes(stage.name)) ? (
                 <p className="ab-muted" data-by-unit>
-                  {span(work, numbers) ? `番号 ${span(work, numbers)} の段階` : 'この段階'}は、ユニットごとに{block.length > 1 ? '順に' : ''}通ります。どのユニットが済んだかは、この画面では分かりません。
+                  {span(work, numbers) ? `番号 ${span(work, numbers)} の段階` : 'この段階'}は、ユニットごとに{block.length > 1 ? '順に' : ''}通ります。
+                  {/* Asked about a stage, every unit may be through: what is not known is not said then. */}
+                  {asked(work) ? null : 'どのユニットが済んだかは、この画面では分かりません。'}
                 </p>
               ) : null}
               <ul>

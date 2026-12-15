@@ -36,8 +36,11 @@ export const STYLES = `
 .ab-note { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
 .ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }
-.ab-summary { padding: 8px 12px; margin: 0 0 8px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); color: var(--text); }
+.ab-summary { padding: 8px 12px; margin: 0 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); color: var(--text); font-size: 13px; overflow-wrap: anywhere; max-height: 320px; overflow: hidden; }
+.ab-summary[data-all] { max-height: none; }
+.ab-summary[data-cut] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); }
+.ab-summary-more { margin: 0 0 8px; }
 .ab-warn { color: var(--danger); font-size: 13px; }
 .ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }
 .ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
@@ -91,7 +94,8 @@ export const STYLES = `
 .ab-step-now { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 10px 3px 3px; border: 1.5px solid var(--accent); border-radius: 999px; background: var(--accent-subtle); color: var(--text-strong, var(--text)); font-weight: 600; overflow-wrap: anywhere; }
 .ab-step-span { width: auto; min-width: 22px; padding: 0 6px; border-radius: 999px; }
 .ab-stages [data-by-unit] { margin: 0 0 4px; font-size: 12px; }
-.ab-step-unit { font-weight: 400; font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }
+.ab-step-name { flex: 0 1 auto; word-break: keep-all; }
+.ab-step-unit { flex: 1 1 0; min-width: min(8ch, 100%); font-weight: 400; font-family: var(--mono, monospace); font-size: 11px; color: var(--muted); }
 .ab-step-now .ab-step-dot { border-color: var(--accent); color: var(--card-fg, var(--text)); }
 .ab-progress [data-next] { display: inline-block; color: var(--muted); }
 .ab-progress details { margin-top: 10px; font-size: 13px; }

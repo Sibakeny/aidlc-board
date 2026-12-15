@@ -1,10 +1,10 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
 import { approvalId, approvalTitle, byLetter, replies } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
-import type { AnswersApproval, Approval, Approvals, AskedApproval, ChatApproval, GateApproval, PlanApproval, Way } from './types'
+import type { AnswersApproval, Approval, Approvals, AskedApproval, ChatApproval, GateApproval, PlanApproval, StageDocuments, Way } from './types'
 import { stageName } from './words'
 
 interface Props {
@@ -17,7 +17,7 @@ interface Props {
   /** Changes each time the work may have moved on: what waits is read again then. */
   again: number
   /** The person wants to read the documents: those of this stage, when one is named. */
-  onDocuments: (of?: { stage: string; unit: string }) => void
+  onDocuments: (of?: StageDocuments) => void
   /** The person wants to see the questions: those of this file, when one is named. */
   onQuestions?: (path?: string) => void
   /** The person wants to see the chat. */
@@ -92,6 +92,9 @@ function Card({ approval, first, badge, ids, children }: { approval: Approval; f
   )
 }
 
+/** The file AI-DLC writes its code plan in, without `.md`: what the plan's question is about. */
+const PLAN_DOCUMENT = 'code-generation-plan'
+
 /** A stage's gate or a code plan: read the documents, then approve or ask for changes. */
 function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAnswered }: CardProps & { approval: GateApproval | PlanApproval }) {
   const gate = approval.kind === 'gate'
@@ -115,11 +118,60 @@ function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAn
         send={send}
         name={approvalTitle(approval)}
         options={replies(approval)}
-        before={<Btn onClick={() => onDocuments({ stage: approval.stage, unit: gate ? approval.unit : (approval.units[0] ?? '') })}>文書を読む</Btn>}
+        before={
+          <Btn onClick={() => onDocuments(gate ? { stage: approval.stage, unit: approval.unit } : { stage: approval.stage, unit: approval.units[0] ?? '', name: PLAN_DOCUMENT })}>
+            文書を読む
+          </Btn>
+        }
         sent={SENT[approval.kind]}
         onAnswered={onAnswered}
       />
     </Card>
+  )
+}
+
+/**
+ * AI-DLC's summary of the answers, in its own words from the question file: drawn by the dashboard's Markdown part, never as HTML.
+ * A long one is cut short, with a button that shows the rest, so the answer buttons and the cards under it stay in reach.
+ */
+function Summary({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [all, setAll] = useState(false)
+  // Whether the box holds more than it shows: measured, as the length of the text does not say how tall it is drawn.
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const element = box.current
+    if (!element || all) return
+    const measure = () => setCut(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    // The box changes when the page gets narrower or wider, and when the Markdown part draws late.
+    const watcher = new ResizeObserver(measure)
+    watcher.observe(element)
+    return () => watcher.disconnect()
+  }, [text, all])
+  return (
+    <>
+      <div
+        ref={box}
+        className="ab-summary"
+        role="group"
+        aria-label="答えのまとめ"
+        data-all={all ? '' : undefined}
+        data-cut={cut && !all ? '' : undefined}
+        // What the keyboard reaches in the hidden part must be seen: the whole summary is shown then.
+        onFocus={() => (cut ? setAll(true) : undefined)}
+      >
+        <MarkdownRenderer content={text} readOnlyCode />
+      </div>
+      {cut ? (
+        <p className="ab-summary-more">
+          <Btn aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'まとめをたたむ' : 'まとめをすべて読む'}
+          </Btn>
+        </p>
+      ) : null}
+    </>
   )
 }
 
@@ -143,10 +195,7 @@ function AskCard({ approval, first, way, project, chats, send, onQuestions, onCh
           <h3 className="ab-title">「{stageName(approval.stage)}」の答えを、AI-DLC がまとめました。この内容で文書を作ってよいですか。</h3>
           {approval.summary.trim() ? (
             <>
-              {/* AI-DLC's own words from the question file, drawn by the dashboard's Markdown part and never as HTML. */}
-              <div className="ab-summary" role="group" aria-label="答えのまとめ">
-                <MarkdownRenderer content={approval.summary} readOnlyCode />
-              </div>
+              <Summary text={approval.summary} />
               <p className="ab-muted">ここで答えれば、「質問」の確認の欄は書かなくてかまいません。</p>
             </>
           ) : (
