@@ -336,7 +336,13 @@ export function ProgressView({ project, board, again = 0 }: Props) {
         </p>
       ) : null}
       {/* Taken one unit at a time, the unit is named in the sentence and the row; asked about a stage, the file's unit is only named here. */}
-      {work.unit && (!walk(work) || asked(work)) ? <p className="ab-muted">今のユニット: {work.unit.name}</p> : null}
+      {work.unit && (!walk(work) || asked(work)) ? (
+        <p className="ab-muted">
+          今のユニット: {work.unit.name}
+          {/* Put right after a change was asked for, a unit is at a stage of its own again: the file says which. */}
+          {asked(work) && work.walk?.stage ? `（${stageName(work.walk.stage)}）` : ''}
+        </p>
+      ) : null}
       <Steps work={work} numbers={numbers} />
       {work.stages.length > 0 ? (
         <details className="ab-stages">

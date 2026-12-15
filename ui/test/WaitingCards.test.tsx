@@ -229,36 +229,67 @@ describe('a question AI-DLC asked in the chat', () => {
     await waitFor(() => expect(send.mock.calls).toEqual([['a', LOOKS]]))
   })
 
+  /** The page measures how tall the summary is drawn: here it is given a height. */
+  const drawn = (height: number) => vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(height)
+  const state = (summary: HTMLElement) => [summary.hasAttribute('data-cut'), summary.style.maxHeight]
+
   it('cuts a long summary short, with a button that shows all of it', async () => {
-    // The page measures the box: here it holds more than it shows.
-    const heights = [vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900), vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(320)]
+    const height = drawn(900)
     try {
       view(WAITING.summary)
       const found = await card(approvalTitle(SUMMARY))
       const summary = within(found).getByRole('group', { name: '答えのまとめ' })
-      expect([summary.hasAttribute('data-cut'), summary.hasAttribute('data-all')]).toEqual([true, false])
+      expect(state(summary)).toEqual([true, '320px'])
       const more = within(found).getByRole('button', { name: 'まとめをすべて読む' })
       expect(more.getAttribute('aria-expanded')).toBe('false')
       fireEvent.click(more)
-      expect([summary.hasAttribute('data-cut'), summary.hasAttribute('data-all')]).toEqual([false, true])
+      expect(state(summary)).toEqual([false, ''])
       const less = within(found).getByRole('button', { name: 'まとめをたたむ' })
       expect(less.getAttribute('aria-expanded')).toBe('true')
       fireEvent.click(less)
-      expect([summary.hasAttribute('data-cut'), summary.hasAttribute('data-all')]).toEqual([true, false])
-      // What the keyboard reaches in the part that is cut must be seen.
-      fireEvent.focus(summary)
-      expect(summary.hasAttribute('data-all')).toBe(true)
+      expect(state(summary)).toEqual([true, '320px'])
+      // The browser moves the cut box to show what the keyboard, or a search in the page, reaches in the hidden part: all of it is shown then.
+      fireEvent.scroll(summary)
+      expect(state(summary)).toEqual([false, ''])
+      expect(within(found).getByRole('button', { name: 'まとめをたたむ' })).toBeTruthy()
     } finally {
-      heights.forEach((height) => height.mockRestore())
+      height.mockRestore()
     }
   })
 
-  it('shows a summary that fits whole, without that button', async () => {
-    view(WAITING.summary)
-    const found = await card(approvalTitle(SUMMARY))
-    const summary = within(found).getByRole('group', { name: '答えのまとめ' })
-    expect([summary.hasAttribute('data-cut'), summary.hasAttribute('data-all')]).toEqual([false, false])
-    expect(within(found).queryByRole('button', { name: 'まとめをすべて読む' })).toBeNull()
+  it('shows a summary whole when it is not measured to be long: nothing is cut without the button', async () => {
+    // Not measured (no height is known here), and a few lines over the cut: both are shown whole.
+    for (const height of [null, 320 + 80]) {
+      const given = height === null ? null : drawn(height)
+      try {
+        const shown = view(WAITING.summary)
+        const found = await card(approvalTitle(SUMMARY))
+        expect(state(within(found).getByRole('group', { name: '答えのまとめ' }))).toEqual([false, ''])
+        expect(within(found).queryByRole('button', { name: 'まとめをすべて読む' })).toBeNull()
+        shown.unmount()
+      } finally {
+        given?.mockRestore()
+      }
+    }
+  })
+
+  it('cuts another summary again, after the first was opened', async () => {
+    const height = drawn(900)
+    try {
+      const shown = view(WAITING.summary)
+      const found = await card(approvalTitle(SUMMARY))
+      fireEvent.click(within(found).getByRole('button', { name: 'まとめをすべて読む' }))
+      expect(within(found).getByRole('button', { name: 'まとめをたたむ' })).toBeTruthy()
+      // AI-DLC wrote the summary again: what waits is read again.
+      shown.approvals.mockImplementation(async () => ({ ...WAITING.summary, approvals: [{ ...SUMMARY, summary: `${SUMMARY.summary}\n- 追加: 書き直した` }] }))
+      fireEvent.click(screen.getByRole('button', { name: '待っているものを読み直す' }))
+      const summary = () => within(screen.getByRole('article', { name: approvalTitle(SUMMARY) })).getByRole('group', { name: '答えのまとめ' })
+      await waitFor(() => expect(summary().textContent).toContain('書き直した'))
+      expect(state(summary())).toEqual([true, '320px'])
+      expect(screen.getByRole('button', { name: 'まとめをすべて読む' })).toBeTruthy()
+    } finally {
+      height.mockRestore()
+    }
   })
 
   it('leads to the chat for the summary when the question file holds none', async () => {
@@ -413,14 +444,14 @@ describe('a stage that waits for approval', () => {
     const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: APPROVALS_WITH_PLAN.approvals.filter((one) => one.kind === 'plan') })
     press(await card('コードの計画の承認'), '文書を読む')
     // The plan itself is what is asked about: it is opened when the stage has it.
-    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: 'u1-booking', name: 'code-generation-plan' }]])
+    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: 'u1-booking', name: 'code-generation-plan', label: '計画の文書' }]])
   })
 
   it('leads to the documents of the stage for a code plan of the whole work', async () => {
     const plan = APPROVALS_WITH_PLAN.approvals.find((one) => one.kind === 'plan')!
     const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: [{ ...plan, units: [] }] })
     press(await card('コードの計画の承認'), '文書を読む')
-    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: '', name: 'code-generation-plan' }]])
+    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: '', name: 'code-generation-plan', label: '計画の文書' }]])
   })
 })
 

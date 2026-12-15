@@ -216,8 +216,13 @@ describe('the documents of a stage asked for from elsewhere on the page', () => 
     const board = { documents, document } as unknown as Board
     const review: Review = { work: WORK, gates: [GATE], chats: null, send: undefined, onAnswered: vi.fn() }
     const drawn = render(<DocumentsView project={PROJECT} board={board} review={review} show={null} />)
-    const show = (stage: string, unit = '', name?: string) => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={{ stage, unit, name }} />)
-    const again = (round: number) => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={null} again={round} />)
+    let asked: { stage: string; unit: string; name?: string; label?: string } | null = null
+    const show = (stage: string, unit = '', name?: string, label?: string) => {
+      asked = { stage, unit, name, label }
+      drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={asked} />)
+    }
+    // The work may have moved on: the list is read again by itself, what was asked for staying as it is.
+    const again = (round: number) => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={asked} again={round} />)
     return { documents, document, show, again, ...drawn }
   }
   const current = () => [...screen.getByRole('navigation', { name: '文書の一覧' }).querySelectorAll('button')].filter((one) => one.getAttribute('aria-current') === 'true').map(sub)
@@ -291,13 +296,104 @@ describe('the documents of a stage asked for from elsewhere on the page', () => 
     expect(within(screen.getByRole('article')).queryByRole('status')).toBeNull()
   })
 
-  it('opens the document named, when the stage has it, and the first one otherwise', async () => {
+  it('opens the document named, and no other document in its place when the stage does not have it', async () => {
     const { show, document } = asking()
     await nav()
     show('functional-design', 'u1-booking', 'functional-spec')
     await waitFor(() => expect(document.mock.calls.map(([, path]) => path).at(-1)).toBe(called('functional-spec').path))
+    // The stage has documents, and not the one asked for: another one is not shown as if it were that one.
     show('requirements-analysis', '', 'code-generation-plan')
-    await waitFor(() => expect(current()).toEqual(['requirements.md']))
+    expect((await within(screen.getByRole('article')).findByRole('status')).textContent).toBe('「要件の整理」の文書（code-generation-plan）は、まだありません。書かれたら、「一覧を読み直す」で出ます。')
+    expect(current()).toEqual([])
+    // The card's own word for it, so that the person knows it for what the card spoke of.
+    show('code-generation', 'u1-booking', 'code-generation-plan', '計画の文書')
+    await waitFor(() => expect(within(screen.getByRole('article')).getByRole('status').textContent).toBe('ユニット「u1-booking」の「コードを書く」の計画の文書（code-generation-plan）は、まだありません。書かれたら、「一覧を読み直す」で出ます。'))
+  })
+
+  it('says where the results are, for a stage that writes them outside the record, and what to do then', async () => {
+    // AI-DLC writes what reverse-engineering finds into the space's code knowledge base: reading the list again would never show it.
+    const { show, documents } = asking()
+    const word = () => within(screen.getByRole('article')).queryByRole('status')?.textContent
+    await nav()
+    show('reverse-engineering')
+    await waitFor(() =>
+      expect(word()).toBe(
+        `「今あるコードを読み解く」の結果の文書は、この作業の記録の外（aidlc/spaces/${DOCUMENTS.space}/codekb/）に書かれます。この画面には出ません。読むときは、プロジェクトのそのフォルダをエディタで開いてください。読み終えたら、「あなたを待っているもの」のカードで、承認するか、直しを頼んでください。`,
+      ),
+    )
+    // The list read again leaves the word: the person may not have read it yet.
+    const calls = documents.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+    await waitFor(() => expect(documents.mock.calls.length).toBe(calls + 1))
+    await waitFor(() => expect(screen.getByRole('button', { name: '一覧を読み直す' }).hasAttribute('aria-busy')).toBe(false))
+    expect(word()).toContain('この作業の記録の外')
+    // Until the person turns to a document.
+    fireEvent.click(row('constraint-register.md'))
+    await waitFor(() => expect(current()).toEqual(['constraint-register.md']))
+    expect(word()).toBeUndefined()
+  })
+
+  it('opens a note that such a stage left in the record, and says that the results are elsewhere', async () => {
+    // The record of reverse-engineering holds the notes of its scan, when it holds anything: not what the gate asks the person to read.
+    const note: DocumentFile = { ...file(REQUIREMENTS), stage: 'reverse-engineering', name: 'developer-scan', path: REQUIREMENTS.replace('requirements-analysis/requirements.md', 'reverse-engineering/developer-scan.md') }
+    const list = { ...DOCUMENTS, documents: [...DOCUMENTS.documents, note] }
+    const documents = vi.fn(async () => list)
+    const document = vi.fn(async (_project: string, path: string) => textOf(list.documents.find((one) => one.path === path) as DocumentFile))
+    const review: Review = { work: WORK, gates: [], chats: null, send: undefined, onAnswered: vi.fn() }
+    const board = { documents, document } as unknown as Board
+    const drawn = render(<DocumentsView project={PROJECT} board={board} review={review} show={null} />)
+    await nav()
+    drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={{ stage: 'reverse-engineering', unit: '' }} />)
+    await waitFor(() => expect(document.mock.calls.map(([, path]) => path).at(-1)).toBe(note.path))
+    await waitFor(() => expect(screen.getByRole('article').querySelector('[data-outside]')?.textContent).toBe(`この段階の結果の文書は、この作業の記録の外（aidlc/spaces/${DOCUMENTS.space}/codekb/）に書かれます。この画面には出ません。`))
+    // A document of another stage has no such word.
+    fireEvent.click(row('requirements.md'))
+    await waitFor(() => expect(document.mock.calls.map(([, path]) => path).at(-1)).toBe(REQUIREMENTS))
+    await waitFor(() => expect(screen.getByRole('article').querySelector('[data-outside]')).toBeNull())
+  })
+
+  it('brings what the person asked for into view, the document or the word that there is none', async () => {
+    const into = vi.fn()
+    Element.prototype.scrollIntoView = into
+    try {
+      const { show, again, documents } = asking()
+      await nav()
+      expect(into).not.toHaveBeenCalled() // nothing was asked for yet
+      show('requirements-analysis')
+      await waitFor(() => expect(current()).toEqual(['requirements.md']))
+      await waitFor(() => expect(into.mock.contexts).toEqual([screen.getByRole('article')]))
+      show('user-stories')
+      await within(screen.getByRole('article')).findByRole('status')
+      await waitFor(() => expect(into).toHaveBeenCalledTimes(2))
+      // The list read again by itself, the stage still without documents: the page does not move under the person.
+      const calls = documents.mock.calls.length
+      again(1)
+      await waitFor(() => expect(documents.mock.calls.length).toBe(calls + 1))
+      await within(screen.getByRole('article')).findByRole('status')
+      expect(into).toHaveBeenCalledTimes(2)
+      // Read again by the person, who looks for the stage's document: it is brought into view.
+      fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+      await waitFor(() => expect(into).toHaveBeenCalledTimes(3))
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('stops looking for the stage when the person turns to another piece of work', async () => {
+    const old = { ...OLDER_DOCUMENTS.documents[0], kind: 'document' as const, name: 'functional-spec', path: OLDER_DOCUMENTS.documents[0].path.replace('functional-design-questions.md', 'functional-spec.md') }
+    const { show } = asking([DOCUMENTS, { ...OLDER_DOCUMENTS, documents: [old] }])
+    const word = () => within(screen.getByRole('article')).queryByRole('status')
+    await nav()
+    show('user-stories')
+    await waitFor(() => expect(word()).not.toBeNull())
+    const pick = (list: DocumentList) => fireEvent.change(screen.getByRole('combobox', { name: '文書を見る作業' }), { target: { value: `${list.space}/${list.intent}` } })
+    pick(OLDER_DOCUMENTS)
+    await waitFor(() => expect(rowsOf('requirements.md')).toHaveLength(0))
+    expect(word()).toBeNull()
+    // Back on the work in hand, the stage is not looked for any more.
+    pick(DOCUMENTS)
+    await waitFor(() => expect(rowsOf('requirements.md')).toHaveLength(1))
+    expect(word()).toBeNull()
   })
 
   it('goes back to the work in hand when another piece of work is shown', async () => {

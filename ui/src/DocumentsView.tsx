@@ -36,6 +36,22 @@ const KINDS: Record<DocumentFile['kind'], string> = { document: '', review: 'レ
 
 const key = (work: Work) => `${work.space}/${work.intent}`
 
+/**
+ * The stages whose results AI-DLC writes outside the work's record, and the folder of the space it writes them in:
+ * reverse-engineering writes what it finds into the space's code knowledge base, which this page does not list.
+ * Its record holds only notes of the scan, when it holds anything.
+ */
+const OUTSIDE: Record<string, string> = { 'reverse-engineering': 'codekb' }
+
+/** Where such a stage's results are, as a path in the project. */
+function Outside({ stage, space }: { stage: string; space: string }) {
+  return (
+    <code>
+      aidlc/spaces/{space || '<スペース>'}/{OUTSIDE[stage]}/
+    </code>
+  )
+}
+
 /** Where a document sits in its work, in the page's words. */
 function where(file: Pick<DocumentFile, 'phase' | 'unit' | 'stage' | 'folder'>): string {
   return [phaseName(file.phase), file.unit, file.stage ? stageName(file.stage) : '', file.folder].filter(Boolean).join(' › ')
@@ -67,6 +83,11 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
   const wanted = useRef<StageDocuments | null>(null)
   // The stage asked for whose documents are not written yet: said where a document would be.
   const [missing, setMissing] = useState<StageDocuments | null>(null)
+  // Where a document is drawn, and a count of the askings that were answered: what the person asked for is brought into view.
+  const pane = useRef<HTMLElement>(null)
+  const [answered, setAnswered] = useState(0)
+  // The person asked just now, from a card or by reading the list again: a list read again by itself does not move the page under them.
+  const fresh = useRef(false)
 
   const load = useCallback(
     async (work?: Work) => {
@@ -86,14 +107,20 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
         setList(found)
         // The stage asked for is one of the work in hand: the list read without a work named, or the list of that work read again.
         const inHand = !work || found.records.some((record) => record.active && record.space === found.space && record.intent === found.intent)
-        if (!inHand) wanted.current = null
+        if (!inHand) {
+          wanted.current = null
+          setMissing(null)
+        }
         const stage = wanted.current
         const own = stage ? found.documents.filter((file) => file.kind === 'document' && file.stage === stage.stage && (stage.unit === '' || file.unit === stage.unit)) : []
-        // The document named, when the stage has it; its first document otherwise.
-        const asked = own.find((file) => file.name === stage?.name && file.folder === '') ?? own[0]
+        // The document named and no other, when one is named: another document is not shown as if it were that one. The stage's first document otherwise.
+        const asked = stage?.name ? own.find((file) => file.name === stage.name && file.folder === '') : own[0]
         if (asked) wanted.current = null
+        if (stage && fresh.current) setAnswered((count) => count + 1)
+        fresh.current = false
         // A stage without documents is said to have none, and is looked for again each time the list is read; the document that was open is not shown as if it were the stage's.
-        setMissing(stage && !asked ? stage : null)
+        // The word stays until the person turns to something else: a list read again without a stage to look for leaves it.
+        if (stage) setMissing(asked ? null : stage)
         setOpen((current) => (asked ? { project, path: asked.path } : !stage && current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
       } catch (error) {
         if (turn !== latest.current) return
@@ -137,8 +164,14 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
     if (!show) return
     // The list on the page may be of another piece of work, or from before the documents were written: the work in hand is read again.
     wanted.current = show
+    fresh.current = true
     void load()
   }, [show, load])
+
+  // In a narrow page the document is under the list: what was asked for, or the word that it is not there, is brought into view.
+  useEffect(() => {
+    if (answered > 0) pane.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [answered])
 
   const shown = list && list.intent ? { space: list.space, intent: list.intent } : undefined
   const again_ = () => {
@@ -191,7 +224,14 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
           <input type="checkbox" checked={everything} onChange={(event) => setEverything(event.target.checked)} />
           質問とメモも出す
         </label>
-        <Btn busy={loading} onClick={again_}>
+        <Btn
+          busy={loading}
+          onClick={() => {
+            // The person looks for the stage's document again: it is brought into view when it is there now.
+            fresh.current = wanted.current !== null
+            again_()
+          }}
+        >
           一覧を読み直す
         </Btn>
       </div>
@@ -221,10 +261,23 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
               />
             ))}
           </nav>
-          <article className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
+          <article ref={pane} className="ab-card ab-doc" aria-label={text ? text.title || text.name : '文書の中身'}>
             {path === null && missing ? (
               <p className="ab-muted" role="status">
-                {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。
+                {missing.unit ? `ユニット「${missing.unit}」の` : ''}「{stageName(missing.stage)}」の
+                {OUTSIDE[missing.stage] ? (
+                  <>
+                    結果の文書は、この作業の記録の外（
+                    <Outside stage={missing.stage} space={list?.space ?? ''} />
+                    ）に書かれます。この画面には出ません。読むときは、プロジェクトのそのフォルダをエディタで開いてください。読み終えたら、「あなたを待っているもの」のカードで、承認するか、直しを頼んでください。
+                  </>
+                ) : missing.name ? (
+                  <>
+                    {missing.label || '文書'}（{missing.name}）は、まだありません。書かれたら、「一覧を読み直す」で出ます。
+                  </>
+                ) : (
+                  '文書は、まだありません。書かれたら、「一覧を読み直す」で出ます。'
+                )}
               </p>
             ) : null}
             {path === null && !missing ? <p className="ab-muted">一覧から文書を選ぶと、ここに出ます。</p> : null}
@@ -240,6 +293,14 @@ export function DocumentsView({ project, board, review, again = 0, show = null }
                   <p>{where(text)}</p>
                   <p className="ab-path">aidlc/{text.path}</p>
                 </header>
+                {/* What is open is a note of the stage's own: the person is not left to take it for all there is to read. */}
+                {text.kind === 'document' && OUTSIDE[text.stage] ? (
+                  <p className="ab-notice" data-outside>
+                    この段階の結果の文書は、この作業の記録の外（
+                    <Outside stage={text.stage} space={text.space} />
+                    ）に書かれます。この画面には出ません。
+                  </p>
+                ) : null}
                 {text.text.trim() ? <MarkdownRenderer content={text.text} readOnlyCode /> : <p className="ab-muted">この文書は空です。</p>}
                 {gate && review ? (
                   <ReviewBox
