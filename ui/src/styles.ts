@@ -8,6 +8,7 @@
 
 export const STYLES = `
 .ab-page { padding: 0 24px 40px; overflow-y: auto; flex: 1; min-height: 0; color: var(--text); }
+.ab-page input[type="radio"], .ab-page input[type="checkbox"] { accent-color: var(--accent); }
 .ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
 .ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .ab-grow { flex: 1; min-width: 0; }

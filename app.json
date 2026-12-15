@@ -1,11 +1,65 @@
 {
   "name": "aidlc-board",
   "version": "0.1.0",
-  "displayName": "Aidlc Board",
-  "description": "AI-DLC の質問と承認に画面で答え、進みぐあい・文書・対話を見て、設定を選び、作りたいものから始める。",
+  "displayName": "AI-DLC Board",
+  "description": "See what AI-DLC needs from you and what comes next, and answer on one page: its questions and its approvals. Follow the stages, documents and chats of the work, choose the settings, and start from what you want to build. The page is in Japanese.",
   "author": "Sibakeny",
+  "license": "MIT",
+  "minKiroCrewVersion": "0.15.0",
   "iconPath": "assets/icon.png",
-  "tags": [],
+  "heroImage": "assets/hero-light.svg",
+  "heroImageDark": "assets/hero-dark.svg",
+  "screenshots": [
+    "assets/screenshots/board-light.png",
+    "assets/screenshots/questions-light.png",
+    "assets/screenshots/start-light.png",
+    "assets/screenshots/settings-light.png"
+  ],
+  "screenshotsDark": [
+    "assets/screenshots/board-dark.png",
+    "assets/screenshots/questions-dark.png",
+    "assets/screenshots/start-dark.png",
+    "assets/screenshots/settings-dark.png"
+  ],
+  "tags": [
+    "developer-tools",
+    "ai-dlc",
+    "workflows",
+    "visualization"
+  ],
+  "highlights": [
+    "The top of the page says what comes next: whose move it is, and the one thing to do now.",
+    "Answer AI-DLC's question files as cards: pick an option, add a note, save. Only that question's answer line is rewritten.",
+    "Approve a stage or ask for changes where you read its document. The page writes the message; when you press send, it goes to your own chat as your words.",
+    "Follow the work stage by stage: done, in hand, waiting for you, and still to come.",
+    "Set AI-DLC up in a project, choose its scope and model preset, and start new work from one sentence.",
+    "The app itself reads a project's files only inside its aidlc/ folder, and approves nothing. Set-up and settings are written by the aidlc tool, and only when you press install or save."
+  ],
+  "links": [
+    {
+      "label": "Source and guide",
+      "url": "https://github.com/Sibakeny/aidlc-board"
+    },
+    {
+      "label": "About AI-DLC",
+      "url": "https://github.com/awslabs/aidlc-workflows"
+    }
+  ],
+  "l10n": {
+    "ja": {
+      "displayName": "AI-DLC ボード",
+      "description": "AI-DLC があなたを待っていることと、次にすることを 1 つの画面で見て、質問と承認にそこで答えます。作業の段階・文書・対話を追い、設定を選び、作りたいものから始められます。",
+      "pageLabel": "AI-DLC ボード",
+      "highlights": [
+        "ページのいちばん上で、次にすることを 1 行で言います。だれの番か、いま何をするか。",
+        "AI-DLC の質問ファイルにカードで答えます。選んで、補足を書いて、保存。書きかえるのはその質問の答えの行だけです。",
+        "段階の文書を読んだその場で、承認するか直しを頼みます。文面は画面が書き、送るを押すと、あなたの言葉としてあなたのチャットに届きます。",
+        "作業の進みぐあいを段階ごとに追えます。済み、進行中、あなた待ち、これから。",
+        "プロジェクトに AI-DLC を導入し、スコープとモデルの決まりを選び、1 つの文から新しい作業を始めます。",
+        "アプリ自身が読むプロジェクトのファイルは、aidlc/ フォルダの中だけです。導入と設定を書くのは aidlc ツールで、あなたが導入や保存を押したときだけです。アプリが自分で承認することはありません。"
+      ]
+    }
+  },
   "permissions": {
     "api": [
       "/apps/aidlc-board/api",
@@ -27,7 +81,7 @@
     "pages": [
       {
         "route": "/apps/aidlc-board",
-        "label": "Aidlc Board",
+        "label": "AI-DLC Board",
         "icon": "Package"
       }
     ]

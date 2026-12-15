@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
+import { STYLES } from '../src/styles'
 import type { Approvals, Progress, QuestionFile, SetupState } from '../src/types'
 import { hostSessions, sends, setApi } from './host'
 import { APPROVALS, FILE, FILES, PROGRESS, SETUP, WAITING, answered } from './sample'
@@ -94,6 +95,19 @@ describe('the order of the page', () => {
     expect(document.getElementById(button.getAttribute('aria-controls') as string)?.contains(start())).toBe(true)
     expect(screen.getByRole('region', { name: 'AI-DLC のセットアップ' })).toBeTruthy()
     expect(before(button, start() as HTMLElement)).toBe(true)
+  })
+
+  it('draws every radio and checkbox of the page in the theme\'s accent, not the browser\'s blue', async () => {
+    page()
+    await guide()
+    const picks = await waitFor(() => {
+      const found = [...document.querySelectorAll('input[type="radio"], input[type="checkbox"]')]
+      expect(found.length).toBeGreaterThan(0)
+      return found
+    })
+    // The rule is told by the page's own frame, so every one of them has to be inside it.
+    expect(picks.every((pick) => pick.closest('.ab-page') !== null)).toBe(true)
+    expect(STYLES).toContain('.ab-page input[type="radio"], .ab-page input[type="checkbox"] { accent-color: var(--accent); }')
   })
 
   it('leads with the set-up and the start of new work where no work is in hand', async () => {
