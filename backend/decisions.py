@@ -226,6 +226,10 @@ def heard(log: list[Row], stage: str, unit: str = "") -> bool:
     reply to that. An answer to "how would you like to answer" is no answer
     to a question of the stage. With `unit`, a row that names another unit
     is not of this one's run of the stage.
+
+    The run is counted from the stage's last start, which is right while the
+    stage is in progress: a caller that asks about a stage sent back for
+    changes would have to count from the rejection instead.
     """
     relevant = [row for row in log if row.event in PAIRING or row.event == STARTED]
     start = next(
