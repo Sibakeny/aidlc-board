@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONFIRM_AFTER, GuideView, PRESSED_FOR, READ_WITHIN, WATCH_EVERY } from '../src/GuideView'
 import type { Chat, Send } from '../src/chats'
+import { STYLES } from '../src/styles'
 import type { Known } from '../src/next'
 import { APPROVALS, PROGRESS, SETUP } from './sample'
 
@@ -54,6 +55,8 @@ interface Drawing {
   sent?: { key: string; sure: boolean } | null
   /** The dashboard handed the page its functions anew. */
   fresh?: boolean
+  /** The dashboard hands the page no chats at this drawing. */
+  bare?: boolean
 }
 
 function view({ lists = [STILL], known = {}, withChats = true, withSend = true }: Setting = {}) {
@@ -66,11 +69,11 @@ function view({ lists = [STILL], known = {}, withChats = true, withSend = true }
   const fake = { list, begun: vi.fn((_project: string) => null), answered: vi.fn() }
   const send = vi.fn(async (_key: string, _message: string): Promise<Result> => ({ status: 'dispatched' }))
   const on = { chat: vi.fn(), again: vi.fn(), answered: vi.fn() }
-  const draw = ({ again = 0, sent = null, fresh = false }: Drawing = {}) => (
+  const draw = ({ again = 0, sent = null, fresh = false, bare = false }: Drawing = {}) => (
     <GuideView
       project={PROJECT}
       known={{ setup: SETUP.chosen, records: PROGRESS, waiting: NONE, ...known }}
-      chats={withChats ? (fresh ? { ...fake } : fake) : null}
+      chats={withChats && !bare ? (fresh ? { ...fake } : fake) : null}
       send={withSend ? send : undefined}
       again={again}
       sent={sent}
@@ -180,6 +183,10 @@ describe('asking AI-DLC to go on', () => {
     // With one chat there is no pick to make: the form says only what to do where that chat will not do.
     expect(form.textContent).toContain('新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。')
     expect(form.textContent).not.toContain('送り先は、')
+    // What is typed is one piece, so that no line ends inside it: a command cut in two is typed with a blank in it.
+    const typed = [...form.querySelectorAll('code')].map((code) => [code.textContent, code.className])
+    expect(typed).toEqual([['/aidlc --resume', 'ab-typed']])
+    expect(STYLES).toMatch(/\.ab-typed \{[^}]*white-space: nowrap;/)
 
     fireEvent.click(within(form).getByRole('button', { name: 'チャットへ送る' }))
     await waitFor(() => expect(send.mock.calls).toEqual([['a', CONTINUE]]))
@@ -246,13 +253,13 @@ describe('the turn of a chat', () => {
 
     redraw({ sent: { key: 'a', sure: true } })
     // At once: the person is not offered to ask twice, and reads that the message left.
-    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。次は、AI-DLC が進めます。'])
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。あとは AI-DLC が進めます。'])
     expect(list).toHaveBeenCalledTimes(1)
     await pass(CONFIRM_AFTER - 1)
     expect(list).toHaveBeenCalledTimes(1)
     await pass(1)
     expect(list).toHaveBeenCalledTimes(2)
-    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。次は、AI-DLC が進めます。'])
+    expect([mark().textContent, title()]).toEqual(['AI-DLC の番', '送りました。あとは AI-DLC が進めます。'])
     expect(on.again).not.toHaveBeenCalled()
   })
 
@@ -262,16 +269,41 @@ describe('the turn of a chat', () => {
     await settle()
     const message = { key: 'a', sure: true }
     redraw({ sent: message })
-    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
+    expect(title()).toBe('送りました。あとは AI-DLC が進めます。')
     // The page reads everything again a moment after the message (the person came back to it, or another turn ended): the list is still the old one.
     redraw({ sent: message, again: 1 })
     await settle()
     expect(list).toHaveBeenCalledTimes(2)
-    expect(title()).toBe('送りました。次は、AI-DLC が進めます。') // not taken back
+    expect(title()).toBe('送りました。あとは AI-DLC が進めます。') // not taken back
     await pass(CONFIRM_AFTER)
     expect(list).toHaveBeenCalledTimes(3)
-    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
+    expect(title()).toBe('送りました。あとは AI-DLC が進めます。')
     expect(on.again).not.toHaveBeenCalled()
+  })
+
+  it('is said once for a message: not again when the dashboard takes the chats away and hands them back', async () => {
+    vi.useFakeTimers()
+    const { list, on, redraw } = view({ lists: [STILL, AT_WORK, STILL] })
+    await settle()
+    const message = { key: 'a', sure: true }
+    redraw({ sent: message })
+    await pass(CONFIRM_AFTER)
+    await pass(WATCH_EVERY)
+    expect(on.again).toHaveBeenCalledTimes(1) // the turn of that message ended
+    expect(mark().textContent).toBe('止まっています')
+    const read = list.mock.calls.length
+
+    // The message is still the last one the page sent. Nothing new left the page.
+    redraw({ sent: message, bare: true })
+    await settle()
+    expect(title()).not.toBe('送りました。あとは AI-DLC が進めます。')
+    redraw({ sent: message })
+    await settle()
+    expect([mark().textContent, title()]).toEqual(['止まっています', 'AI-DLC は今、動いていません。'])
+    expect(list).toHaveBeenCalledTimes(read + 1) // read once for the chats that came back
+    await pass(CONFIRM_AFTER)
+    expect(list).toHaveBeenCalledTimes(read + 1) // and no reading that looks for a turn of the old message
+    expect(on.again).toHaveBeenCalledTimes(1)
   })
 
   it('comes before what the records still say waits, until it is seen to have ended', async () => {
@@ -280,9 +312,9 @@ describe('the turn of a chat', () => {
     await settle()
     expect(title()).toBe('下の 1 件に答えてください。')
     redraw({ sent: { key: 'a', sure: true } }) // the answer to that one went out
-    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
+    expect(title()).toBe('送りました。あとは AI-DLC が進めます。')
     await pass(CONFIRM_AFTER)
-    expect(title()).toBe('送りました。次は、AI-DLC が進めます。')
+    expect(title()).toBe('送りました。あとは AI-DLC が進めます。')
     await pass(WATCH_EVERY)
     expect(on.again).toHaveBeenCalledTimes(1) // ended: the page reads what waits now
     expect(title()).toBe('下の 1 件に答えてください。') // until then the line says what the records say

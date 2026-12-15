@@ -115,6 +115,10 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
     [project, listed],
   )
 
+  // The reading as it is now, for what calls it later: a new reading function does not start that again.
+  const reading = useRef(read)
+  reading.current = read
+
   // The page reads everything again (`again`): a turn that ended meanwhile needs no second reading.
   useEffect(() => {
     void read(false)
@@ -122,6 +126,7 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
 
   // A message from the page begins a turn: the chat is taken to be in one at once, and the chats are read a moment later to see it.
   // Where the dashboard could not say whether the message left, nothing is claimed until that reading.
+  // It is said once for a message: not again when the dashboard hands the page its chats anew.
   useEffect(() => {
     if (!sent) return
     latest.current += 1 // a reading from before the message says nothing of the turn
@@ -133,13 +138,13 @@ export function GuideView({ project, known, chats, send, again, sent, onChat, on
     confirming.current = true
     const timer = window.setTimeout(() => {
       confirming.current = false
-      void read(true)
+      void reading.current(true)
     }, CONFIRM_AFTER)
     return () => {
       confirming.current = false
       window.clearTimeout(timer)
     }
-  }, [sent, read])
+  }, [sent])
 
   // While a turn goes on, its end is looked for: nobody has to press a button to see that it is their move.
   useEffect(() => {

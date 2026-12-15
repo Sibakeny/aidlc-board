@@ -79,7 +79,10 @@ One command says pass or fail. CI runs the same one.
 bash scripts/check.sh
 ```
 
-It type-checks, tests and builds the page, runs the Python tests, and validates the agent specs.
+It type-checks, tests and builds the page, runs the Python tests, and validates the specs in `dev-agents/`.
+
+`dev-agents/` holds the specs of the three review agents used while this app is worked on (code, AI-DLC behaviour, and the page as a person meets it).
+They are not part of the app: `app.json` lists no agent and no skill, so installing the app registers none.
 
 ## Install
 

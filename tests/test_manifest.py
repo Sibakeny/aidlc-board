@@ -57,8 +57,6 @@ class ManifestTest(unittest.TestCase):
             MANIFEST["iconPath"],
             MANIFEST["backend"]["entryPoint"],
             MANIFEST["ui"]["entry"],
-            *MANIFEST.get("agents", []),
-            *MANIFEST.get("skills", []),
         ]
         for rel in paths:
             with self.subTest(path=rel):
@@ -83,20 +81,14 @@ class ManifestTest(unittest.TestCase):
                 self.assertTrue(route == f"/apps/{NAME}" or route.startswith(f"/apps/{NAME}/"))
                 self.assertTrue(page["label"])
 
-    def test_every_agent_file_is_a_named_spec(self):
-        for rel in MANIFEST.get("agents", []):
-            with self.subTest(agent=rel):
-                spec = json.loads((ROOT / rel).read_text(encoding="utf-8"))
-                self.assertIsInstance(spec.get("name"), str)
-                self.assertTrue(spec["name"])
-                self.assertIsInstance(spec.get("tools", []), list)
-
-    def test_every_skill_has_frontmatter(self):
-        for rel in MANIFEST.get("skills", []):
-            with self.subTest(skill=rel):
-                text = (ROOT / rel / "SKILL.md").read_text(encoding="utf-8")
-                self.assertTrue(text.startswith("---\n"), "SKILL.md must open with frontmatter")
-                self.assertIn("\n---\n", text[4:], "SKILL.md frontmatter is not closed")
+    def test_the_app_brings_no_agent_and_no_skill(self):
+        # Kiro Crew registers what is listed here in the person's own setup when the app is installed: add one on purpose.
+        self.assertEqual(MANIFEST.get("agents", []), [])
+        self.assertEqual(MANIFEST.get("skills", []), [])
+        # The folders an app is first made with hold samples: none is left to be listed again.
+        for folder in ("agents", "skills"):
+            with self.subTest(folder=folder):
+                self.assertFalse((ROOT / folder).exists())
 
     def test_dev_agents_are_named_specs(self):
         for path in sorted((ROOT / "dev-agents").glob("*.json")):

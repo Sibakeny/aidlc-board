@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -24,14 +23,10 @@
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
-    "@kirocrew/app-sdk": "*",
-    "lucide-react": "*"
+    "@kirocrew/app-sdk": "*"
   },
   "peerDependenciesMeta": {
     "@kirocrew/app-sdk": {
-      "optional": true
-    },
-    "lucide-react": {
       "optional": true
     }
   }

@@ -55,7 +55,7 @@ export function nextStep({ setup, records, waiting, running, told }: Known): Nex
   // The page sent a message, and its chat is in a turn. What waited for it is answered, though the records do not say so until the turn has ended.
   // The line does not say that AI-DLC is reading the message: sent while a turn went on, it is read once that turn is over.
   if (told && running === true) {
-    return { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。次は、AI-DLC が進めます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
+    return { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。あとは AI-DLC が進めます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
   }
   const waits = waiting?.approvals ?? []
   const count = waits.length

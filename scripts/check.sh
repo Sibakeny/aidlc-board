@@ -29,7 +29,6 @@ fi
 
 if command -v kirocrew >/dev/null 2>&1; then
   echo "== agent specs"
-  kirocrew agent validate agents
   kirocrew agent validate dev-agents
 fi
 

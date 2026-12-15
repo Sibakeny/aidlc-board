@@ -55,7 +55,7 @@ describe('the next thing', () => {
   })
 
   it('is to wait once the page sent a message and its turn goes on, though what it answered still waits in the records', () => {
-    const reading = { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。次は、AI-DLC が進めます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
+    const reading = { turn: 'aidlc', mark: 'AI-DLC の番', title: '送りました。あとは AI-DLC が進めます。', detail: 'あなたの番になると、ここに出ます。', leads: ['chat'] }
     expect(nextStep(known({ waiting: APPROVALS, running: true, told: true }))).toEqual(reading)
     expect(nextStep(known({ records: null, setup: null, running: true, told: true }))).toEqual(reading) // a new chat was begun: nothing is written yet
     // Only while the turn is seen to go on.
