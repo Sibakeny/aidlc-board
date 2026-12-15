@@ -79,7 +79,7 @@ export function StartPanel({ project, chats, onBegun }: Props) {
       ) : null}
       {went?.how === 'unsent' ? (
         <p className="ab-warn" role="alert">
-          チャットに文を送れませんでした。{went.reason ? `${went.reason} ` : ''}もう一度押すと、同じチャットに送ります。
+          チャットに文を送れませんでした。{went.reason ? `${went.reason} ` : ''}空のチャットが 1 つ残りました。もう一度押すと、新しいチャットで送ります。
         </p>
       ) : null}
       {went?.how === 'draft' ? (

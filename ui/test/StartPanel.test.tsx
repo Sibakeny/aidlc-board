@@ -33,8 +33,8 @@ function refusal(status: number, code: string) {
   return Object.assign(new Error(`API ${status}`), { status, body: JSON.stringify({ error: 'refused', code }) })
 }
 
-/** The dashboard and this app's backend, as the page reaches them. Every call is kept. */
-function dashboard(chat: unknown = { key: 'chat-1', project: PROJECT }) {
+/** The dashboard and this app's backend, as the page reaches them. Every call is kept. Each chat it opens has the next key: `chat-1`, `chat-2`. */
+function dashboard(chat?: unknown) {
   let opened = 0
   const get = vi.fn(async (path: string): Promise<unknown> => {
     if (path.startsWith('/apps/aidlc-board/api/setup?')) return SETUP.chosen
@@ -48,7 +48,7 @@ function dashboard(chat: unknown = { key: 'chat-1', project: PROJECT }) {
     if (path !== CHAT) throw refusal(404, 'not_found')
     if (chat instanceof Error) throw chat
     opened += 1
-    return chat
+    return chat === undefined ? { key: `chat-${opened}`, project: PROJECT } : chat
   })
   return { get, post }
 }
@@ -112,20 +112,21 @@ describe('starting from what you want to build', () => {
     expect(tab('対話').getAttribute('aria-selected')).toBe('true')
   })
 
-  it('says why, keeps the words and stays where it is when the chat does not take the wish; the next try is in that chat', async () => {
+  it('says why, keeps the words and stays where it is when the chat does not take the wish; the next try is in a new chat', async () => {
     hostSessions.answer = () => ({ status: 'refused', reason: 'the session is busy' })
     const api = await written()
     fireEvent.click(start())
-    expect((await screen.findByRole('alert')).textContent).toBe('チャットに文を送れませんでした。the session is busy もう一度押すと、同じチャットに送ります。')
+    expect((await screen.findByRole('alert')).textContent).toBe('チャットに文を送れませんでした。the session is busy 空のチャットが 1 つ残りました。もう一度押すと、新しいチャットで送ります。')
     expect(box().value).toBe(WISH)
     expect(tab('質問').getAttribute('aria-selected')).toBe('true')
     expect(embedded()).toEqual([])
 
     hostSessions.answer = () => ({ status: 'dispatched' })
     fireEvent.click(start())
-    await waitFor(() => expect(sends).toEqual([['chat-1', MESSAGE], ['chat-1', MESSAGE]]))
-    expect(api.post).toHaveBeenCalledTimes(1) // no second chat
-    await waitFor(() => expect(embedded()).toEqual(['chat-1']))
+    // Never again to the first chat: by now it may be gone, and the dashboard would open one under its key on no folder.
+    await waitFor(() => expect(sends).toEqual([['chat-1', MESSAGE], ['chat-2', MESSAGE]]))
+    expect(api.post.mock.calls).toEqual([[CHAT, { project: PROJECT }], [CHAT, { project: PROJECT }]])
+    await waitFor(() => expect(embedded()).toEqual(['chat-2']))
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -308,36 +309,40 @@ describe('handing the wish to a chat', () => {
     }
   })
 
-  it('tries the chat it opened once more when the wish did not get into it, and no chat a third time', async () => {
+  it('says the wish is not in the chat when the dashboard says so, and never sends to a chat opened by an earlier start', async () => {
     for (const failed of [{ status: 'refused', reason: 'busy' }, { status: 'transport-error' }]) {
       const { opened, openChat } = launcher()
-      const { given, send } = sender(failed, failed, { status: 'dispatched' })
+      const { given, send } = sender(failed, { status: 'dispatched' })
       let made = 0
       const post = vi.fn(async (_path: string, body: { project: string }) => ({ key: `chat-${++made}`, project: body.project }))
       const mine = chats({ post } as never, openChat, send)
 
       await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-1', how: 'unsent', ...(failed.reason ? { reason: failed.reason } : {}) })
       expect(mine.begun(PROJECT)).toBeNull() // nothing went to it: it is not the chat to show
-      // Another project's start is not put into this one's empty chat.
-      await expect(mine.begin('/work/other', WISH)).resolves.toEqual({ key: 'chat-2', how: 'unsent', ...(failed.reason ? { reason: failed.reason } : {}) })
-      expect(post).toHaveBeenCalledTimes(2)
-      expect(given.map(([key]) => key)).toEqual(['chat-1', 'chat-2'])
 
-      await expect(mine.begin(`${PROJECT}/`, WISH)).resolves.toEqual({ key: 'chat-1', how: 'sent' }) // the same folder, the same chat
-      expect(post).toHaveBeenCalledTimes(2)
-      expect(given.map(([key]) => key)).toEqual(['chat-1', 'chat-2', 'chat-1'])
-      expect(mine.begun(PROJECT)).toBe('chat-1')
+      // The first chat may be gone by now; a send to its key would have the dashboard open a chat on no folder.
+      await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-2', how: 'sent' })
+      expect(post.mock.calls).toEqual([[CHAT, { project: PROJECT }], [CHAT, { project: PROJECT }]])
+      expect(given).toEqual([['chat-1', MESSAGE], ['chat-2', MESSAGE]])
+      expect(mine.begun(PROJECT)).toBe('chat-2')
       expect(opened).toEqual([])
-
-      // The other project's chat refuses a second time: it is left alone, and the start after that opens a new one.
-      const again = sender(failed, failed)
-      const theirs = chats({ post } as never, openChat, again.send)
-      await theirs.begin('/work/third', WISH)
-      await theirs.begin('/work/third', WISH)
-      await theirs.begin('/work/third', WISH)
-      expect(again.given.map(([key]) => key)).toEqual(['chat-3', 'chat-3', 'chat-4'])
       window.localStorage.clear()
     }
+  })
+
+  it('is unsure, and shows the chat to look in, when the send itself fails with no word of what became of it', async () => {
+    const { opened, openChat } = launcher()
+    const given: string[] = []
+    const send = async (key: string) => {
+      given.push(key)
+      throw new Error('the connection dropped')
+    }
+    const post = vi.fn(async () => ({ key: 'chat-7', project: PROJECT }))
+    const mine = chats({ post } as never, openChat, send)
+    await expect(mine.begin(PROJECT, WISH)).resolves.toEqual({ key: 'chat-7', how: 'unsure' })
+    expect(given).toEqual(['chat-7'])
+    expect(opened).toEqual([])
+    expect(mine.begun(PROJECT)).toBe('chat-7')
   })
 
   it('says a draft is waiting when the chat may be on another folder', async () => {

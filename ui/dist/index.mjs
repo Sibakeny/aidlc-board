@@ -148,45 +148,46 @@ function k(e) {
 	return 0;
 }
 function A(e, t, n) {
-	let r = /* @__PURE__ */ new Map();
 	return {
-		async begin(i, a) {
-			let o = n ? r.get(O(i)) : void 0;
-			r.delete(O(i));
-			let s = o;
-			if (s === void 0) {
-				let n = await e.post("/api/chat/slots", { project: i });
-				if (typeof n?.key != "string" || !n.key) throw Error("the dashboard did not open a chat");
-				if (s = n.key, typeof n.project != "string" || O(n.project) !== O(i)) return t({
-					slotKey: s,
-					message: D(a),
-					autoSend: !1
-				}), {
-					key: s,
-					how: "draft"
-				};
-			}
-			let c = () => {
+		async begin(r, i) {
+			let a = await e.post("/api/chat/slots", { project: r });
+			if (typeof a?.key != "string" || !a.key) throw Error("the dashboard did not open a chat");
+			let o = a.key;
+			if (typeof a.project != "string" || O(a.project) !== O(r)) return t({
+				slotKey: o,
+				message: D(i),
+				autoSend: !1
+			}), {
+				key: o,
+				how: "draft"
+			};
+			let s = () => {
 				try {
-					window.localStorage.setItem(w + O(i), s);
+					window.localStorage.setItem(w + O(r), o);
 				} catch {}
 			};
-			if (!n) return c(), t({
-				slotKey: s,
-				message: D(a)
+			if (!n) return s(), t({
+				slotKey: o,
+				message: D(i)
 			}), {
-				key: s,
+				key: o,
 				how: "opened"
 			};
-			let l = await n(s, D(a)), u = S(l.status);
-			return u === "sent" || u === "unsure" ? (c(), {
-				key: s,
-				how: u
-			}) : (o === void 0 && r.set(O(i), s), {
-				key: s,
+			let c, l;
+			try {
+				let e = await n(o, D(i));
+				c = S(e.status), l = e.reason;
+			} catch {
+				c = "unsure";
+			}
+			return c === "sent" || c === "unsure" ? (s(), {
+				key: o,
+				how: c
+			}) : {
+				key: o,
 				how: "unsent",
-				...l.reason ? { reason: l.reason } : {}
-			});
+				...l ? { reason: l } : {}
+			};
 		},
 		async list(t) {
 			let n = await e.get("/api/chat/slots");
@@ -1683,7 +1684,7 @@ function Te({ project: e, chats: t, onBegun: r }) {
 				children: [
 					"チャットに文を送れませんでした。",
 					h.reason ? `${h.reason} ` : "",
-					"もう一度押すと、同じチャットに送ります。"
+					"空のチャットが 1 つ残りました。もう一度押すと、新しいチャットで送ります。"
 				]
 			}) : null,
 			h?.how === "draft" ? /* @__PURE__ */ f("p", {

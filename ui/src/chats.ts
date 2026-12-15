@@ -30,7 +30,7 @@ export interface Begun {
   /**
    * `sent`: the wish is in the chat, and the page stays as it is.
    * `unsure`: nothing proves the wish arrived. The page stays.
-   * `unsent`: the chat is there and the wish is not in it. The next start on the project tries that chat again.
+   * `unsent`: the chat is there, empty: the wish did not get into it. The next start opens another.
    * `opened`: the dashboard's own chat page was asked to send it, so the dashboard moves there.
    * `draft`: the chat is not known to be on the folder, so the wish waits in the composer of the dashboard's chat page.
    */
@@ -87,23 +87,16 @@ function moved(row: Record<string, unknown>): number {
 }
 
 export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: ChatLaunchOptions) => void, send?: Send): Chats {
-  // A chat opened here on a folder that the wish did not get into: the next start there uses it, so no empty chat is left behind.
-  const empty = new Map<string, string>()
   return {
     async begin(project, wish) {
-      const waiting = send ? empty.get(folder(project)) : undefined
-      empty.delete(folder(project))
-      let key = waiting
-      if (key === undefined) {
-        // The dashboard's own route for a new chat. It checks the folder as it checks one the person picks.
-        const chat = await api.post<{ key?: unknown; project?: unknown }>('/api/chat/slots', { project })
-        if (typeof chat?.key !== 'string' || !chat.key) throw new Error('the dashboard did not open a chat')
-        key = chat.key
-        // A dashboard that does not read `project` still gives the chat a folder: its own default.
-        if (typeof chat.project !== 'string' || folder(chat.project) !== folder(project)) {
-          openChat({ slotKey: key, message: opening(wish), autoSend: false })
-          return { key, how: 'draft' }
-        }
+      // The dashboard's own route for a new chat. It checks the folder as it checks one the person picks.
+      const chat = await api.post<{ key?: unknown; project?: unknown }>('/api/chat/slots', { project })
+      if (typeof chat?.key !== 'string' || !chat.key) throw new Error('the dashboard did not open a chat')
+      const key = chat.key
+      // A dashboard that does not read `project` still gives the chat a folder: its own default.
+      if (typeof chat.project !== 'string' || folder(chat.project) !== folder(project)) {
+        openChat({ slotKey: key, message: opening(wish), autoSend: false })
+        return { key, how: 'draft' }
       }
       const remember = () => {
         try {
@@ -118,15 +111,24 @@ export function chats(api: Pick<AppApi, 'get' | 'post'>, openChat: (options?: Ch
         openChat({ slotKey: key, message: opening(wish) })
         return { key, how: 'opened' }
       }
-      const result = await send(key, opening(wish))
-      const came = outcome(result.status)
+      // Sent at once, to the chat the dashboard has just said is on the folder, and never to a chat
+      // opened by an earlier start: a send to a key whose chat is gone makes the dashboard open one
+      // again under that key, on no folder.
+      let came: ReturnType<typeof outcome>
+      let reason: string | undefined
+      try {
+        const result = await send(key, opening(wish))
+        came = outcome(result.status)
+        reason = result.reason
+      } catch {
+        // Nothing says whether it left.
+        came = 'unsure'
+      }
       if (came === 'sent' || came === 'unsure') {
         remember()
         return { key, how: came }
       }
-      // Tried once more in the chat just opened; a chat that refused twice is left alone.
-      if (waiting === undefined) empty.set(folder(project), key)
-      return { key, how: 'unsent', ...(result.reason ? { reason: result.reason } : {}) }
+      return { key, how: 'unsent', ...(reason ? { reason } : {}) }
     },
     async list(project) {
       // The dashboard's own list of the person's chats. Each row names the folder its chat is on.
