@@ -20,6 +20,8 @@ export interface Reply {
   wordsNeeded: boolean
   /** What to write into the message, when that is not what to change. */
   hint?: string
+  /** Which chat the message is for, where not every chat of the project will do. */
+  where?: string
 }
 
 /**
@@ -32,6 +34,20 @@ export const ANSWER_WAY = "質問には、質問ファイルに直接書いて�
 
 /** What tells AI-DLC, which waits for such a word, that the answers are in the file. */
 export const ANSWERS_WRITTEN = '質問ファイルに答えを書きました。ファイルの答えを読んで、続けてください（done）。'
+
+/**
+ * What asks AI-DLC to go on with the work in hand, where it stands still: set aside, or stopped with nothing asked.
+ * AI-DLC reads where the work is from its own records, so the message says no more. It does not name the work:
+ * among several pieces of work AI-DLC takes a name for a wish to change to that work, and stops there.
+ * The words go on with the work only in a chat that ran AI-DLC for it: each chat keeps the work it is on,
+ * and a chat that never ran AI-DLC takes them for plain talk.
+ */
+export const CONTINUE: Reply = {
+  label: '続きを頼む',
+  words: 'AI-DLC の続きをお願いします。',
+  wordsNeeded: false,
+  where: '送り先は、この作業で AI-DLC を動かしていたチャットにしてください。新しいチャットで続けるときは、そこで「/aidlc --resume」と打ちます。',
+}
 
 /** AI-DLC's three ways to answer, by its own labels, in the page's words. The first is the one this page is made for. */
 const WAYS: Array<{ choice: string; label: string; means: string }> = [
@@ -55,10 +71,10 @@ export function staged(stage: string, unit = ''): string {
 /**
  * What to write when asking for changes at an approval of several stages, the first of which is `first`.
  * AI-DLC reads from the person's words which unit and stage to take again; with neither named, the change is to the first stage.
- * Under a document the page writes both into the message itself, which is the easier way.
+ * Under a document the page writes both into the message itself, which is the easier way: the hint names the button that leads there.
  */
 export function togetherHint(first: string): string {
-  return `どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「${stageName(first)}」の直しになります。文書を開いて、その下で頼むと、ユニットと段階が文に入ります。`
+  return `どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「${stageName(first)}」の直しになります。「文書を読む」で開いた文書の下で頼むと、ユニットと段階が文に入ります。`
 }
 
 /** The stages an approval of several is about, in the page's words, for the line under the heading. */
@@ -153,7 +169,8 @@ export function replies(approval: Approval, way: Way | null = null): Reply[] {
     case 'ask':
       return asked(approval, way)
     case 'answers':
-      return [{ label: '答え終えたと伝える', words: told(way), wordsNeeded: false }]
+      // While an answer is still to be written there is nothing to tell AI-DLC.
+      return approval.open > 0 ? [] : [{ label: '答え終えたと伝える', words: told(way), wordsNeeded: false }]
     case 'chat':
       return []
   }
@@ -169,7 +186,7 @@ export function approvalTitle(approval: Approval): string {
     case 'ask':
       return approval.type === 'answer-mode' ? '質問への答え方' : approval.type === 'summary-confirmation' ? `「${stageName(approval.stage)}」の答えの確認` : 'AI-DLC からの問い'
     case 'answers':
-      return `「${stageName(approval.stage)}」の質問に答え終えた`
+      return approval.open > 0 ? `「${stageName(approval.stage)}」の質問` : `「${stageName(approval.stage)}」の質問に答え終えた`
     case 'chat':
       return 'チャットでの確認'
   }
@@ -181,6 +198,9 @@ export function saysMore(message: string, reply: Reply): boolean {
 }
 
 export type Outcome = 'sent' | 'refused' | 'unsure' | 'failed'
+
+/** A message went to this chat (`sent`), or may have (`unsure`): the page shows the chat. */
+export type Answered = (key: string, came: 'sent' | 'unsure') => void
 
 /**
  * What the dashboard's word about a send comes to. Only `transport-error` proves the

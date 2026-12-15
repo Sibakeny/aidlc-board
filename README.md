@@ -6,6 +6,14 @@ next, is in [docs/spec.md](docs/spec.md).
 
 ## What it does today
 
+- The top of the page always says what comes next, in one line: it is your move
+  (something waits for your answer, AI-DLC is not set up yet, or there is
+  nothing to build yet), it is AI-DLC's move (a chat of the project is in a
+  turn), or the work stands still, with a button that writes the message
+  asking AI-DLC to go on. While AI-DLC works the page looks for the end of its
+  turn and then reads the records again by itself. While a stage's questions
+  lack answers the line says so, and the moment you write the last answer it
+  says to tell AI-DLC.
 - Pick a project. The page lists that project's AI-DLC question files
   (`aidlc/**/<stage>-questions.md`) and how many questions wait for an answer.
 - Each question is a card: pick an option (several where the question says
@@ -37,8 +45,8 @@ next, is in [docs/spec.md](docs/spec.md).
 - See what AI-DLC waits for you to do: approve a stage whose documents are
   ready, answer its question before it builds from a code plan, answer what it
   asked in the chat (how you want to answer, whether its summary of your
-  answers is right, a question of the stage), or tell it that every question
-  is answered. The card of the summary question shows the summary itself, and
+  answers is right, a question of the stage), answer the questions it wrote
+  for the stage, or tell it that every one of them is answered. The card of the summary question shows the summary itself, and
   the card of a stage opens that stage's document. Pick an answer, read the
   message the page wrote for you, change it if you like, and send it to your
   chat. AI-DLC reads it there as your reply. The app itself approves nothing.
@@ -58,6 +66,7 @@ next, is in [docs/spec.md](docs/spec.md).
 | Progress | `backend/progress.py` | Reads the text of an `aidlc-state.md`: each stage's box and plan, the phases, the current stage. No file or network access of its own. |
 | Setup | `backend/aidlc_cli.py` | Runs the `aidlc` commands written in that file, in the project folder, without a shell: three that read the setup state, two that record a choice, and two that set AI-DLC up (a dry run, then that plan applied). The one word a request adds to a command is a value from a list in that file. The plan's token comes from `aidlc`'s own dry run, never from a request. The home folder is refused. |
 | Start and chat | `ui/src/chats.ts`, `ui/src/ChatView.tsx` | Opens a chat on the project (`POST /api/chat/slots`) and hands your words to the dashboard's chat. Finds the project's chats in the dashboard's list and shows one with the dashboard's own `ChatEmbed`. Your words and the chat's text never reach this app's backend. The page may call `/api/chat/slots` and the one path `=/api/chat`, and so not `/api/chat/mode`. |
+| What comes next | `ui/src/next.ts`, `ui/src/GuideView.tsx` | Says whose move it is from what the page has read: what waits, the work in hand, the setup state, and whether one of the project's chats is in a turn (the dashboard's list of chats; nothing of a chat's text is read). While work is in hand, the setup and the start of new work are folded away under the rest. |
 | Caller check | `backend/proxy_auth.py` | Accepts only requests Kiro Crew signed. Answering a question and running `aidlc` also need the person's own dashboard session, so an agent cannot do either through the app. |
 
 The page gets `@kirocrew/app-sdk` and React from the dashboard at run time; they are not installed from npm.

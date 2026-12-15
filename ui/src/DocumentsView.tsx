@@ -1,7 +1,7 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { failure, type Board } from './api'
-import { approvalTitle, replies, staged, together, togetherLine } from './approvals'
+import { approvalTitle, replies, staged, together, togetherLine, type Answered } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
 import type { DocumentFile, DocumentList, DocumentText, GateApproval, StageDocuments } from './types'
@@ -15,7 +15,7 @@ export interface Review {
   gates: GateApproval[]
   chats: Pick<Chats, 'list' | 'begun' | 'answered'> | null
   send: Send | undefined
-  onAnswered: (key: string) => void
+  onAnswered: Answered
 }
 
 interface Props {

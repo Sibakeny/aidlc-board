@@ -46,12 +46,13 @@ export function board(api: Pick<AppApi, 'get' | 'post'>): Board {
       })
     },
     async progress(project) {
-      const answer = await api.get<{ records: Progress[] }>(`${BASE}/progress?${query({ project })}`)
-      return answer.records
+      const answer = await api.get<{ records?: Progress[] }>(`${BASE}/progress?${query({ project })}`)
+      // An answer without the list is an answer with no work: the page counts on a list.
+      return Array.isArray(answer?.records) ? answer.records : []
     },
     async approvals(project) {
       const answer = await api.get<Approvals>(`${BASE}/approvals?${query({ project })}`)
-      return { work: answer.work, way: answer.way ?? null, approvals: answer.approvals }
+      return { work: answer.work ?? null, way: answer.way ?? null, approvals: Array.isArray(answer.approvals) ? answer.approvals : [] }
     },
     documents(project, work) {
       return api.get<DocumentList>(`${BASE}/documents?${query(work ? { project, space: work.space, intent: work.intent } : { project })}`)

@@ -139,7 +139,7 @@ export function ChatView({ project, chats, Embed, shown, sent = null, onTurnEnd 
         </p>
       ) : null}
       {list && list.length === 0 ? (
-        <p className="ab-notice">このプロジェクトのチャットは、まだありません。上の「作りたいもの」から始めると、ここに出ます。</p>
+        <p className="ab-notice">このプロジェクトのチャットは、まだありません。「作りたいもの」から始めると、ここに出ます。</p>
       ) : null}
       {chat?.elsewhere ? (
         <p className="ab-warn">このチャットは、ここには出ないカードで止まっています。「チャットのページで開く」を押して、そこで答えてください。</p>

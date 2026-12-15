@@ -11,6 +11,10 @@ const ANSWER = '/apps/aidlc-board/api/questions/answer'
 const SETUP_STATE = `/apps/aidlc-board/api/setup?project=${encodeURIComponent(PROJECT)}`
 const PROGRESS_READ = `/apps/aidlc-board/api/progress?project=${encodeURIComponent(PROJECT)}`
 const APPROVALS_READ = `/apps/aidlc-board/api/approvals?project=${encodeURIComponent(PROJECT)}`
+/** The dashboard's list of the person's chats: the top of the page reads it to say whether AI-DLC is at work. */
+const CHATS = '/api/chat/slots'
+/** How many questions wait, as the questions' own part of the page says it. */
+const waiting = () => within(document.getElementById('ab-panel-questions') as HTMLElement).getByRole('status').textContent
 
 function refusal(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
@@ -57,7 +61,8 @@ describe('answering from the page', () => {
     expect(files.getByRole('button', { name: /requirements-analysis/ }).getAttribute('aria-current')).toBe('true')
     expect(files.getAllByText('未回答 1')).toHaveLength(2)
     expect(await screen.findByRole('heading', { name: '通知はいつ送りますか？' })).toBeTruthy()
-    expect(backend.get.mock.calls.map(([path]) => path).sort()).toEqual([LIST, READ, SETUP_STATE, PROGRESS_READ, APPROVALS_READ].sort())
+    expect(backend.get.mock.calls.map(([path]) => path).sort()).toEqual([LIST, READ, SETUP_STATE, PROGRESS_READ, APPROVALS_READ, CHATS].sort())
+    expect(screen.getByRole('tab', { name: '質問' }).title).toBe('未回答 2 件') // the tab says it too, also while another tab is shown
   })
 
   it('sends the question number and the picked answer to the backend, for the file that was read', async () => {
@@ -78,7 +83,11 @@ describe('answering from the page', () => {
       selected: ['B'],
       note: '',
     })
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('未回答 1 件'))
+    await waitFor(() => expect(waiting()).toBe('未回答 1 件'))
+    expect(screen.getByRole('tab', { name: '質問' }).title).toBe('未回答 1 件')
+    // An answer written here may be the last one the stage waits for: what waits is read again, and nothing else is.
+    await waitFor(() => expect(backend.get.mock.calls.filter(([path]) => path === APPROVALS_READ)).toHaveLength(2))
+    expect(backend.get.mock.calls.filter(([path]) => path === LIST || path === READ || path === PROGRESS_READ)).toHaveLength(3)
     expect(within(card('見本の設定ファイルはこの形でよいですか？')).getByText('回答済み')).toBeTruthy()
   })
 
@@ -94,6 +103,7 @@ describe('answering from the page', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch('ファイルが変わっていました')
     await waitFor(() => expect(backend.get.mock.calls.filter(([path]) => path === READ)).toHaveLength(2))
+    expect(backend.get.mock.calls.filter(([path]) => path === APPROVALS_READ)).toHaveLength(1) // nothing was written: what waits is as it was
   })
 
   it('keeps the newer read of a file when an older read of it arrives late', async () => {

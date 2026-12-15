@@ -1,6 +1,7 @@
 import { Badge, Btn } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { failure, type Board } from './api'
+import { over, parked } from './next'
 import type { Progress, Stage } from './types'
 import { STAGES, phaseName, stageName } from './words'
 
@@ -9,6 +10,8 @@ interface Props {
   board: Board
   /** Changes each time the work may have moved on: the progress is read again then. */
   again?: number
+  /** The project's pieces of work, each time they are read; none when they could not be read. */
+  onFound?: (records: Progress[]) => void
 }
 
 type Variant = 'ok' | 'err' | 'warn' | 'aim' | 'muted'
@@ -54,21 +57,6 @@ function standing(stage: Stage, held = false): [Variant, string] {
     default:
       return ['muted', stage.plan === 'skip' ? 'やらない' : stage.plan === 'execute' ? 'これから' : 'まだ']
   }
-}
-
-/** Whether the work is over. The state file still names the stage it ended on; nothing of the work is "now" any more. */
-function over(work: Progress): boolean {
-  return work.current.status === 'Completed' || work.current.status === 'Archived'
-}
-
-/** Whether the work was set aside (AI-DLC's park): AI-DLC does nothing more with it until the person comes back to it. */
-function parked(work: Progress): boolean {
-  return !over(work) && work.parked
-}
-
-/** Whether the stage the file is on waits for the person's approval. */
-function gated(work: Progress): boolean {
-  return work.stages.some((stage) => stage.name === work.current.stage && stage.state === 'awaiting-approval')
 }
 
 /** The stages Construction takes one unit at a time through, while the work is in them. */
@@ -243,13 +231,24 @@ function Steps({ work, numbers }: { work: Progress; numbers: Map<Stage, number> 
 }
 
 /** How far the project's AI-DLC work has come: the stages it runs, the ones it leaves out, and the one it is on. */
-export function ProgressView({ project, board, again = 0 }: Props) {
+export function ProgressView({ project, board, again = 0, onFound }: Props) {
   const [records, setRecords] = useState<Progress[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   // An answer that comes back late, for a project no longer shown, is dropped.
   const latest = useRef(0)
+  // The page may hand a new function at any drawing: a reading does not start again for that.
+  const tell = useRef(onFound)
+  tell.current = onFound
+  // A reading that ends after the view is gone is of a project no longer shown: nothing is told of it.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const load = useCallback(async () => {
     const turn = ++latest.current
@@ -257,11 +256,14 @@ export function ProgressView({ project, board, again = 0 }: Props) {
     setProblem(null)
     try {
       const found = await board.progress(project)
-      if (turn === latest.current) setRecords(found)
+      if (turn !== latest.current || !alive.current) return
+      setRecords(found)
+      tell.current?.(found)
     } catch (error) {
-      if (turn !== latest.current) return
+      if (turn !== latest.current || !alive.current) return
       const refused = failure(error)
       setRecords([]) // what was read before is no longer known to be so
+      tell.current?.([])
       // A project without AI-DLC's records has no progress to show; the questions list says so already.
       setProblem(refused.code === 'not_found' ? null : refused.message)
     } finally {
@@ -327,9 +329,6 @@ export function ProgressView({ project, board, again = 0 }: Props) {
             ))}
           </select>
         ) : null}
-        <Btn busy={loading} onClick={() => void load()}>
-          読み直す
-        </Btn>
       </div>
       {work.stages.length > 0 ? (
         <p>
@@ -346,14 +345,6 @@ export function ProgressView({ project, board, again = 0 }: Props) {
           {sentence}
           {after ? ' ' : null}
           {after ? <span data-next>次は「{stageName(after)}」です。</span> : null}
-        </p>
-      ) : null}
-      {/* Work set aside looks like work that stopped by itself: the page says it was put aside, that nothing is lost, and how to go on. */}
-      {parked(work) ? (
-        <p className="ab-notice" data-parked>
-          この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。
-          {/* An answer at an open gate moves the work on, and AI-DLC then takes the mark for a stale one: the one next step is the answer. */}
-          {gated(work) ? '「あなたを待っているもの」で承認するか直しを頼むと、そこから続きます。' : '続けるときは、「対話」で「AI-DLC の続きをお願いします」と頼んでください。'}
         </p>
       ) : null}
       {/* Taken one unit at a time, the unit is named in the sentence and the row; asked about a stage, the file's unit is only named here. */}

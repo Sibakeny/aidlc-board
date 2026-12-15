@@ -88,10 +88,13 @@ function view({ reads = [APPROVALS], lists = [[chat('a')]], begun = null, result
 }
 
 const section = () => screen.findByRole('region', { name: 'あなたを待っているもの' })
-const heading = () => screen.getByRole('region', { name: 'あなたを待っているもの' }).querySelector('.ab-progress-title')?.textContent
+/** The name over the cards, which holds no number, and how many cards are under it. */
+const heading = () => screen.getByRole('region', { name: 'あなたを待っているもの' }).querySelector('.ab-section-name')?.textContent
+const cards = () => screen.queryAllByRole('article').length
 const gateCard = () => screen.findByRole('article', { name: '「要件の整理」の承認' })
 const planCard = () => screen.findByRole('article', { name: 'コードの計画の承認' })
-const reread = () => screen.getByRole('button', { name: '待っているものを読み直す' })
+/** The part of the page for what waits, when it is drawn: with nothing that waits it is not. */
+const drawn = () => screen.queryByRole('region', { name: 'あなたを待っているもの' })
 const press = (card: HTMLElement, name: string) => fireEvent.click(within(card).getByRole('button', { name }))
 const form = (card: HTMLElement) => within(card).findByRole('form')
 const words = (card: HTMLElement) => within(card).getByRole('textbox') as HTMLTextAreaElement
@@ -199,7 +202,7 @@ describe('the words of an answer', () => {
     expect(approve.words).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。')
     expect(change.words).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」に直しをお願いします（Request Changes）。\n\n')
     // The hint names the stage a change goes to when the person names none, and the way that names unit and stage for them.
-    expect([approve.hint, change.hint]).toEqual([undefined, 'どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「機能の設計」の直しになります。文書を開いて、その下で頼むと、ユニットと段階が文に入ります。'])
+    expect([approve.hint, change.hint]).toEqual([undefined, 'どのユニットの、どの段階を、どう直すかを書き足してください。書けば、そこからやり直します。書かなければ、「機能の設計」の直しになります。「文書を読む」で開いた文書の下で頼むと、ユニットと段階が文に入ります。'])
     expect(change.hint).toBe(togetherHint('functional-design'))
     expect(replies(GATE)[1].hint).toBeUndefined()
     expect(approvalTitle(gate)).toBe('「機能の設計」など 3 つの段階の承認')
@@ -254,7 +257,7 @@ describe('what waits for the person', () => {
   it('shows a stage whose gate is open in the page\'s words, and asks nothing of the chats yet', async () => {
     const { approvals, list, send } = view()
     const card = await gateCard()
-    expect(heading()).toBe('あなたを待っているものが 1 件あります')
+    expect([heading(), cards()]).toEqual(['あなたを待っているもの', 1]) // how many wait is said by the line at the top of the page
     expect(card.querySelector('[data-variant="warn"]')?.textContent).toBe('承認待ち')
     expect(within(card).getByText('requirements-analysis')).toBeTruthy()
     expect(within(card).getByRole('heading').textContent).toBe('「要件の整理」ができました。読んで、承認するか、直しを頼んでください。')
@@ -280,7 +283,7 @@ describe('what waits for the person', () => {
   it('shows AI-DLC\'s code plan question as it is written, with its choices as buttons', async () => {
     view({ reads: [APPROVALS_WITH_PLAN] })
     const card = await planCard()
-    expect(heading()).toBe('あなたを待っているものが 2 件あります')
+    expect(cards()).toBe(2)
     expect(card.querySelector('.ab-answer')?.textContent).toBe(PLAN.question)
     expect(within(card).getByText('code-generation')).toBeTruthy()
     expect(within(card).getByText('ユニット u1-booking')).toBeTruthy()
@@ -305,16 +308,19 @@ describe('what waits for the person', () => {
     }
   })
 
-  it('says so when nothing waits, and when AI-DLC is on no work', async () => {
-    view({ reads: [NONE] })
-    await section()
-    expect(heading()).toBe('今、あなたを待っているものはありません')
-    expect(screen.queryByRole('article')).toBeNull()
-    cleanup()
+  it('draws nothing when nothing waits, or AI-DLC is on no work: the top of the page says whose move it is', async () => {
+    for (const read of [NONE, { work: null, way: null, approvals: [] }]) {
+      const { approvals, container } = view({ reads: [read] })
+      await waitFor(() => expect(approvals).toHaveBeenCalledTimes(1))
+      await act(async () => {})
+      expect(container.textContent).toBe('')
+      cleanup()
+    }
+  })
 
-    view({ reads: [{ work: null, way: null, approvals: [] }] })
-    await section()
-    expect(heading()).toBe('今、あなたを待っているものはありません')
+  it('has no button of its own to read again: the page has one for everything', async () => {
+    view()
+    expect(within(await section()).queryByRole('button', { name: /読み直す/ })).toBeNull()
   })
 
   it('shows nothing for a project without AI-DLC\'s records', async () => {
@@ -324,12 +330,12 @@ describe('what waits for the person', () => {
     expect(container.textContent).toBe('')
   })
 
-  it('says so when it cannot be read, and reads again when asked', async () => {
-    const { approvals } = view({ reads: [refusal(500, 'server_error'), APPROVALS] })
+  it('says so when it cannot be read, and reads again when the page asks', async () => {
+    const { approvals, again } = view({ reads: [refusal(500, 'server_error'), APPROVALS] })
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toBe('待っているものを読めませんでした。バックエンドで問題が起きました。もう一度試してください。')
     expect(heading()).toBe('あなたを待っているもの')
-    fireEvent.click(reread())
+    again(1)
     expect(await gateCard()).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(approvals).toHaveBeenCalledTimes(2)
@@ -343,13 +349,13 @@ describe('what waits for the person', () => {
     expect(approvals).toHaveBeenCalledTimes(1)
 
     again(1)
-    await waitFor(() => expect(heading()).toBe('あなたを待っているものが 1 件あります'))
+    await waitFor(() => expect(cards()).toBe(1))
     expect(screen.queryByRole('article', { name: '「要件の整理」の承認' })).toBeNull()
     expect(within(await planCard()).queryByRole('form')).toBeNull() // the answer to the gate went with the gate: it is not the plan's
     expect(screen.queryByRole('textbox')).toBeNull()
 
     again(2)
-    await waitFor(() => expect(heading()).toBe('今、あなたを待っているものはありません'))
+    await waitFor(() => expect(drawn()).toBeNull())
     expect(approvals).toHaveBeenCalledTimes(3)
   })
 
@@ -375,7 +381,7 @@ describe('what waits for the person', () => {
     expect(alert.textContent).toBe('待っているものを読み直せませんでした。前に読んだままです。バックエンドで問題が起きました。もう一度試してください。')
     expect(words(await gateCard()).value).toBe(`${CHANGE}\n\n期限を書いてください。`)
 
-    fireEvent.click(reread())
+    again(2)
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(words(await gateCard()).value).toBe(`${CHANGE}\n\n期限を書いてください。`) // it still waits: the answer is still being written
   })
@@ -387,20 +393,7 @@ describe('what waits for the person', () => {
     await waitFor(() => expect(container.textContent).toBe(''))
   })
 
-  it('shows the reading asked for last when an earlier answer comes back late', async () => {
-    const slow = later<Approvals>()
-    const { approvals } = view({ reads: [APPROVALS, slow.promise, NONE] })
-    await gateCard()
-    fireEvent.click(reread())
-    await waitFor(() => expect(reread().getAttribute('aria-busy')).toBe('true'))
-    fireEvent.click(reread()) // busy: the press is refused
-    expect(approvals).toHaveBeenCalledTimes(2)
-    await act(async () => slow.send(APPROVALS_WITH_PLAN))
-    expect(heading()).toBe('あなたを待っているものが 2 件あります')
-    expect(reread().getAttribute('aria-busy')).toBeNull()
-  })
-
-  it('stays busy for the reading asked for last when an earlier one comes back', async () => {
+  it('shows the reading asked for last when an earlier one comes back first', async () => {
     const first = later<Approvals>()
     const second = later<Approvals>()
     const { again } = view({ reads: [APPROVALS, first.promise, second.promise] })
@@ -408,25 +401,39 @@ describe('what waits for the person', () => {
     again(1)
     again(2)
     await act(async () => first.send(NONE))
-    expect(reread().getAttribute('aria-busy')).toBe('true')
-    expect(heading()).toBe('あなたを待っているものが 1 件あります') // what the earlier one said is not shown
+    expect(cards()).toBe(1) // what the earlier one said is not shown
     await act(async () => second.send(APPROVALS_WITH_PLAN))
-    expect(reread().getAttribute('aria-busy')).toBeNull()
-    expect(heading()).toBe('あなたを待っているものが 2 件あります')
+    expect(cards()).toBe(2)
   })
 
   it('drops an answer and a failure that come back after a newer reading', async () => {
     const first = later<Approvals>()
     const failing = later<Approvals>()
-    const { again } = view({ reads: [first.promise, failing.promise, NONE] })
+    const { approvals, again } = view({ reads: [first.promise, failing.promise, NONE] })
     again(1)
     again(2)
-    await waitFor(() => expect(heading()).toBe('今、あなたを待っているものはありません'))
+    await waitFor(() => expect(approvals).toHaveBeenCalledTimes(3))
+    await act(async () => {})
+    expect(drawn()).toBeNull()
     await act(async () => first.send(APPROVALS))
     await act(async () => failing.send(Promise.reject(refusal(500, 'server_error'))))
-    expect(heading()).toBe('今、あなたを待っているものはありません')
+    expect(drawn()).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(reread().getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('tells the page what it read, and nothing once it is gone', async () => {
+    const slow = later<Approvals>()
+    const approvals = vi.fn(async (_project: string) => (approvals.mock.calls.length === 1 ? APPROVALS : slow.promise))
+    const onFound = vi.fn()
+    const draw = (again: number) => <ApprovalsView project={PROJECT} board={{ approvals } as unknown as Board} chats={null} send={undefined} again={again} onDocuments={vi.fn()} onAnswered={vi.fn()} onFound={onFound} />
+    const { rerender, unmount } = render(draw(0))
+    await gateCard()
+    expect(onFound.mock.calls).toEqual([[APPROVALS]])
+
+    rerender(draw(1))
+    unmount() // another project is shown: an answer for this one says nothing about it
+    await act(async () => slow.send(NONE))
+    expect(onFound).toHaveBeenCalledTimes(1)
   })
 
   it('hands the person to the documents when asked', async () => {
@@ -451,7 +458,7 @@ describe('answering in the person\'s chat', () => {
     expect(send).not.toHaveBeenCalled() // nothing goes out until the person sends it
 
     fireEvent.click(sendButton(card))
-    await waitFor(() => expect(onAnswered.mock.calls).toEqual([['a']])) // the page is told the chat, to show it
+    await waitFor(() => expect(onAnswered.mock.calls).toEqual([['a', 'sent']])) // the page is told the chat, to show it, and that the message left
     expect(send.mock.calls).toEqual([['a', APPROVE]])
     expect(list).toHaveBeenCalledTimes(2) // read again just before sending
     expect(answered.mock.calls).toEqual([[PROJECT, 'a']])
@@ -472,6 +479,8 @@ describe('answering in the person\'s chat', () => {
     const card = await answering('直しを頼む')
     expect(words(card).value).toBe(`${CHANGE}\n\n`)
     expect(card.textContent).toContain('何を直してほしいかを、文に書き足してください。')
+    // What is still to be written is said to whoever is in the box, not only shown under it.
+    expect(document.getElementById(words(card).getAttribute('aria-describedby') as string)?.textContent).toBe('何を直してほしいかを、文に書き足してください。')
     expect(sendButton(card).disabled).toBe(true)
     fireEvent.submit(await form(card)) // by the Enter key, say
     await act(async () => {})
@@ -479,6 +488,7 @@ describe('answering in the person\'s chat', () => {
     expect(list).toHaveBeenCalledTimes(1)
 
     write(card, `${CHANGE}\n\n取り消しの期限を書いてください。`)
+    expect(words(card).hasAttribute('aria-describedby')).toBe(false) // said: the hint is gone, and nothing points at it
     expect(card.textContent).not.toContain('何を直してほしいか')
     expect(sendButton(card).disabled).toBe(false)
     fireEvent.click(sendButton(card))
@@ -632,7 +642,7 @@ describe('answering in the person\'s chat', () => {
       expect(within(card).queryByRole('status')).toBeNull()
       expect(send).toHaveBeenCalledTimes(1)
       expect(answered.mock.calls).toEqual([[PROJECT, 'a']])
-      expect(onAnswered.mock.calls).toEqual([['a']]) // the chat to look at
+      expect(onAnswered.mock.calls).toEqual([['a', 'unsure']]) // the chat to look at, and that nothing proves the message left
       cleanup()
     }
   })
@@ -713,7 +723,7 @@ describe('answering in the person\'s chat', () => {
     fireEvent.click(sendButton(card))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     again(1)
-    await waitFor(() => expect(heading()).toBe('今、あなたを待っているものはありません'))
+    await waitFor(() => expect(drawn()).toBeNull())
     await act(async () => slow.send({ status: 'dispatched' }))
     expect(onAnswered).not.toHaveBeenCalled()
     expect(answered).not.toHaveBeenCalled()
@@ -804,14 +814,15 @@ describe('the approvals on the page', () => {
   const tab = (name: string) => screen.getByRole('tab', { name })
   const embedded = () => [...document.querySelectorAll('[data-chat-embed]')].map((one) => one.getAttribute('data-chat-embed'))
 
-  it('are read for the project, and shown between the progress and the tabs', async () => {
+  it('are read for the project, and shown under the line that says whose move it is, before the progress and the tabs', async () => {
     const { get } = page()
     const card = await gateCard()
     expect(get.mock.calls.map(([path]) => path)).toContain(`/apps/aidlc-board/api/approvals?project=${encodeURIComponent(PROJECT)}`)
+    const after = (one: Element, other: Element) => Boolean(one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING)
     const progress = await screen.findByRole('region', { name: '進みぐあい' })
-    expect(progress.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(card.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(asked(get, SLOTS)).toBe(0) // the chats are not read before anyone answers
+    expect(after(screen.getByRole('region', { name: '次にすること' }), card)).toBe(true)
+    expect(after(card, progress)).toBe(true)
+    expect(after(progress, screen.getByRole('tablist'))).toBe(true)
   })
 
   it('open the documents when the person wants to read them', async () => {
@@ -882,7 +893,7 @@ describe('the approvals on the page', () => {
     expect([asked(get, '/apps/aidlc-board/api/approvals?'), asked(get, '/apps/aidlc-board/api/progress?')]).toEqual([1, 1])
 
     act(() => embed().read({ at: 3, running: false })) // and ends
-    await waitFor(() => expect(heading()).toBe('今、あなたを待っているものはありません'))
+    await waitFor(() => expect(drawn()).toBeNull())
     await waitFor(() => expect(asked(get, '/apps/aidlc-board/api/progress?')).toBe(2))
     expect(asked(get, '/apps/aidlc-board/api/approvals?')).toBe(2)
     act(() => embed().read({ at: 4, running: false })) // nothing ended: nothing is read

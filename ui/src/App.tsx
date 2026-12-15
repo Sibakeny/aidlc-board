@@ -1,16 +1,18 @@
 import * as sdk from '@kirocrew/app-sdk'
 import { Btn, PageHeader } from '@kirocrew/app-sdk/ui'
-import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { board } from './api'
 import { ApprovalsView } from './ApprovalsView'
 import { ChatView } from './ChatView'
 import { chats, type Send } from './chats'
 import { DocumentsView } from './DocumentsView'
+import { GuideView } from './GuideView'
+import { inHand } from './next'
 import { ProgressView } from './ProgressView'
 import { QuestionsView } from './QuestionsView'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
-import type { Approvals, GateApproval, StageDocuments } from './types'
+import type { Approvals, GateApproval, Progress, SetupState, StageDocuments } from './types'
 
 const REMEMBERED = 'aidlc-board:project'
 
@@ -73,18 +75,36 @@ export default function AidlcBoard() {
   // One function for as long as the app may send, so what is made from it is not made again at every drawing.
   const send = useMemo<Send | undefined>(() => (maySend ? (key, message) => latest.current!.send(key, message) : undefined), [maySend])
   const starter = useMemo(() => (openChat ? chats(api, openChat, send) : null), [api, openChat, send])
-  // Counted up when a chat's turn ends: the records may have changed.
+  // Counted up when a chat's turn ends, and when the person asks: the records may have changed, and every part reads them again.
   const [moved, setMoved] = useState(0)
-  // The chat a message went to from the page, a new object for each message: the chat tab shows it.
-  const [sent, setSent] = useState<{ key: string } | null>(null)
-  const lead = (key: string) => {
-    setSent({ key })
+  const again = useCallback(() => setMoved((count) => count + 1), [])
+  // The chat a message went to from the page, a new object for each message: the chat tab shows it. `sure` is false where the dashboard could not say whether the message left.
+  const [sent, setSent] = useState<{ key: string; sure: boolean } | null>(null)
+  const lead = (key: string, came: 'sent' | 'unsure' = 'sent') => {
+    setSent({ key, sure: came === 'sent' })
     show('chat')
   }
+  // Counted up when an answer is written into a question file from the page: what waits for the person is read again.
+  const [written, setWritten] = useState(0)
+  const saved = useCallback(() => setWritten((count) => count + 1), [])
   // What the work in hand waits for, as the list of it last read; the documents show which of them wait.
   const [waiting, setWaiting] = useState<Approvals | null>(null)
   const found = useCallback((read: Approvals | null) => setWaiting(read), [])
   const gates = useMemo(() => (waiting?.approvals ?? []).filter((one): one is GateApproval => one.kind === 'gate'), [waiting])
+  // How AI-DLC is set up and the project's pieces of work, as last read; null until then. The line at the top says the next thing from them.
+  const [setup, setSetup] = useState<SetupState | null>(null)
+  const [records, setRecords] = useState<Progress[] | null>(null)
+  // How many questions have no answer: the tab that holds them says so.
+  const [unanswered, setUnanswered] = useState(0)
+  const counted = useId()
+  // Every question of the stage in hand has its answer, and AI-DLC has yet to be told: the questions say where that is done.
+  const ready = (waiting?.approvals ?? []).some((one) => one.kind === 'answers' && one.open === 0)
+  const page = useRef<HTMLDivElement>(null)
+  const toWaiting = () => {
+    const section = page.current?.querySelector<HTMLElement>('.ab-approvals')
+    section?.focus()
+    section?.scrollIntoView?.({ block: 'start' })
+  }
   // The question file another part of the page asked to see, a new object for each asking.
   const [asked, setAsked] = useState<{ path: string } | null>(null)
   const questions = (path?: string) => {
@@ -110,6 +130,9 @@ export default function AidlcBoard() {
     setWaiting(null)
     setAsked(null)
     setToRead(null)
+    setSetup(null)
+    setRecords(null)
+    setUnanswered(0)
     try {
       window.localStorage.setItem(REMEMBERED, path)
     } catch {
@@ -122,11 +145,105 @@ export default function AidlcBoard() {
     if (typed.trim()) open(typed.trim())
   }
 
+  // Work in hand leads the page: what waits for the person, then how far the work is. The set-up and the start of new work are put away under it.
+  // Without work in hand they lead instead: they are the next thing to do. Each part keeps its place in the list by its key, so none is drawn anew when the order changes.
+  const working = inHand(records) !== null
+  const guide = (
+    <GuideView
+      key={`guide:${project}`}
+      project={project}
+      known={{ setup, records, waiting }}
+      chats={starter}
+      send={send}
+      again={moved}
+      sent={sent}
+      onChat={() => show('chat')}
+      onAgain={again}
+      onAnswered={lead}
+    />
+  )
+  const settings = (
+    // Until the work is read nothing says where this belongs: it is not shown in one place only to move to another.
+    <div key="settings" hidden={records === null}>
+      <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} onBegun={lead} onState={setSetup} folded={working} />
+    </div>
+  )
+  const waits = (
+    <ApprovalsView
+      key={`approvals:${project}`}
+      project={project}
+      board={client}
+      chats={starter}
+      send={send}
+      again={moved + written}
+      onDocuments={documents}
+      onQuestions={questions}
+      onChat={() => show('chat')}
+      onAnswered={lead}
+      onFound={found}
+    />
+  )
+  const progress = <ProgressView key={`progress:${project}`} project={project} board={client} again={moved} onFound={setRecords} />
+  const views = (
+    <div key="views">
+      <div className="ab-tabs" role="tablist" aria-label="見るもの" ref={tabs} onKeyDown={move}>
+        {TABS.map(([name, label]) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            id={`ab-tab-${name}`}
+            className="ab-tab"
+            aria-selected={tab === name}
+            aria-controls={`ab-panel-${name}`}
+            tabIndex={tab === name ? 0 : -1}
+            // The tab keeps its name. The number beside it is said as a word about the tab, and shown to a pointer that rests on it.
+            title={name === 'questions' && unanswered > 0 ? `未回答 ${unanswered} 件` : undefined}
+            aria-describedby={name === 'questions' && unanswered > 0 ? counted : undefined}
+            onClick={() => show(name)}
+          >
+            {label}
+            {name === 'questions' && unanswered > 0 ? (
+              <span className="ab-count" aria-hidden="true">
+                {unanswered}
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+      {/* Not every reader says a title: the words about the tab are on the page too, out of sight and outside the list of tabs. */}
+      {unanswered > 0 ? (
+        <span className="ab-hidden" id={counted}>
+          未回答 {unanswered} 件
+        </span>
+      ) : null}
+      {/* Each stays on the page once opened, so a half-written answer survives a look at a document or a chat. */}
+      <div role="tabpanel" id="ab-panel-questions" aria-labelledby="ab-tab-questions" hidden={tab !== 'questions'}>
+        <QuestionsView key={project} project={project} board={client} again={moved} open={asked} onCount={setUnanswered} onSaved={saved} ready={ready} onTell={toWaiting} />
+      </div>
+      <div role="tabpanel" id="ab-panel-documents" aria-labelledby="ab-tab-documents" hidden={tab !== 'documents'}>
+        {opened.includes('documents') ? (
+          <DocumentsView
+            key={`documents:${project}`}
+            project={project}
+            board={client}
+            again={moved}
+            show={toRead}
+            review={{ work: waiting?.work ?? null, gates, chats: starter, send, onAnswered: lead }}
+          />
+        ) : null}
+      </div>
+      <div role="tabpanel" id="ab-panel-chat" aria-labelledby="ab-tab-chat" hidden={tab !== 'chat'}>
+        {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} sent={sent} onTurnEnd={again} /> : null}
+      </div>
+    </div>
+  )
+
   return (
     <>
       <style>{STYLES}</style>
       <PageHeader title="AI-DLC ボード" subtitle="作りたいものから始めて、AI-DLC の質問に画面で答えます" />
-      <div className="ab-page">
+      <div className="ab-page" ref={page}>
         <div className="ab-bar">
           <span className="ab-path ab-grow">{project || 'プロジェクトを選んでください'}</span>
           {Picker ? (
@@ -146,61 +263,7 @@ export default function AidlcBoard() {
             </form>
           )}
         </div>
-        {project ? (
-          <>
-            <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} onBegun={lead} />
-            <ProgressView key={`progress:${project}`} project={project} board={client} again={moved} />
-            <ApprovalsView
-              key={`approvals:${project}`}
-              project={project}
-              board={client}
-              chats={starter}
-              send={send}
-              again={moved}
-              onDocuments={documents}
-              onQuestions={questions}
-              onChat={() => show('chat')}
-              onAnswered={lead}
-              onFound={found}
-            />
-            <div className="ab-tabs" role="tablist" aria-label="見るもの" ref={tabs} onKeyDown={move}>
-              {TABS.map(([name, label]) => (
-                <button
-                  key={name}
-                  type="button"
-                  role="tab"
-                  id={`ab-tab-${name}`}
-                  className="ab-tab"
-                  aria-selected={tab === name}
-                  aria-controls={`ab-panel-${name}`}
-                  tabIndex={tab === name ? 0 : -1}
-                  onClick={() => show(name)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {/* Each stays on the page once opened, so a half-written answer survives a look at a document or a chat. */}
-            <div role="tabpanel" id="ab-panel-questions" aria-labelledby="ab-tab-questions" hidden={tab !== 'questions'}>
-              <QuestionsView key={project} project={project} board={client} again={moved} open={asked} />
-            </div>
-            <div role="tabpanel" id="ab-panel-documents" aria-labelledby="ab-tab-documents" hidden={tab !== 'documents'}>
-              {opened.includes('documents') ? (
-                <DocumentsView
-                  key={`documents:${project}`}
-                  project={project}
-                  board={client}
-                  again={moved}
-                  show={toRead}
-                  review={{ work: waiting?.work ?? null, gates, chats: starter, send, onAnswered: lead }}
-                />
-              ) : null}
-            </div>
-            <div role="tabpanel" id="ab-panel-chat" aria-labelledby="ab-tab-chat" hidden={tab !== 'chat'}>
-              {opened.includes('chat') ? <ChatView key={`chat:${project}`} project={project} chats={starter} Embed={Embed} shown={tab === 'chat'} sent={sent} onTurnEnd={() => setMoved((count) => count + 1)} /> : null}
-            </div>
-          </>
-        ) : null}
+        {project ? <>{working ? [guide, waits, progress, views, settings] : [guide, settings, waits, progress, views]}</> : null}
       </div>
     </>
   )

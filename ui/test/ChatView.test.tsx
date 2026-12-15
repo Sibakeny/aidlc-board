@@ -563,15 +563,15 @@ describe('the chat tab of the page', () => {
   it('reads the chats when the tab is opened, and draws the project\'s newest one', async () => {
     const { get, post } = page()
     await screen.findByRole('navigation', { name: '質問ファイル' })
-    expect(lists(get)).toBe(0) // not before anyone looks
-    expect(shown()).toEqual([])
+    await waitFor(() => expect(lists(get)).toBe(1)) // once, for the top of the page: whether a chat is in a turn says whose move it is
+    expect(shown()).toEqual([]) // no chat is drawn before anyone looks
 
     fireEvent.click(tab('対話'))
     await waitFor(() => expect(shown()).toEqual(['chat-1']))
     expect(tab('対話').getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab('対話').id)
     expect([...picker().options].map((option) => option.value)).toEqual(['chat-1', 'chat-0']) // not the other project's
-    expect(lists(get)).toBe(1)
+    expect(lists(get)).toBe(2)
     expect(post).not.toHaveBeenCalled() // looking sends nothing
     expect(launches).toEqual([])
   })
@@ -587,10 +587,10 @@ describe('the chat tab of the page', () => {
     fireEvent.click(tab('質問'))
     expect(screen.queryByRole('combobox', { name: '見るチャット' })).toBeNull() // hidden
     expect(document.querySelector('[data-chat-embed="chat-0"]')).toBe(embed) // and not thrown away
-    expect(lists(get)).toBe(1)
+    expect(lists(get)).toBe(2) // one for the top of the page, one for the tab
 
     fireEvent.click(tab('対話'))
-    await waitFor(() => expect(lists(get)).toBe(2))
+    await waitFor(() => expect(lists(get)).toBe(3))
     expect(picker().value).toBe('chat-0')
     expect(document.querySelector('[data-chat-embed="chat-0"]')).toBe(embed)
   })
@@ -614,6 +614,6 @@ describe('the chat tab of the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'pick /work/picked' }))
     expect(shown()).toEqual([]) // the last project's chat is not shown under the new project's name
     await waitFor(() => expect(shown()).toEqual(['picked-1']))
-    expect(lists(get)).toBe(2)
+    expect(lists(get)).toBe(4) // for each project: one for the top of the page, one for the tab
   })
 })

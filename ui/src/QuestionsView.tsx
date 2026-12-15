@@ -11,10 +11,18 @@ interface Props {
   again?: number
   /** The file another part of the page asks to see, a new object for each asking. */
   open?: { path: string } | null
+  /** How many questions have no answer, each time that changes. */
+  onCount?: (unanswered: number) => void
+  /** An answer was written into a file: what waits for the person may have changed. */
+  onSaved?: () => void
+  /** Every question of the stage in hand has its answer, and AI-DLC has yet to be told so. */
+  ready?: boolean
+  /** The person wants to go to where AI-DLC is told. */
+  onTell?: () => void
 }
 
 /** The project's question files on the left, the chosen file's questions as cards on the right. */
-export function QuestionsView({ project, board, again = 0, open = null }: Props) {
+export function QuestionsView({ project, board, again = 0, open = null, onCount, onSaved, ready = false, onTell }: Props) {
   const [files, setFiles] = useState<FileSummary[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [file, setFile] = useState<QuestionFile | null>(null)
@@ -107,6 +115,7 @@ export function QuestionsView({ project, board, again = 0, open = null }: Props)
         setFile(saved)
       }
       setFiles((list) => list?.map((entry) => (entry.path === saved.path ? { ...entry, total: saved.total, unanswered: saved.unanswered } : entry)) ?? list)
+      onSaved?.()
     } catch (error) {
       const problem = failure(error)
       if (shown.current === file.path) setFailed({ id, message: problem.message })
@@ -117,6 +126,12 @@ export function QuestionsView({ project, board, again = 0, open = null }: Props)
   }
 
   const waiting = (files ?? []).reduce((sum, entry) => sum + entry.unanswered, 0)
+  // The page may hand a new function at any drawing: the number is told when it changes, not when the function does.
+  const tell = useRef(onCount)
+  tell.current = onCount
+  useEffect(() => {
+    tell.current?.(waiting)
+  }, [waiting])
 
   return (
     <>
@@ -129,6 +144,17 @@ export function QuestionsView({ project, board, again = 0, open = null }: Props)
       {notice ? (
         <p className="ab-notice" data-tone="error" role="alert">
           {notice}
+        </p>
+      ) : null}
+      {/* The last answer is written down here, far from the top of the page: what comes next is said here too. */}
+      {ready ? (
+        <p className="ab-notice ab-next" data-tone="ok">
+          <span>質問に全部答えました。AI-DLC は、伝えられるまで答えを読みません。</span>
+          {onTell ? (
+            <Btn primary onClick={onTell}>
+              伝えるところへ
+            </Btn>
+          ) : null}
         </p>
       ) : null}
       {files !== null && files.length === 0 && !notice ? (

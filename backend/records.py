@@ -58,6 +58,7 @@ STEP_FILE = (".aidlc-engine", "active-directive.json")  # in a record: the step 
 PLAN_ASKS = (".aidlc-sessions", "plan-approval")  # in `aidlc/`: where AI-DLC keeps its code plan questions
 PLAN_STAGE = "code-generation"
 AUDIT_FOLDER = "audit"  # in a record: the audit log, one `.md` file for each machine that worked on it
+FILE_WAY = "file"  # of the ways to answer a stage's questions (`WAYS` in decisions.py): written into the question file
 MAX_SUMMARY_LENGTH = 6000
 MAX_AUDIT_FILES = 64
 MAX_AUDIT_BYTES = 4 * 1024 * 1024  # of each file, the end is read: what is open was asked last
@@ -183,8 +184,11 @@ def approvals(project: str) -> dict:
     In this order: the stages whose gate is open, in the state file's order;
     the code plan question when one is open; then, for the stage the work is
     on, the question AI-DLC asked in the chat and has no answer to (`ask`),
-    or else that every question of the stage's question file has its answer
-    and AI-DLC has yet to hear so (`answers`); and last a question of
+    or else the stage's question file, whose answers AI-DLC has yet to hear
+    of (`answers`: `open` says how many of them are still to be written,
+    and at none the person tells AI-DLC so; while some are open it is
+    listed only where the person answers in the file, or has named no way);
+    and last a question of
     AI-DLC's own whose words only the chat shows (`chat`). `way` is the way
     the person said they answer: `guide`, `file` or `chat`, or None when the
     work's log names none. Work AI-DLC is not on is left out: an answer goes
@@ -204,6 +208,7 @@ def approvals(project: str) -> dict:
         return {"work": None, "way": None, "approvals": []}
     unit = work["unit"] or {"name": "", "stage": ""}
     log = _audit(root, work["folder"])
+    way = decisions.answer_way(log)
     by_name = {stage["name"]: stage for stage in work["stages"]}
     waiting: list[dict] = []
     for stage in work["stages"]:
@@ -234,14 +239,15 @@ def approvals(project: str) -> dict:
             of_unit = unit["name"] if on and _same_stage(unit["stage"], on["name"]) else ""
             # A unit's step sent back for changes is as a stage that is being put right: the answers in its file are those AI-DLC has already.
             if on and (of_unit or not walk) and not (walk and decisions.sent_back(log, on["name"], of_unit)):
-                # Once AI-DLC took the answers up, it is working with them: there is nothing to tell it.
+                # Once AI-DLC took the answers up, it is working with them: there is nothing to write, and nothing to tell it.
                 answers = None if decisions.heard(log, on["name"], of_unit, walking=bool(walk)) else _answers(root, work, on, of_unit)
-                if answers:
+                # Answers still to be written wait for the person where the person writes them in the file. Asked one at a time in the chat, or talked through there, the next question comes from AI-DLC.
+                if answers and (answers["open"] == 0 or way in (None, FILE_WAY)):
                     waiting.append(answers)
     chat = _chat_ask(root, work["folder"])
     if chat:
         waiting.append({"kind": "chat", **chat})
-    return {"work": {name: work[name] for name in ("space", "intent", "title")}, "way": decisions.answer_way(log), "approvals": waiting}
+    return {"work": {name: work[name] for name in ("space", "intent", "title")}, "way": way, "approvals": waiting}
 
 
 def _audit(root: Path, record: Path) -> list[decisions.Row]:
@@ -272,7 +278,7 @@ def _audit(root: Path, record: Path) -> list[decisions.Row]:
 
 
 def _answers(root: Path, work: dict, stage: dict, unit: str) -> dict | None:
-    """The stage's question file, when it has questions and every one has its answer. The unit's own file comes before the stage's."""
+    """The stage's question file, when it has questions: how many, and how many of its entries still lack an answer. The unit's own file comes before the stage's."""
     record = ("spaces", work["space"], "intents", work["intent"])
     name = stage["name"] + SUFFIX
     places = ([(stage["phase"], unit, stage["name"], name)] if unit else []) + [(stage["phase"], stage["name"], name)]
@@ -283,9 +289,10 @@ def _answers(root: Path, work: dict, stage: dict, unit: str) -> dict | None:
         except (BadRequest, NotFound, OSError):
             continue
         asked = sum(1 for item in items if item.kind == questions.QUESTION)
-        if asked > 0 and all(item.answered for item in items):
-            return {"kind": "answers", "phase": stage["phase"], "stage": stage["name"], "unit": unit if len(place) == 4 else "", "path": relative, "total": asked}
-        return None  # the file there is has something still to answer, or no question: nothing to tell AI-DLC yet
+        if asked > 0:
+            still = sum(1 for item in items if not item.answered)
+            return {"kind": "answers", "phase": stage["phase"], "stage": stage["name"], "unit": unit if len(place) == 4 else "", "path": relative, "total": asked, "open": still}
+        return None  # the file there is asks nothing: there is nothing to answer, and nothing to tell AI-DLC
     return None
 
 
