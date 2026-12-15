@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="AI-DLC Board">
+  <title>AI-DLC Board</title>
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10201c"/><stop offset="1" stop-color="#12141a"/></linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#00d492" stop-opacity="0.16"/><stop offset="1" stop-color="#00d492" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect id="background" width="1200" height="675" fill="url(#ground)"/>
+  <circle id="glow-top" cx="1040" cy="60" r="420" fill="url(#glow)"/>
+  <circle id="glow-bottom" cx="120" cy="660" r="340" fill="url(#glow)"/>
+  <g id="board">
+    <rect id="board-shade" x="150" y="104" width="900" height="491" rx="24" fill="#000000" opacity="0.45"/>
+    <rect id="board-card" x="150" y="92" width="900" height="491" rx="24" fill="#181b22" stroke="#2c2f36" stroke-width="2"/>
+    <g id="turn-band">
+      <rect x="190" y="130" width="820" height="84" rx="14" fill="#eab308" opacity="0.12"/>
+      <rect x="190" y="130" width="820" height="84" rx="14" fill="none" stroke="#eab308" stroke-width="2" opacity="0.55"/>
+      <rect id="turn-badge" x="218" y="156" width="96" height="32" rx="16" fill="none" stroke="#eab308" stroke-width="2.5"/>
+      <rect x="236" y="167" width="60" height="10" rx="5" fill="#eab308" opacity="1"/>
+      <rect x="338" y="154" width="300" height="14" rx="7" fill="#fafafa" opacity="0.9"/>
+      <rect x="338" y="180" width="210" height="10" rx="5" fill="#909098" opacity="0.6"/>
+      <rect id="turn-button" x="890" y="155" width="96" height="34" rx="9" fill="#181b22" stroke="#3f3f46" stroke-width="2"/>
+      <rect x="910" y="167" width="56" height="10" rx="5" fill="#909098" opacity="0.7"/>
+    </g>
+    <g id="progress">
+      <rect x="190" y="250" width="220" height="14" rx="7" fill="#fafafa" opacity="0.9"/>
+      <rect x="430" y="253" width="260" height="8" rx="4" fill="#3f3f46" opacity="1"/>
+      <rect x="430" y="253" width="104" height="8" rx="4" fill="#00d492" opacity="1"/>
+      <line id="track-rest" x1="660" y1="318" x2="960" y2="318" stroke="#3f3f46" stroke-width="4"/>
+      <line id="track-done" x1="250" y1="318" x2="470" y2="318" stroke="#22c55e" stroke-width="4"/>
+      <g class="step-done"><circle cx="250" cy="318" r="22" fill="#181b22" stroke="#22c55e" stroke-width="3.5"/><path d="M241 319 l6.5 7 l12 -14.5" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g class="step-done"><circle cx="330" cy="318" r="22" fill="#181b22" stroke="#22c55e" stroke-width="3.5"/><path d="M321 319 l6.5 7 l12 -14.5" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g class="step-done"><circle cx="410" cy="318" r="22" fill="#181b22" stroke="#22c55e" stroke-width="3.5"/><path d="M401 319 l6.5 7 l12 -14.5" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g id="step-current">
+        <rect x="470" y="290" width="190" height="56" rx="28" fill="#181b22" stroke="#00d492" stroke-width="4"/>
+        <circle cx="500" cy="318" r="14" fill="#00d492"/>
+        <rect x="524" y="312" width="62" height="12" rx="6" fill="#fafafa" opacity="0.9"/>
+        <rect x="596" y="307" width="46" height="22" rx="11" fill="none" stroke="#eab308" stroke-width="2.5"/>
+      </g>
+      <circle class="step-next" cx="720" cy="318" r="22" fill="#181b22" stroke="#3f3f46" stroke-width="3.5"/>
+      <circle class="step-next" cx="800" cy="318" r="22" fill="#181b22" stroke="#3f3f46" stroke-width="3.5"/>
+      <circle class="step-next" cx="880" cy="318" r="22" fill="#181b22" stroke="#3f3f46" stroke-width="3.5"/>
+      <circle class="step-next" cx="960" cy="318" r="22" fill="#181b22" stroke="#3f3f46" stroke-width="3.5"/>
+    </g>
+    <line id="rule" x1="190" y1="378" x2="1010" y2="378" stroke="#2c2f36" stroke-width="2"/>
+    <g id="question-list">
+      <rect x="190" y="404" width="230" height="56" rx="12" fill="#00d492" opacity="0.16"/>
+      <rect x="208" y="419" width="130" height="11" rx="5.5" fill="#fafafa" opacity="0.9"/>
+      <rect x="208" y="439" width="80" height="8" rx="4" fill="#909098" opacity="0.6"/>
+      <rect x="356" y="421" width="46" height="22" rx="11" fill="none" stroke="#eab308" stroke-width="2.5"/>
+      <rect x="208" y="487" width="150" height="11" rx="5.5" fill="#fafafa" opacity="0.55"/>
+      <rect x="208" y="507" width="96" height="8" rx="4" fill="#909098" opacity="0.45"/>
+    </g>
+    <g id="question">
+      <rect class="answer" x="450" y="404" width="560" height="42" rx="10" fill="#1f232c" stroke="#2c2f36" stroke-width="2"/>
+      <circle cx="474" cy="425" r="8" fill="none" stroke="#909098" stroke-width="2.5" opacity="0.8"/>
+      <rect x="496" y="419" width="250" height="12" rx="6" fill="#fafafa" opacity="0.6"/>
+      <rect class="answer-chosen" x="450" y="456" width="560" height="42" rx="10" fill="#00d492" opacity="0.16"/>
+      <rect x="450" y="456" width="560" height="42" rx="10" fill="none" stroke="#00d492" stroke-width="2.5"/>
+      <circle cx="474" cy="477" r="8" fill="none" stroke="#00d492" stroke-width="2.5"/><circle cx="474" cy="477" r="4" fill="#00d492"/>
+      <rect x="496" y="471" width="330" height="12" rx="6" fill="#fafafa" opacity="0.9"/>
+      <rect class="answer" x="450" y="508" width="560" height="42" rx="10" fill="#1f232c" stroke="#2c2f36" stroke-width="2"/>
+      <circle cx="474" cy="529" r="8" fill="none" stroke="#909098" stroke-width="2.5" opacity="0.8"/>
+      <rect x="496" y="523" width="200" height="12" rx="6" fill="#fafafa" opacity="0.6"/>
+    </g>
+  </g>
+</svg>

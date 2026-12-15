@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AI-DLC Board">
+  <title>AI-DLC Board</title>
+  <defs>
+    <radialGradient id="ground" cx="50%" cy="42%" r="75%">
+      <stop offset="0" stop-color="#058563"/>
+      <stop offset="1" stop-color="#046a50"/>
+    </radialGradient>
+  </defs>
+  <rect id="background" width="512" height="512" fill="url(#ground)"/>
+  <g id="track" fill="none" stroke-linecap="round" stroke-width="22">
+    <line id="track-rest" x1="256" y1="256" x2="412" y2="256" stroke="#7fc4b0"/>
+    <line id="track-done" x1="100" y1="256" x2="256" y2="256" stroke="#ffffff"/>
+  </g>
+  <g id="step-done">
+    <circle cx="100" cy="256" r="58" fill="#ffffff"/>
+    <path d="M74 258 l18 19 l35 -41" fill="none" stroke="#046a50" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="step-current">
+    <circle cx="256" cy="256" r="66" fill="#046a50" stroke="#ffffff" stroke-width="22"/>
+    <circle cx="256" cy="256" r="24" fill="#ffffff"/>
+  </g>
+  <g id="step-next">
+    <circle cx="412" cy="256" r="48" fill="#046a50" stroke="#7fc4b0" stroke-width="18"/>
+  </g>
+</svg>

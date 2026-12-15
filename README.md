@@ -2,7 +2,9 @@
 
 A Kiro Crew app that shows AI-DLC's questions as a form, so a team can read and
 answer them without opening the Markdown files. What it is for, and what comes
-next, is in [docs/spec.md](docs/spec.md).
+next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
+
+![The board: what comes next, what waits for you, and how far the work has come](assets/screenshots/board-light.png)
 
 ## What it does today
 
@@ -86,12 +88,36 @@ They are not part of the app: `app.json` lists no agent and no skill, so install
 
 ## Install
 
+It needs Kiro Crew 0.15.0 or later.
+
 ```bash
-kirocrew app install /path/to/aidlc-board
+kirocrew app install https://github.com/Sibakeny/aidlc-board
 kirocrew app enable aidlc-board
 ```
 
-Kiro Crew asks you to trust the app before it is enabled: the backend runs on your machine.
+From a clone, give the folder in place of the address: `kirocrew app install /path/to/aidlc-board`.
+
+### The app runs code on your machine
+
+The app has a backend, `backend/server.py`: a Python program that Kiro Crew starts on your machine.
+It listens on `127.0.0.1` only, and it runs the `aidlc` tool in the project you pick.
+The app has no install script and no hook.
+
+Kiro Crew runs no code of a third-party app until you trust the app. It asks when you enable this one: say yes there.
+An app that is not trusted shows `app_execution_denied` in place of a working page.
+
+Trusting this one app is enough. The setting "Trust every third-party app" (Settings → Security → Third-party apps,
+`agent.apps_allow_third_party`) admits it as well, and every other app with it; this app does not need it.
+
+## Store art
+
+`app.json` lists what the App Store shows, all under `assets/`.
+
+| File | What it is |
+|---|---|
+| `icon.svg`, `icon.png` | The icon. The PNG is the SVG drawn at 512 by 512, with no transparency. |
+| `hero-light.svg`, `hero-dark.svg` | The picture on store cards. One drawing in the two themes' colours. |
+| `screenshots/` | The page as it is built from `ui/src/`, drawn with sample data and the dashboard's own stylesheet, 1200 wide. Buttons and badges come from the dashboard at run time; in these pictures a plain stand-in draws them. |
 
 ## License
 
