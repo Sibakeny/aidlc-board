@@ -444,14 +444,14 @@ describe('a stage that waits for approval', () => {
     const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: APPROVALS_WITH_PLAN.approvals.filter((one) => one.kind === 'plan') })
     press(await card('コードの計画の承認'), '文書を読む')
     // The plan itself is what is asked about: it is opened when the stage has it.
-    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: 'u1-booking', name: 'code-generation-plan' }]])
+    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: 'u1-booking', name: 'code-generation-plan', label: '計画の文書' }]])
   })
 
   it('leads to the documents of the stage for a code plan of the whole work', async () => {
     const plan = APPROVALS_WITH_PLAN.approvals.find((one) => one.kind === 'plan')!
     const { on } = view({ ...APPROVALS_WITH_PLAN, approvals: [{ ...plan, units: [] }] })
     press(await card('コードの計画の承認'), '文書を読む')
-    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: '', name: 'code-generation-plan' }]])
+    expect(on.documents.mock.calls).toEqual([[{ stage: 'code-generation', unit: '', name: 'code-generation-plan', label: '計画の文書' }]])
   })
 })
 

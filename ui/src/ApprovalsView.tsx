@@ -119,7 +119,7 @@ function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAn
         name={approvalTitle(approval)}
         options={replies(approval)}
         before={
-          <Btn onClick={() => onDocuments(gate ? { stage: approval.stage, unit: approval.unit } : { stage: approval.stage, unit: approval.units[0] ?? '', name: PLAN_DOCUMENT })}>
+          <Btn onClick={() => onDocuments(gate ? { stage: approval.stage, unit: approval.unit } : { stage: approval.stage, unit: approval.units[0] ?? '', name: PLAN_DOCUMENT, label: '計画の文書' })}>
             文書を読む
           </Btn>
         }

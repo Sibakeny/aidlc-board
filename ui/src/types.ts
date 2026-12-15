@@ -115,8 +115,10 @@ export interface StageDocuments {
   stage: string
   /** The unit of work the stage is run for, or '' when it is run for the whole work. */
   unit: string
-  /** The document to open, by its name without `.md`, when the stage has it; the stage's first document otherwise. */
+  /** The one document to open, by its name without `.md`; the stage's first document when none is named. */
   name?: string
+  /** What the page calls the document named, such as 「計画の文書」. */
+  label?: string
 }
 
 /** A stage of the work in hand whose documents are ready: AI-DLC waits for the person to approve them or ask for changes. */
