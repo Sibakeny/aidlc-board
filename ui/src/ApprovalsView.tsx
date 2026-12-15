@@ -1,7 +1,7 @@
 import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
-import { approvalId, approvalTitle, byLetter, replies } from './approvals'
+import { approvalId, approvalTitle, byLetter, replies, together } from './approvals'
 import type { Chats, Send } from './chats'
 import { ReplyBox } from './ReplyBox'
 import type { AnswersApproval, Approval, Approvals, AskedApproval, ChatApproval, GateApproval, PlanApproval, StageDocuments, Way } from './types'
@@ -100,9 +100,21 @@ function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAn
   const gate = approval.kind === 'gate'
   const when = gate ? null : asked(approval.asked)
   const units = gate ? (approval.unit ? [approval.unit] : []) : approval.units
+  // The stages one approval answers together, when AI-DLC says there are several.
+  const all = gate ? together(approval) : []
   return (
-    <Card approval={approval} first={first} badge={<Badge variant="warn">承認待ち</Badge>} ids={[approval.stage, ...units.map((unit) => `ユニット ${unit}`)]}>
-      {gate ? (
+    <Card approval={approval} first={first} badge={<Badge variant="warn">承認待ち</Badge>} ids={[...(all.length > 0 ? all : [approval.stage]), ...units.map((unit) => `ユニット ${unit}`)]}>
+      {all.length > 0 ? (
+        <>
+          <h3 className="ab-title">
+            「{stageName(approval.stage)}」など {all.length} つの段階ができました。読んで、まとめて承認するか、直しを頼んでください。
+          </h3>
+          {/* AI-DLC takes one answer for these stages: the person sees what the answer covers before giving it. */}
+          <p className="ab-muted" data-together>
+            1 つの答えが、次の段階ぜんぶへの答えになります: {all.map((stage) => `「${stageName(stage)}」`).join('')}
+          </p>
+        </>
+      ) : gate ? (
         <h3 className="ab-title">「{stageName(approval.stage)}」ができました。読んで、承認するか、直しを頼んでください。</h3>
       ) : (
         <>

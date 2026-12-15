@@ -77,20 +77,44 @@ describe('the documents of a stage that waits for approval', () => {
   })
 
   it('are marked for the unit the gate is of, and for every unit when it names none', async () => {
-    const one = view({ gates: [{ kind: 'gate', phase: 'construction', stage: 'functional-design', unit: 'u1-booking' }] })
+    const one = view({ gates: [{ kind: 'gate', phase: 'construction', stage: 'functional-design', unit: 'u1-booking', together: [] }] })
     await nav()
     expect(rowsOf('functional-spec.md').map(marked)).toEqual([true, false]) // u1-booking's, not u2-admin's
     expect(waits()).toEqual(['functional-spec.md'])
     one.unmount()
-    view({ gates: [{ kind: 'gate', phase: 'construction', stage: 'functional-design', unit: '' }] })
+    view({ gates: [{ kind: 'gate', phase: 'construction', stage: 'functional-design', unit: '', together: [] }] })
     await nav()
     expect(waits()).toEqual(['functional-spec.md', 'functional-spec.md'])
+  })
+
+  it('are marked for every stage that one approval answers together, and answered for all of them', async () => {
+    // Once every unit is through its stages, AI-DLC may take one approval for all those stages, on the first of them.
+    view({ gates: [{ kind: 'gate', phase: 'construction', stage: 'functional-design', unit: '', together: ['functional-design', 'code-generation'] }] })
+    await nav()
+    expect(waits()).toEqual(['functional-spec.md', 'code-summary.md', 'functional-spec.md'])
+    await reading(called('code-summary'))
+    const answer = await box()
+    expect(answer.querySelector('.ab-title')?.textContent).toBe('「機能の設計」など 2 つの段階は、まとめてあなたの承認を待っています。読み終えたら、ここで答えられます。')
+    expect(answer.querySelector('[data-together]')?.textContent).toBe('1 つの答えが、次の段階ぜんぶへの答えになります: 「機能の設計」「コードを書く」')
+    expect(within(answer).getByText(/承認は、これらの段階の文書ぜんぶへの答えです。/)).toBeTruthy()
+    expect([...answer.querySelectorAll('.ab-link')].map((one) => one.textContent)).toHaveLength(2) // the two units' documents of the other stage
+    fireEvent.click(within(answer).getByRole('button', { name: '承認する' }))
+    await waitFor(() => expect(words(answer).value).toBe('「機能の設計（functional-design）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。'))
+  })
+
+  it('names only so many of the other documents under the open one', async () => {
+    const more = Array.from({ length: 12 }, (_, index): DocumentFile => ({ ...file(REQUIREMENTS), name: `note-${index}`, title: `Note ${index}`, path: REQUIREMENTS.replace('requirements.md', `note-${index}.md`) }))
+    view({ list: { ...DOCUMENTS, documents: [...DOCUMENTS.documents, ...more] } })
+    await reading(file(REQUIREMENTS))
+    const answer = await box()
+    expect(answer.querySelectorAll('.ab-link')).toHaveLength(8)
+    expect(answer.querySelector('[data-more]')?.textContent).toBe('ほか 4 件は、一覧にあります。')
   })
 
   it('are not marked in another piece of work, or where nothing is known to wait', async () => {
     // An older piece of work with a document of a stage that has the same name as the waiting one.
     const old = { ...OLDER_DOCUMENTS.documents[0], kind: 'document' as const, name: 'functional-spec', path: OLDER_DOCUMENTS.documents[0].path.replace('functional-design-questions.md', 'functional-spec.md') }
-    const other = view({ list: { ...OLDER_DOCUMENTS, documents: [old] }, gates: [{ kind: 'gate', phase: old.phase, stage: old.stage, unit: '' }] })
+    const other = view({ list: { ...OLDER_DOCUMENTS, documents: [old] }, gates: [{ kind: 'gate', phase: old.phase, stage: old.stage, unit: '', together: [] }] })
     await nav()
     expect(rowsOf('functional-spec.md')).toHaveLength(1)
     expect(waits()).toEqual([]) // the gates are of the work AI-DLC is on, not of the older one shown
@@ -321,6 +345,10 @@ describe('the documents of a stage asked for from elsewhere on the page', () => 
         `「今あるコードを読み解く」の結果の文書は、この作業の記録の外（aidlc/spaces/${DOCUMENTS.space}/codekb/）に書かれます。この画面には出ません。読むときは、プロジェクトのそのフォルダをエディタで開いてください。読み終えたら、「あなたを待っているもの」のカードで、承認するか、直しを頼んでください。`,
       ),
     )
+    // Where the results are is a side note; what to do next is not said in its grey.
+    const lines = [...screen.getByRole('article').querySelectorAll('.ab-doc-missing p')]
+    expect(lines.map((line) => line.className)).toEqual(['ab-muted', '', ''])
+    expect(lines.slice(1).map((line) => line.textContent)).toEqual(['読むときは、プロジェクトのそのフォルダをエディタで開いてください。', '読み終えたら、「あなたを待っているもの」のカードで、承認するか、直しを頼んでください。'])
     // The list read again leaves the word: the person may not have read it yet.
     const calls = documents.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
@@ -377,6 +405,40 @@ describe('the documents of a stage asked for from elsewhere on the page', () => 
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
+  })
+
+  it('does not move the page for a list read by itself after one that could not be read', async () => {
+    const into = vi.fn()
+    Element.prototype.scrollIntoView = into
+    try {
+      const { show, again, documents } = asking()
+      await nav()
+      documents.mockRejectedValueOnce(refusal(500, 'unreadable'))
+      show('user-stories')
+      await screen.findByRole('alert')
+      // Nothing was answered. The list read again by itself finds the stage still without documents: the page stays where it is.
+      again(1)
+      await within(await screen.findByRole('article')).findByRole('status')
+      expect(into).not.toHaveBeenCalled()
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('does not look for the stage in a piece of work AI-DLC has turned to since', async () => {
+    // The card was of the sample's work; by the time the list is read, AI-DLC is on another one, whose list the backend gives.
+    const { show, documents } = asking([DOCUMENTS])
+    await nav()
+    documents.mockResolvedValueOnce({ ...OLDER_DOCUMENTS, records: OLDER_DOCUMENTS.records.map((record) => ({ ...record, active: record.intent === OLDER_DOCUMENTS.intent })) })
+    show('user-stories')
+    await waitFor(() => expect(documents).toHaveBeenCalledTimes(2))
+    await screen.findByText(/この作業の文書は、まだありません。/) // the other work's list, which has no document
+    expect(screen.queryByText(/ユーザーストーリー/)).toBeNull() // not said to be missing from a work it was never asked of
+    // Back on the first work, the stage is not looked for any more.
+    fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '文書を見る作業' }), { target: { value: `${DOCUMENTS.space}/${DOCUMENTS.intent}` } })
+    await waitFor(() => expect(rowsOf('requirements.md')).toHaveLength(1))
+    expect(within(screen.getByRole('article')).queryByRole('status')).toBeNull()
   })
 
   it('stops looking for the stage when the person turns to another piece of work', async () => {

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { ApprovalsView } from '../src/ApprovalsView'
 import { board, type Board } from '../src/api'
-import { MAX_REPLY_LENGTH, approvalId, outcome, replies, saysMore } from '../src/approvals'
+import { MAX_REPLY_LENGTH, approvalId, approvalTitle, outcome, replies, saysMore } from '../src/approvals'
 import { chats, chatName, type Chat, type Send } from '../src/chats'
 import type { Approvals, GateApproval, PlanApproval } from '../src/types'
 import { embeds, hostSessions, launches, sends, setApi, setHostSessions } from './host'
@@ -105,6 +105,27 @@ async function answering(name: string, card?: HTMLElement) {
   return found
 }
 
+describe('a gate that answers several stages together', () => {
+  const all = ['functional-design', 'nfr-requirements', 'code-generation']
+  const gate: GateApproval = { ...GATE, phase: 'construction', stage: 'functional-design', together: all }
+
+  it('says so on its card, names the stages, and writes an answer for all of them', async () => {
+    const { onDocuments } = view({ reads: [{ ...APPROVALS, approvals: [gate] }] })
+    const card = await screen.findByRole('article', { name: '「機能の設計」など 3 つの段階の承認' })
+    expect(card.querySelector('.ab-title')?.textContent).toBe('「機能の設計」など 3 つの段階ができました。読んで、まとめて承認するか、直しを頼んでください。')
+    expect(card.querySelector('[data-together]')?.textContent).toBe('1 つの答えが、次の段階ぜんぶへの答えになります: 「機能の設計」「品質の要件」「コードを書く」')
+    press(card, '文書を読む')
+    expect(onDocuments).toHaveBeenCalledWith({ stage: 'functional-design', unit: '' })
+    await answering('承認する', card)
+    expect(words(card).value).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。')
+  })
+
+  it('is a gate like any other when it answers its own stage only', async () => {
+    view()
+    expect((await gateCard()).querySelector('[data-together]')).toBeNull()
+  })
+})
+
 describe('the words of an answer', () => {
   it('approve a stage, or ask for changes to it, by the name AI-DLC gives the stage', () => {
     expect(replies(GATE)).toEqual([
@@ -117,6 +138,21 @@ describe('the words of an answer', () => {
     const [approve, change] = replies({ ...GATE, stage: 'functional-design', unit: 'u1-booking' })
     expect(approve.words).toBe('「機能の設計（functional-design）」（ユニット u1-booking）を承認します（Approve）。')
     expect(change.words).toBe('「機能の設計（functional-design）」（ユニット u1-booking）に直しをお願いします（Request Changes）。\n\n')
+  })
+
+  it('name every stage that one approval answers together', () => {
+    const all = ['functional-design', 'nfr-requirements', 'code-generation']
+    const gate: GateApproval = { ...GATE, phase: 'construction', stage: 'functional-design', together: all }
+    const [approve, change] = replies(gate)
+    expect(approve.words).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」をまとめて承認します（Approve）。')
+    expect(change.words).toBe('「機能の設計（functional-design）」、「品質の要件（nfr-requirements）」、「コードを書く（code-generation）」に直しをお願いします（Request Changes）。\n\n')
+    expect(approvalTitle(gate)).toBe('「機能の設計」など 3 つの段階の承認')
+    // A gate of its own stage only, also as a backend from before this was read tells it, is answered as before.
+    const { together: _none, ...older } = GATE
+    for (const alone of [{ ...GATE, together: [GATE.stage] }, older as GateApproval]) {
+      expect(replies(alone)).toEqual(replies(GATE))
+      expect(approvalTitle(alone)).toBe('「要件の整理」の承認')
+    }
   })
 
   it('answer a code plan with each choice AI-DLC wrote, naming the units asked about', () => {

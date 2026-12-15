@@ -5,7 +5,7 @@
 // names what it answers, so in a chat that waits on something else it is not
 // taken for an answer to that.
 
-import type { Approval, AskedApproval, Way } from './types'
+import type { Approval, AskedApproval, GateApproval, Way } from './types'
 import { stageName } from './words'
 
 export const MAX_REPLY_LENGTH = 4000
@@ -50,6 +50,12 @@ const same = (one: string, other: string) => one.trim().replace(/’/g, "'").toL
 function staged(stage: string, unit = ''): string {
   const known = stageName(stage)
   return `「${known === stage ? stage : `${known}（${stage}）`}」${unit ? `（ユニット ${unit}）` : ''}`
+}
+
+/** The stages one approval answers together, the gate's own among them; none when the approval is of its own stage only. */
+export function together(gate: GateApproval): string[] {
+  // A backend from before this was read says nothing: the gate is then of its own stage, as it was.
+  return gate.together && gate.together.length > 1 ? gate.together : []
 }
 
 /** What tells one thing that waits from another on the page. */
@@ -118,9 +124,11 @@ function asked(approval: AskedApproval, way: Way | null): Reply[] {
 export function replies(approval: Approval, way: Way | null = null): Reply[] {
   switch (approval.kind) {
     case 'gate': {
-      const what = staged(approval.stage, approval.unit)
+      // One approval of several stages names each of them: AI-DLC and the person both see what the answer covers.
+      const all = together(approval).length > 0
+      const what = all ? together(approval).map((stage) => staged(stage)).join('、') : staged(approval.stage, approval.unit)
       return [
-        { label: '承認する', words: `${what}を承認します（Approve）。`, wordsNeeded: false },
+        { label: '承認する', words: `${what}を${all ? 'まとめて' : ''}承認します（Approve）。`, wordsNeeded: false },
         { label: '直しを頼む', words: `${what}に直しをお願いします（Request Changes）。\n\n`, wordsNeeded: true },
       ]
     }
@@ -141,7 +149,7 @@ export function replies(approval: Approval, way: Way | null = null): Reply[] {
 export function approvalTitle(approval: Approval): string {
   switch (approval.kind) {
     case 'gate':
-      return `「${stageName(approval.stage)}」の承認`
+      return together(approval).length > 0 ? `「${stageName(approval.stage)}」など ${together(approval).length} つの段階の承認` : `「${stageName(approval.stage)}」の承認`
     case 'plan':
       return 'コードの計画の承認'
     case 'ask':

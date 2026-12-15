@@ -91,13 +91,137 @@ class RowsTest(unittest.TestCase):
         self.assertEqual(decisions.rows([]), [])
 
 
+FD, NR, CG = "functional-design", "nfr-requirements", "code-generation"
+BLOCK = (FD, NR, "nfr-design", "infrastructure-design", CG)
+
+
+def unit_row(event, at, stage, unit, **more):
+    return audit_row(event, at, Stage=stage, Unit=unit, **more)
+
+
+def checkpoint_asked(at, unit, kind="unit", stage=CG):
+    return audit_row("DECISION_RECORDED", at, Checkpoint="Construction Unit Approval", Unit=unit, Kind=kind, Stage=stage, Options="Approve,Request Changes")
+
+
+class UnitWalkTest(unittest.TestCase):
+    """While one unit at a time is taken through a row of stages, AI-DLC logs a start for the first of them only, and names the stage and the unit in each row."""
+
+    def open_in(self, *rows, stage=FD, revising=False):
+        return decisions.open_question(read(*rows), stage, revising, BLOCK)
+
+    def test_a_question_of_the_stage_the_unit_is_on_is_open_though_the_work_stays_on_the_first(self):
+        rows = (started("03:00:00", FD), unit_row("UNIT_STARTED", "03:00:01", NR, "u1"), asked("03:00:02", stage=NR, Unit="u1"))
+        found = self.open_in(*rows)
+        self.assertEqual((found["stage"], found["unit"], found["question"]), (NR, "u1", "Q4: 通知はいつ送りますか"))
+        # Read for the first stage alone, as before the walk was known, the question is not seen.
+        self.assertIsNone(decisions.open_question(read(*rows), FD))
+        self.assertIsNone(self.open_in(*rows, answered("03:00:03", stage=NR, Unit="u1")))
+
+    def test_a_question_asked_before_the_units_step_is_logged_is_open_too(self):
+        # AI-DLC may ask a unit's question before it logs that the unit began the stage.
+        found = self.open_in(started("03:00:00", FD), unit_row("UNIT_COMPLETED", "03:00:01", FD, "u2"), asked("03:00:02", stage=NR, Unit="u2"))
+        self.assertEqual((found["stage"], found["unit"]), (NR, "u2"))
+
+    def test_the_question_asked_last_is_the_one_given_whichever_unit_and_stage_it_is_of(self):
+        found = self.open_in(
+            started("03:00:00", FD),
+            asked("03:00:01", stage=FD, Unit="u1"),
+            answered("03:00:02", stage=FD, Unit="u1"),
+            unit_row("UNIT_COMPLETED", "03:00:03", FD, "u1"),
+            asked("03:00:04", "Q9: 保存先は", "A,B", stage=NR, Unit="u1"),
+        )
+        self.assertEqual((found["stage"], found["unit"], found["question"], found["more"]), (NR, "u1", "Q9: 保存先は", 0))
+
+    def test_a_units_checkpoint_waits_until_its_own_gate_row(self):
+        rows = (started("03:00:00", FD), unit_row("UNIT_COMPLETED", "03:00:01", CG, "u1"), checkpoint_asked("03:00:02", "u1"))
+        found = self.open_in(*rows)
+        self.assertEqual((found["type"], found["stage"], found["unit"], found["choices"]), ("unit-checkpoint", CG, "u1", ["Approve", "Request Changes"]))
+        # Another unit's approval does not answer it; its own does.
+        self.assertIsNotNone(self.open_in(*rows, unit_row("GATE_APPROVED", "03:00:03", CG, "u2", Checkpoint="construction-unit")))
+        self.assertIsNone(self.open_in(*rows, unit_row("GATE_APPROVED", "03:00:03", CG, "u1", Checkpoint="construction-unit")))
+
+    def test_rows_of_stages_outside_the_walk_and_from_before_it_do_not_count(self):
+        self.assertIsNone(self.open_in(started("03:00:00", FD), asked("03:00:01", stage="build-and-test")))
+        self.assertIsNone(self.open_in(asked("02:59:59", stage=NR, Unit="u1"), started("03:00:00", FD)))
+        self.assertIsNone(self.open_in(asked("03:00:01", stage=NR, Unit="u1")))  # nothing says when the walk began
+
+    def test_a_walk_being_revised_reads_from_the_request_for_changes(self):
+        rows = (started("03:00:00", FD), asked("03:00:01", stage=NR, Unit="u1"), audit_row("GATE_REJECTED", "03:00:05", Stage=FD))
+        self.assertIsNone(self.open_in(*rows, revising=True))
+        self.assertEqual(self.open_in(*rows, asked("03:00:06", stage=CG, Unit="u2"), revising=True)["stage"], CG)
+
+    def heard(self, *rows, stage=NR, unit="u2"):
+        return decisions.heard(read(*rows), stage, unit, walking=True)
+
+    def test_answers_are_heard_for_the_units_own_turn_at_the_stage(self):
+        before = (
+            started("03:00:00", FD),
+            # The unit before went through the same stage, and its rows name no unit, as AI-DLC writes them for the first.
+            asked("03:00:01", stage=NR),
+            answered("03:00:02", stage=NR),
+            unit_row("UNIT_COMPLETED", "03:00:03", NR, "u1"),
+            unit_row("UNIT_COMPLETED", "03:00:04", FD, "u2"),
+        )
+        self.assertFalse(self.heard(*before))
+        self.assertFalse(self.heard(*before, asked("03:00:05", stage=NR, Unit="u2")))  # asked, not answered
+        self.assertTrue(self.heard(*before, asked("03:00:05", stage=NR, Unit="u2"), answered("03:00:06", stage=NR, Unit="u2")))
+        self.assertTrue(self.heard(*before, summary_asked("03:00:05", NR, Unit="u2")))
+        # Another unit's answer, or another stage's, is not this turn's.
+        self.assertFalse(self.heard(*before, asked("03:00:05", stage=NR, Unit="u3"), answered("03:00:06", stage=NR, Unit="u3")))
+        self.assertFalse(self.heard(*before, asked("03:00:05", stage=FD, Unit="u2"), answered("03:00:06", stage=FD, Unit="u2")))
+
+    def test_the_first_units_turn_is_counted_from_where_the_walk_began(self):
+        self.assertFalse(self.heard(started("03:00:00", FD), stage=FD, unit="u1"))
+        self.assertTrue(self.heard(started("03:00:00", FD), asked("03:00:01", stage=FD), answered("03:00:02", stage=FD), stage=FD, unit="u1"))
+        self.assertFalse(self.heard(asked("03:00:01", stage=FD), answered("03:00:02", stage=FD), stage=FD, unit="u1"))  # nothing says when it began
+
+    def test_a_step_that_is_over_has_nothing_left_to_hear(self):
+        self.assertTrue(self.heard(started("03:00:00", FD), unit_row("UNIT_COMPLETED", "03:00:04", NR, "u2")))
+        self.assertFalse(self.heard(started("03:00:00", FD), unit_row("UNIT_COMPLETED", "03:00:04", NR, "u1")))
+
+    def test_outside_a_walk_a_units_step_ending_is_no_start(self):
+        rows = read(started("03:00:00", NR), asked("03:00:01", stage=NR), answered("03:00:02", stage=NR), unit_row("UNIT_COMPLETED", "03:00:03", NR, "u1"))
+        self.assertTrue(decisions.heard(rows, NR))
+
+
+class ApprovesTogetherTest(unittest.TestCase):
+    """One approval may cover several stages: the row that says the first of them waits lists them."""
+
+    def together(self, *rows, stage=FD):
+        return decisions.approves_together(read(*rows), stage)
+
+    def waiting(self, at, stage=FD, **more):
+        return audit_row("STAGE_AWAITING_APPROVAL", at, Stage=stage, **more)
+
+    def test_the_stages_listed_are_read_from_the_row_that_says_the_stage_waits(self):
+        listed = "functional-design, nfr-requirements, code-generation"
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:09", Approves_Together=listed)), [FD, NR, CG])
+
+    def test_an_ordinary_gate_covers_its_own_stage_only(self):
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:09")), [])
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:09", Approves_Together=FD)), [])  # one stage is no list
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:09", Approves_Together="nfr-requirements, code-generation")), [])  # a list without the stage
+        self.assertEqual(self.together(started("03:00:00", FD)), [])
+        self.assertEqual(self.together(), [])
+
+    def test_the_last_row_since_the_stage_began_is_the_one_read(self):
+        listed = "functional-design, nfr-requirements"
+        # Asked again after changes, for that stage alone.
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:05", Approves_Together=listed), audit_row("GATE_REJECTED", "03:00:06", Stage=FD), self.waiting("03:00:09")), [])
+        # A row from before the stage began again says nothing of this turn.
+        self.assertEqual(self.together(self.waiting("02:00:00", Approves_Together=listed), started("03:00:00", FD)), [])
+        # Another stage's row is not this stage's.
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:09", NR, Approves_Together="nfr-requirements, code-generation")), [])
+        self.assertEqual(self.together(started("03:00:00", FD), self.waiting("03:00:05", Approves_Together=listed), self.waiting("03:00:09", NR)), [FD, NR])
+
+
 class OpenQuestionTest(unittest.TestCase):
     """A question is open from the row that asks it to the row that answers it, in the stage's turn in hand."""
 
     def test_a_question_asked_and_not_answered_is_open(self):
         self.assertEqual(
             open_in(started("03:00:00"), asked("03:00:01", Question_Type="stage-question")),
-            {"type": "stage-question", "unit": "", "question": "Q4: 通知はいつ送りますか", "choices": ["朝にまとめて", "すぐ送る", "Other"], "file": "", "asked": "2026-12-02T03:00:01Z", "more": 0},
+            {"type": "stage-question", "stage": STAGE, "unit": "", "question": "Q4: 通知はいつ送りますか", "choices": ["朝にまとめて", "すぐ送る", "Other"], "file": "", "asked": "2026-12-02T03:00:01Z", "more": 0},
         )
 
     def test_nothing_is_open_before_anything_is_asked_or_after_the_answer(self):

@@ -35,13 +35,16 @@ function kind(stage: Stage): Kind {
   return stage.plan === 'skip' ? 'left' : 'unread'
 }
 
-/** How far a stage is, in the page's words. The box comes first; the plan only tells a stage not yet started apart. */
-function standing(stage: Stage): [Variant, string] {
+/**
+ * How far a stage is, in the page's words. The box comes first; the plan only tells a stage not yet started apart.
+ * `held`: the work was set aside at this stage, so nothing is going on in it.
+ */
+function standing(stage: Stage, held = false): [Variant, string] {
   switch (stage.state) {
     case 'completed':
       return ['ok', '済み']
     case 'in-progress':
-      return ['aim', '進行中']
+      return held ? ['warn', '止めています'] : ['aim', '進行中']
     case 'awaiting-approval':
       return ['warn', '承認待ち']
     case 'revising':
@@ -56,6 +59,11 @@ function standing(stage: Stage): [Variant, string] {
 /** Whether the work is over. The state file still names the stage it ended on; nothing of the work is "now" any more. */
 function over(work: Progress): boolean {
   return work.current.status === 'Completed' || work.current.status === 'Archived'
+}
+
+/** Whether the work was set aside (AI-DLC's park): AI-DLC does nothing more with it until the person comes back to it. */
+function parked(work: Progress): boolean {
+  return !over(work) && work.parked
 }
 
 /** The stages Construction takes one unit at a time through, while the work is in them. */
@@ -93,7 +101,7 @@ function span(work: Progress, numbers: Map<Stage, number>): string {
 
 /** How the unit in work stands at its stage, in the page's words. */
 function unitStanding(work: Progress): [Variant, string] {
-  return work.unit?.state === 'paused' ? ['warn', '止めています'] : ['aim', '進行中']
+  return work.unit?.state === 'paused' || parked(work) ? ['warn', '止めています'] : ['aim', '進行中']
 }
 
 /** The number of each stage that is counted, in the order of the file: the row of steps and the list under it name a stage by the same number. */
@@ -114,7 +122,7 @@ function now(work: Progress): string | null {
       return whole.state === 'awaiting-approval' ? `今は、${named}の承認を待っています。` : `今は、${named}を直しています。`
     }
     // The box of the file's current stage is not the unit's: only the unit's own lines say where the work is.
-    if (work.unit && work.walk.stage) return `今は、ユニット「${work.unit.name}」の「${stageName(work.walk.stage)}」を${work.unit.state === 'paused' ? '止めています' : '進めています'}。`
+    if (work.unit && work.walk.stage) return `今は、ユニット「${work.unit.name}」の「${stageName(work.walk.stage)}」を${work.unit.state === 'paused' || parked(work) ? '止めています' : '進めています'}。`
     // Between a unit's steps the file names no unit. The work may wait for a person at a unit's checkpoint then, which no box shows: nothing is said to be going on.
     if (work.unit) return `今は、ユニット「${work.unit.name}」の、ユニットごとの段階の途中です。`
     return '今は、ユニットごとの段階の途中です。どのユニットのどこかは、この画面では分かりません。'
@@ -128,7 +136,7 @@ function now(work: Progress): string | null {
     case 'revising':
       return `今は${name}を直しています。`
     case 'in-progress':
-      return `今は${name}を進めています。`
+      return parked(work) ? `今は${name}を止めています。` : `今は${name}を進めています。`
     default:
       return `今の段階は${name}です。`
   }
@@ -193,7 +201,7 @@ function Steps({ work, numbers }: { work: Progress; numbers: Map<Stage, number> 
                       </li>
                     )
                   }
-                  const [variant, words] = standing(stage)
+                  const [variant, words] = standing(stage, parked(work) && stage.name === current)
                   const number = numbers.get(stage) ?? null
                   const mark = stage.state === 'completed' ? '✓' : (number ?? '•')
                   if (stage.name === current) {
@@ -335,6 +343,12 @@ export function ProgressView({ project, board, again = 0 }: Props) {
           {after ? <span data-next>次は「{stageName(after)}」です。</span> : null}
         </p>
       ) : null}
+      {/* Work set aside looks like work that stopped by itself: the page says it was put aside, that nothing is lost, and how to go on. */}
+      {parked(work) ? (
+        <p className="ab-notice" data-parked>
+          この作業は、いったん止めてあります（AI-DLC の park）。進んだところは残っています。続けるときは、「対話」で AI-DLC に続きを頼みます。
+        </p>
+      ) : null}
       {/* Taken one unit at a time, the unit is named in the sentence and the row; asked about a stage, the file's unit is only named here. */}
       {work.unit && (!walk(work) || asked(work)) ? (
         <p className="ab-muted">
@@ -362,7 +376,7 @@ export function ProgressView({ project, board, again = 0 }: Props) {
                   .filter((stage) => stage.phase === phase)
                   .map((stage, index) => {
                     // Taken one unit at a time, the boxes of those stages do not say where a unit is.
-                    const [variant, words] = block.includes(stage.name) && stage !== asked(work) ? (['aim', 'ユニットごと'] as [Variant, string]) : standing(stage)
+                    const [variant, words] = block.includes(stage.name) && stage !== asked(work) ? (['aim', 'ユニットごと'] as [Variant, string]) : standing(stage, parked(work) && stage.name === on(work))
                     return (
                       <li key={`${index}:${stage.name}`} className="ab-stage" data-kind={kind(stage)} aria-current={stage.name === on(work) ? 'step' : undefined}>
                         {/* The number the row of steps gives the stage; a stage that is not counted has none. */}

@@ -96,7 +96,18 @@ def read(text: str) -> dict:
         # The unit of work Construction is on, when the work is split into units.
         "unit": {"name": unit, "stage": _cut(run.get("Unit Stage")), "state": _cut(run.get("Unit State"))} if unit else None,
         "walk": None if _cut(now.get("Status")) in OVER else _walk(run, stages, _cut(now.get("Current Stage"))),
+        "parked": _cut(now.get("Status")) not in OVER and _parked(run, _cut(now.get("Current Stage"))),
     }
+
+
+def _parked(run: dict[str, str], current: str) -> bool:
+    """Whether the work was set aside (`aidlc` park): AI-DLC then stops at each turn until a person comes back to it.
+
+    AI-DLC itself takes the mark for a stale one once the work has moved past the stage it was set aside at, and goes on:
+    the mark counts only while that stage is still the current one.
+    """
+    at = _cut(run.get("Parked At Stage"))
+    return bool(_cut(run.get("Parked")) and at and at == current)
 
 
 def _walk(run: dict[str, str], stages: list[dict], current: str) -> dict | None:

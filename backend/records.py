@@ -189,14 +189,30 @@ def approvals(project: str) -> dict:
     the person said they answer: `guide`, `file` or `chat`, or None when the
     work's log names none. Work AI-DLC is not on is left out: an answer goes
     to a chat, and a chat answers for the work it is on.
+
+    While Construction takes one unit of work at a time through its stages
+    (`walk` in progress.py), the state file stays on the first of them: the
+    question asked is then the one of whichever of those stages its row
+    names, and the answers that are written are those of the stage the unit
+    is on, when the state file says which. A gate that one approval covers
+    several stages of lists them in `together`.
     """
     root = _record_root(project)
     work = next((record for record in _records(root) if record["active"]), None)
     if work is None:
         return {"work": None, "way": None, "approvals": []}
     unit = work["unit"] or {"name": "", "stage": ""}
+    log = _audit(root, work["folder"])
+    by_name = {stage["name"]: stage for stage in work["stages"]}
     waiting: list[dict] = [
-        {"kind": "gate", "phase": stage["phase"], "stage": stage["name"], "unit": unit["name"] if _same_stage(unit["stage"], stage["name"]) else ""}
+        {
+            "kind": "gate",
+            "phase": stage["phase"],
+            "stage": stage["name"],
+            "unit": unit["name"] if _same_stage(unit["stage"], stage["name"]) else "",
+            # Only stages of this work are named; a row that lists another is not taken at its word.
+            "together": [name for name in decisions.approves_together(log, stage["name"]) if name in by_name],
+        }
         for stage in work["stages"]
         if stage["state"] == "awaiting-approval"
     ]
@@ -204,20 +220,24 @@ def approvals(project: str) -> dict:
     if plan:
         phase = next((stage["phase"] for stage in work["stages"] if stage["name"] == PLAN_STAGE), "")
         waiting.append({"kind": "plan", "phase": phase, "stage": PLAN_STAGE, **plan})
-    log = _audit(root, work["folder"])
     stage = next((stage for stage in work["stages"] if _same_stage(stage["name"], work["current"]["stage"])), None)
+    walk = work["walk"]
     if stage and stage["state"] in ("in-progress", "revising"):
-        asked = decisions.open_question(log, stage["name"], stage["state"] == "revising")
+        asked = decisions.open_question(log, stage["name"], stage["state"] == "revising", walk["stages"] if walk else ())
         if asked:
+            of = by_name.get(asked["stage"], stage)
             file = _question_path(root, asked["file"])
             summary = _summary(root, file, asked["question"], asked["choices"]) if asked["type"] == decisions.SUMMARY else ""
-            waiting.append({"kind": "ask", "phase": stage["phase"], "stage": stage["name"], **asked, "file": file, "summary": summary})
+            waiting.append({"kind": "ask", "phase": of["phase"], **asked, "stage": of["name"], "file": file, "summary": summary})
         elif stage["state"] == "in-progress":
-            of_unit = unit["name"] if _same_stage(unit["stage"], stage["name"]) else ""
-            # Once AI-DLC took the answers up, it is working with them: there is nothing to tell it.
-            answers = None if decisions.heard(log, stage["name"], of_unit) else _answers(root, work, stage, of_unit)
-            if answers:
-                waiting.append(answers)
+            # Taken one unit at a time, the answers are those of the stage the unit is on; between a unit's steps the file names none.
+            on = by_name.get(walk["stage"]) if walk else stage
+            of_unit = unit["name"] if on and _same_stage(unit["stage"], on["name"]) else ""
+            if on and (of_unit or not walk):
+                # Once AI-DLC took the answers up, it is working with them: there is nothing to tell it.
+                answers = None if decisions.heard(log, on["name"], of_unit, walking=bool(walk)) else _answers(root, work, on, of_unit)
+                if answers:
+                    waiting.append(answers)
     chat = _chat_ask(root, work["folder"])
     if chat:
         waiting.append({"kind": "chat", **chat})

@@ -249,6 +249,24 @@ class ReadTest(unittest.TestCase):
         for units in ("- [ ] units-generation — SKIP", "- [S] units-generation — EXECUTE", "- [ ] units-generation — EXECUTE", "- [-] units-generation — EXECUTE", ""):
             self.assertIsNone(walk(units=units), units)
 
+    def test_work_set_aside_says_so_while_it_is_at_the_stage_it_was_set_aside_at(self):
+        def parked(run, current="user-stories", status="Running"):
+            return progress.read(f"## Current Status\n- **Current Stage**: {current}\n- **Status**: {status}\n\n## Runtime State\n- **Revision Count**: 0\n{run}")["parked"]
+
+        mark = "- **Parked**: 2026-12-02T03:04:05Z\n- **Parked At Stage**: user-stories\n- **Parked By**: someone\n"
+        self.assertIs(parked(mark), True)
+        self.assertIs(parked(""), False)
+        # AI-DLC takes the mark away when the person comes back to the work.
+        self.assertIs(parked("- **Parked At Stage**: user-stories\n"), False)
+        self.assertIs(parked("- **Parked**:\n- **Parked At Stage**: user-stories\n"), False)
+        # A mark of a stage the work has moved past is a stale one, as AI-DLC itself takes it; so is one that names no stage.
+        self.assertIs(parked(mark, current="units-generation"), False)
+        self.assertIs(parked("- **Parked**: 2026-12-02T03:04:05Z\n"), False)
+        # Work that is over is not set aside.
+        for status in ("Completed", "Archived"):
+            self.assertIs(parked(mark, status=status), False, status)
+        self.assertIs(progress.read(SAMPLE)["parked"], False)
+
     def test_a_phase_status_that_is_not_one_of_the_four_is_not_passed_on(self):
         text = "## Phase Progress\n- **Ideation**: Verified\n- **Inception**: ACTIVE\n- **Construction**: Almost\n- **Operation**:\n"
         self.assertEqual([phase["status"] for phase in progress.read(text)["phases"]], ["verified", "active", "", ""])
@@ -264,6 +282,7 @@ class ReadTest(unittest.TestCase):
             "title": "", "scope": "", "started": "", "phases": [], "stages": [], "counts": {"planned": 0, "completed": 0},
             "current": {"phase": "", "stage": "", "next": "", "status": "", "updated": ""}, "unit": None,
             "walk": None,
+            "parked": False,
         }
         for text in ("", "# Just a heading\n\nSome words.\n", "## Stage Progress", "\x00\x01"):
             with self.subTest(text=text):
