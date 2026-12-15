@@ -289,10 +289,14 @@ class StoreListingTest(unittest.TestCase):
         self.assertIn(MANIFEST["backend"]["entryPoint"], readme)
         # The tool the backend starts runs git itself while it sets a project up: the README says so, not "no git".
         self.assertIn("`aidlc` in turn runs `git` in the project", readme)
-        for query in ("`git check-ignore`", "`git rev-parse`", "`git ls-files`"):
+        for query in ("`git check-ignore`", "`git rev-parse`"):
             with self.subTest(query=query):
                 self.assertIn(query, readme)
         self.assertNotIn("no test, no server and no git", readme)
+        # Every command the backend can start asks for JSON; the README leans on that (aidlc runs less git then).
+        tool = (ROOT / "backend" / "aidlc_cli.py").read_text(encoding="utf-8")
+        self.assertIn('PLAN = (("config", "--harness"), ("--dry-run", "--yes", "--json"))', tool)
+        self.assertIn('INSTALL = (("config", "--harness"), ("--plan-token",), ("--yes", "--json"))', tool)
         for said in ("app_execution_denied", "agent.apps_allow_third_party", "Trusting this one app is enough"):
             with self.subTest(said=said):
                 self.assertIn(said, readme)

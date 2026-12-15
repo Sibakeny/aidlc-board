@@ -94,7 +94,7 @@ They are not part of the app: `app.json` lists no agent and no skill, so install
 
 It needs Kiro Crew 0.15.0 or later.
 To set AI-DLC up in a project or change its settings from the page, AI-DLC's `aidlc` command-line tool has to be on the same machine:
-on the `PATH`, or at `~/.local/bin/aidlc`, where AI-DLC's installer puts it on macOS and Linux.
+on the `PATH`, or at `~/.local/bin/aidlc`, where AI-DLC's installer puts it by default on macOS and Linux.
 [AI-DLC's README](https://github.com/awslabs/aidlc-workflows) says how to install it. Reading and answering work without it.
 
 1. Install the app:
@@ -124,9 +124,9 @@ two record the scope and the model preset you pick, and two set AI-DLC up
 (a dry run when you ask to see what would be written, then that plan applied when you press install).
 The backend itself starts no other program. During set-up, `aidlc` in turn runs `git` in the project.
 In the dry run and again in the install it runs `git check-ignore`,
-to warn you when the project's own ignore rules would hide AI-DLC records that are meant to be committed.
-In some cases a further query follows: `git rev-parse` when it has such a warning to show,
-and `git ls-files` when set-up removes files that an earlier set-up left. The other five commands run no git.
+to warn you when the project's own ignore rules would hide AI-DLC records that are meant to be committed;
+`git rev-parse` follows when a rule matches one of those records. The other five commands run no git.
+What `aidlc` runs is up to AI-DLC: this is what its release 2.11.3 was seen to run when started the way this app starts it.
 
 Kiro Crew runs no code of a third-party app until you trust the app.
 An app that is not trusted is refused with `app_execution_denied` in place of a working install.
