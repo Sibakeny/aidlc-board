@@ -13,7 +13,9 @@ next, is in [docs/spec.md](docs/spec.md).
 - Saving rewrites that question's `[Answer]:` line and nothing else.
 - The page shows how far the project's AI-DLC work has come: the stages this
   work runs, the ones its plan leaves out, how many are done, and the stage it
-  is on now (or waits for approval on). With several pieces of work, pick one.
+  is on now (or waits for approval on). A row of steps, phase by phase, marks
+  where the work stands and names the stage that comes next; the full list of
+  stages is under it. With several pieces of work, pick one.
 - Read what AI-DLC wrote for each stage: the documents of a piece of work are
   listed by phase, unit and stage under their titles, and the one you pick is
   drawn as formatted text. Reviews are listed with them; question files and

@@ -430,7 +430,8 @@
         "status": "Running",
         "updated": "2026-12-02T03:04:05Z"
       },
-      "unit": null
+      "unit": null,
+      "walk": null
     },
     {
       "space": "default",
@@ -672,7 +673,8 @@
         "status": "Completed",
         "updated": "2026-12-02T03:04:05Z"
       },
-      "unit": null
+      "unit": null,
+      "walk": null
     }
   ],
   "approvals": {

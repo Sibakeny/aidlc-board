@@ -71,6 +71,11 @@ export interface Progress {
   current: { phase: string; stage: string; next: string; status: string; updated: string }
   /** The unit of work Construction is on, when the work is split into units. */
   unit: { name: string; stage: string; state: string } | null
+  /**
+   * The stages Construction takes one unit at a time through, while the work is in them; null otherwise.
+   * The file's current and next stage then stay on the first of them: `stage` is the one the unit in work is on, '' when the file does not say.
+   */
+  walk: { stages: string[]; stage: string } | null
 }
 
 /** One `.md` file under a phase folder of a piece of work. See `documents` in backend/records.py. */

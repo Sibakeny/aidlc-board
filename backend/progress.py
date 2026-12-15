@@ -32,6 +32,14 @@ The count is the one `aidlc`'s own status gives ("Completion: 4/18 stages"):
 the stages after Initialization that are done, or that the plan runs and
 nobody skipped. Initialization is setup, done when the work was created, and
 stays out of the count.
+
+Construction may take one unit of work at a time through its per-unit stages
+(`Construction Iteration: unit-major`, AI-DLC's default for work split into
+units). While it does, AI-DLC keeps `Current Stage` on the first of those
+stages and `Next Stage` on the one after it, and leaves the boxes of the
+later ones open, whichever of them a unit is on; where the work is, is then
+in `Active Unit` and `Unit Stage`, which are gone between a unit's steps.
+`walk` says so, so that the page does not read those lines as the place.
 """
 from __future__ import annotations
 
@@ -41,6 +49,13 @@ BOXES = {" ": "pending", "-": "in-progress", "?": "awaiting-approval", "R": "rev
 PLANS = {"EXECUTE": "execute", "SKIP": "skip"}
 PHASE_STATUSES = ("pending", "active", "verified", "skipped")
 SETUP_PHASE = "initialization"
+# The stages AI-DLC runs once for each unit of work (`for_each: unit-of-work` in its stage graph, 2.11.4).
+BY_UNIT_PHASE = "construction"
+BY_UNIT_STAGES = ("functional-design", "nfr-requirements", "nfr-design", "infrastructure-design", "code-generation")
+# The stage that makes the units: without its work done there are none to take one at a time.
+UNITS_STAGE = "units-generation"
+# What `Status` says once the work is over: nothing of it is in hand then.
+OVER = ("Completed", "Archived")
 
 MAX_STAGES = 200
 MAX_PHASES = 20
@@ -80,7 +95,32 @@ def read(text: str) -> dict:
         },
         # The unit of work Construction is on, when the work is split into units.
         "unit": {"name": unit, "stage": _cut(run.get("Unit Stage")), "state": _cut(run.get("Unit State"))} if unit else None,
+        "walk": None if _cut(now.get("Status")) in OVER else _walk(run, stages, _cut(now.get("Current Stage"))),
     }
+
+
+def _walk(run: dict[str, str], stages: list[dict], current: str) -> dict | None:
+    """The stages Construction takes one unit at a time through, while the work is in them, and the one the unit in work is on ('' when the file does not say).
+
+    None when the work is not in them, or is not run that way. Work whose units are owned by a team keeps its
+    boxes another way, which is not read here. Without units made (the stage that makes them is not done) AI-DLC
+    runs these stages one after the other, as any stage. One of them that is done is not gone through again: when
+    the work comes back to a later one, the done ones stay done.
+    """
+    if _cut(run.get("Construction Iteration")) != "unit-major" or _cut(run.get("Unit Ownership")) == "team":
+        return None
+    if not any(stage["name"] == UNITS_STAGE and stage["state"] == "completed" for stage in stages):
+        return None
+    block = [
+        stage["name"]
+        for stage in stages
+        if stage["phase"] == BY_UNIT_PHASE and stage["name"] in BY_UNIT_STAGES and stage["plan"] == "execute" and stage["state"] not in ("skipped", "completed")
+    ]
+    if current not in block:
+        return None
+    # AI-DLC writes the stage as it names it in the list (`code-generation`); words in another case or with spaces are read the same, to be safe.
+    on = "-".join(_cut(run.get("Unit Stage")).lower().split()) if _cut(run.get("Active Unit")) else ""
+    return {"stages": block, "stage": on if on in block else ""}
 
 
 def _sections(text: str) -> dict[str, list[str]]:
