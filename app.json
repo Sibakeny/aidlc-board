@@ -2,10 +2,15 @@
   "name": "aidlc-board",
   "version": "0.1.0",
   "displayName": "AI-DLC Board",
-  "description": "See what AI-DLC needs from you and what comes next, and answer on one page: its questions and its approvals. Follow the stages, documents and chats of the work, choose the settings, and start from what you want to build. The page is in Japanese.",
+  "description": "A Japanese-language page for AI-DLC work: see what AI-DLC needs from you and what comes next, and answer its questions and approvals in one place. Follow the stages, documents and chats of the work, choose the settings, and start from what you want to build.",
   "author": "Sibakeny",
   "license": "MIT",
   "minKiroCrewVersion": "0.15.0",
+  "dependencies": {
+    "optionalCommands": [
+      "aidlc"
+    ]
+  },
   "iconPath": "assets/icon.png",
   "heroImage": "assets/hero-light.svg",
   "heroImageDark": "assets/hero-dark.svg",
@@ -53,7 +58,7 @@
       "highlights": [
         "ページのいちばん上で、次にすることを 1 行で言います。だれの番か、いま何をするか。",
         "AI-DLC の質問ファイルにカードで答えます。選んで、補足を書いて、保存。書きかえるのはその質問の答えの行だけです。",
-        "段階の文書を読んだその場で、承認するか直しを頼みます。文面は画面が書き、送るを押すと、あなたの言葉としてあなたのチャットに届きます。",
+        "段階の文書を読んだその場で、承認するか直しを頼みます。文面は画面が書き、「チャットへ送る」を押すと、あなたの言葉としてチャットに届きます。",
         "作業の進みぐあいを段階ごとに追えます。済み、進行中、あなた待ち、これから。",
         "プロジェクトに AI-DLC を導入し、スコープとモデルの決まりを選び、1 つの文から新しい作業を始めます。",
         "アプリ自身が読むプロジェクトのファイルは、aidlc/ フォルダの中だけです。導入と設定を書くのは aidlc ツールで、あなたが導入や保存を押したときだけです。アプリが自分で承認することはありません。"

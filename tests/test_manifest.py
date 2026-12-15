@@ -265,12 +265,38 @@ class StoreListingTest(unittest.TestCase):
         self.assertEqual(MANIFEST["license"], "MIT")
         self.assertTrue((ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License"))
 
+    def test_the_tool_the_page_can_do_without_is_named_as_one(self):
+        # Kiro Crew looks for these when the app is installed and says which are missing; a miss does not stop the install.
+        # `aidlc` is not under `commands`: the page reads and answers without it.
+        self.assertEqual(MANIFEST["dependencies"], {"optionalCommands": ["aidlc"]})
+        tool = (ROOT / "backend" / "aidlc_cli.py").read_text(encoding="utf-8")
+        self.assertIn('shutil.which("aidlc")', tool)
+        # The README names the two places the backend looks in.
+        self.assertIn('USUAL_PLACES = ("~/.local/bin/aidlc",)', tool)
+        self.assertIn("on the `PATH`, or at `~/.local/bin/aidlc`", (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_the_store_card_says_the_page_is_in_japanese(self):
+        # The card shows the first sentence only, cut at 200 characters.
+        first = MANIFEST["description"].split(". ")[0] + "."
+        self.assertLessEqual(len(first), 200)
+        self.assertIn("Japanese", first)
+
     def test_the_oldest_kiro_crew_it_runs_on_is_a_release(self):
         self.assertRegex(MANIFEST["minKiroCrewVersion"], r"^\d+\.\d+\.\d+$")
 
     def test_the_readme_says_the_app_runs_code_and_what_trust_it_needs(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(MANIFEST["backend"]["entryPoint"], readme)
+        # The tool the backend starts runs git itself while it sets a project up: the README says so, not "no git".
+        self.assertIn("`aidlc` in turn runs `git` in the project", readme)
+        for query in ("`git check-ignore`", "`git rev-parse`"):
+            with self.subTest(query=query):
+                self.assertIn(query, readme)
+        self.assertNotIn("no test, no server and no git", readme)
+        # Every command the backend can start asks for JSON; the README leans on that (aidlc runs less git then).
+        tool = (ROOT / "backend" / "aidlc_cli.py").read_text(encoding="utf-8")
+        self.assertIn('PLAN = (("config", "--harness"), ("--dry-run", "--yes", "--json"))', tool)
+        self.assertIn('INSTALL = (("config", "--harness"), ("--plan-token",), ("--yes", "--json"))', tool)
         for said in ("app_execution_denied", "agent.apps_allow_third_party", "Trusting this one app is enough"):
             with self.subTest(said=said):
                 self.assertIn(said, readme)
