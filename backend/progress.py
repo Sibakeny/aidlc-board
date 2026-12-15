@@ -63,11 +63,12 @@ MAX_TITLE_LENGTH = 300
 MAX_WORD_LENGTH = 100
 
 _LINE_END = re.compile(r"\r\n|\n|\r")
-_SECTION = re.compile(r"## +(.*?)\s*")
-_PHASE = re.compile(r"### +(.*?)\s+PHASE\s*")
 _STAGE = re.compile(r"- \[([ xSR?-])\] (\S+)\s*—\s*(.*)")
-_FIELD = re.compile(r"- \*\*(.+?)\*\*:[ \t]*(.*?)\s*")
 _PLAN = re.compile(r"(EXECUTE|SKIP)\b")
+# Headings and fields are read with the functions at the end of this file, not
+# with patterns: a pattern that may give up blanks to what follows them (such
+# as `(.*?)\s*`) tries a long run of blanks again from every place in it, and
+# a state file with one very long line would keep the backend busy for hours.
 
 
 def read(text: str) -> dict:
@@ -139,11 +140,11 @@ def _sections(text: str) -> dict[str, list[str]]:
     sections: dict[str, list[str]] = {}
     lines: list[str] | None = None
     for line in _LINE_END.split(text):
-        heading = _SECTION.fullmatch(line)
-        if heading:
-            lines = [] if heading[1] not in sections else None
+        heading = _heading(line)
+        if heading is not None:
+            lines = [] if heading not in sections else None
             if lines is not None:
-                sections[heading[1]] = lines
+                sections[heading] = lines
         elif lines is not None:
             lines.append(line)
     return sections
@@ -153,9 +154,9 @@ def _fields(lines: list[str]) -> dict[str, str]:
     """The `- **Name**: value` lines of a section. The first line of a name is the one that counts."""
     fields: dict[str, str] = {}
     for line in lines:
-        field = _FIELD.fullmatch(line)
+        field = _field(line)
         if field:
-            fields.setdefault(field[1], field[2])
+            fields.setdefault(*field)
     return fields
 
 
@@ -172,9 +173,9 @@ def _stages(lines: list[str]) -> list[dict]:
     stages: dict[str, dict] = {}
     phase = ""
     for line in lines:
-        heading = _PHASE.fullmatch(line)
-        if heading:
-            phase = _cut(heading[1]).lower()
+        heading = _phase(line)
+        if heading is not None:
+            phase = _cut(heading).lower()
             continue
         stage = _STAGE.fullmatch(line)
         if stage and len(stages) < MAX_STAGES and _cut(stage[2]) not in stages:
@@ -192,3 +193,37 @@ def _counted(stage: dict) -> bool:
 
 def _cut(value: str | None, length: int = MAX_WORD_LENGTH) -> str:
     return (value or "")[:length]
+
+
+def _heading(line: str) -> str | None:
+    """The words of a `## ` line, without the blanks around them; None for any other line."""
+    if not line.startswith("## "):
+        return None
+    return line[2:].lstrip(" ").rstrip()
+
+
+def _phase(line: str) -> str | None:
+    """The name in a `### <NAME> PHASE` line; None for any other line.
+
+    Spaces come after the marks, and a blank before the word `PHASE`; only
+    blanks may follow it. The name has no blank at either end.
+    """
+    body = line.rstrip()
+    if not line.startswith("### ") or not body.endswith("PHASE"):
+        return None
+    between = body[3:-5]  # after the marks, before the word
+    rest = between.lstrip(" ")
+    if not rest:
+        return "" if len(between) >= 2 else None  # one space to follow the marks, one blank to stand before the word
+    name = rest.rstrip()
+    return name if name != rest else None  # the word stands apart from the name
+
+
+def _field(line: str) -> tuple[str, str] | None:
+    """The name and the value of a `- **Name**: value` line; None for any other line. The name ends at the first `**:` after its first character."""
+    if not line.startswith("- **"):
+        return None
+    end = line.find("**:", 5)
+    if end < 0:
+        return None
+    return line[4:end], line[end + 3:].lstrip(" \t").rstrip()

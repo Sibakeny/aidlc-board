@@ -1,5 +1,6 @@
 """S1: read an AI-DLC question file, and write back without disturbing it."""
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -468,6 +469,103 @@ class ChooseTest(unittest.TestCase):
         data = only(QUESTION.format(" A")).to_dict()
         self.assertEqual((data["lettered"], data["multiple"], data["selected"]), (True, False, ("A",)))
         self.assertFalse(only(SUMMARY.format("")).to_dict()["lettered"])
+
+
+class LineReadingTest(unittest.TestCase):
+    """Headings and option lines, line by line: what each kind of line is read as, at its edges."""
+
+    def test_a_section_heading_is_what_follows_the_marks_and_one_space(self):
+        for line, heading in (
+            ("## Q1. 題\n", "Q1. 題"),
+            ("## Q1. 題  \t\r\n", "Q1. 題"),
+            ("## Q1. 題", "Q1. 題"),  # the last line of a file may have no end
+            ("##  二つ目の空白は題のうち\n", " 二つ目の空白は題のうち"),
+            ("##  \n", " "),  # a line of blanks is a heading of one blank
+            ("## \t\n", "\t"),
+            ("## \n", None),
+            ("## ", None),
+            ("##\n", None),
+            ("##題\n", None),
+            ("### 題\n", None),
+            (" ## 題\n", None),
+            ("# 題\n", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(questions._section(line), heading)
+
+    def test_a_lettered_option_is_a_capital_letter_a_dot_a_space_and_words(self):
+        for line, option in (
+            ("A. はい\n", ("A", "はい")),
+            ("X. Other (please specify)  \r\n", ("X", "Other (please specify)")),
+            ("Z. z", ("Z", "z")),
+            ("A.  二つ目の空白は文のうち\n", ("A", " 二つ目の空白は文のうち")),
+            ("A. \n", None),
+            ("A.\n", None),
+            ("A.はい\n", None),
+            ("a. はい\n", None),
+            ("Ａ. 全角\n", None),
+            ("É. はい\n", None),
+            ("1. はい\n", None),
+            (" A. はい\n", None),
+            ("AB. はい\n", None),
+            ("", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(questions._letter_option(line), option)
+
+    def test_a_dash_option_is_a_dash_a_space_and_words(self):
+        for line, words in (
+            ("- Looks correct\n", "Looks correct"),
+            ("- Request changes \t\n", "Request changes"),
+            ("- 最後の行", "最後の行"),
+            ("- \n", None),
+            ("-\n", None),
+            ("-Looks correct\n", None),
+            ("  - 字下げ\n", None),
+            ("* 星\n", None),
+        ):
+            with self.subTest(line):
+                self.assertEqual(questions._dash_option(line), words)
+
+
+class LongLinesTest(unittest.TestCase):
+    """The time to read a question file grows with its length, whatever is in it: one long line, or very many short ones, do not keep the backend busy.
+
+    Each of these files took more than five seconds, and far longer when
+    made longer, before headings and options were read without patterns
+    and without looking at every other heading for each one.
+    """
+
+    LIMIT = 2.0  # seconds
+
+    def quick(self, text):
+        begun = time.perf_counter()
+        items = questions.parse(text)
+        self.assertLess(time.perf_counter() - begun, self.LIMIT)
+        return items
+
+    def test_a_heading_of_blanks(self):
+        blanks = " " * 30_000
+        (item,) = self.quick("## Q1. 題" + blanks + "x" + blanks + "\n\nA. はい\nB. いいえ\n\n[Answer]: A\n")
+        self.assertEqual((item.id, item.title, item.selected), ("Q1", "題" + blanks + "x", ("A",)))
+
+    def test_an_option_of_blanks(self):
+        blanks = " " * 30_000
+        (item,) = self.quick("## Q1. 題\n\nA. はい" + blanks + "x" + blanks + "\nB. いいえ\n\n[Answer]: B\n")
+        self.assertEqual(([option.key for option in item.options], item.options[0].text, item.selected), (["A", "B"], "はい" + blanks + "x", ("B",)))
+        (item,) = self.quick("## 確認\n\n- はい" + blanks + "x" + blanks + "\n- いいえ\n\n[Answer]: いいえ\n")
+        self.assertEqual(([len(option.text) for option in item.options], item.selected), ([len("はい") + 30_001, 3], ("いいえ",)))
+
+    def test_very_many_headings(self):
+        self.assertEqual(self.quick("## 見出しだけ\n" * 40_000), [])
+        items = self.quick("## Q1. 題\n[Answer]: A\n# 上の見出し\n" * 20_000)
+        self.assertEqual((len(items), items[0].id, items[-1].id), (20_000, "Q1", "Q1-20000"))
+
+    def test_very_many_lettered_lines_in_one_question(self):
+        (item,) = self.quick("## Q1. 題\n\n" + "A. はい\n" * 30_000 + "\n[Answer]: A\n")
+        self.assertEqual(([option.key for option in item.options], item.selected), (["A"], ("A",)))
+        (item,) = self.quick("## Q1. 題\n\n" + "A. はい\n" * 30_000 + "B. いいえ\n\n[Answer]: B\n")
+        self.assertEqual(([option.key for option in item.options], item.selected), (["A", "B"], ("B",)))
 
 
 if __name__ == "__main__":
