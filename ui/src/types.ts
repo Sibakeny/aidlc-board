@@ -149,6 +149,8 @@ export interface AskedApproval {
   asked: string
   /** How many other questions wait on the same reply. */
   more: number
+  /** AI-DLC's summary of the stage's answers, as Markdown, when it asks whether they look correct and the question file holds it; else ''. */
+  summary: string
 }
 
 /** Every question of the stage's question file has its answer, and AI-DLC has yet to be told so. */

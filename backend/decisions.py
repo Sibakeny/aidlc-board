@@ -24,12 +24,15 @@ AI-DLC agree on what is open:
                     answered since. One reply answers all of them.
     answer_way      `latestRecordedAnswerMode`: the person's last answer to
                     "How would you like to answer the questions?".
-    confirmed       whether the answers of the stage were confirmed
-                    ("Looks correct") since the stage began.
+    heard           whether AI-DLC took up the answers of the stage since the
+                    stage began: it logged an answer to one of its
+                    questions, or asked whether its summary is right.
 
-What AI-DLC reads and this does not: a row both of two files hold is read
-twice here; a question of a stage further on in a unit is not looked for; and
-whether anybody is there to answer (an unattended run) is not asked. Rows in
+What AI-DLC reads and this does not: a question of a stage further on in a
+unit is not looked for; whether anybody is there to answer (an unattended
+run) is not asked; and the log a checkout keeps for itself while it works
+on a team's unit (`<record>/.aidlc-engine/audit/`) is not read. The caller
+may hand over only the end of a long file. Rows in
 a shape not read here are no question, and nothing is guessed.
 
 Nothing is answered here. The answer is the person's own message in their
@@ -42,6 +45,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 ASKED = "DECISION_RECORDED"
+ANSWERED = "QUESTION_ANSWERED"
 # The rows that answer whichever question is open.
 CLOSING = frozenset({"QUESTION_ANSWERED", "SUMMARY_CONFIRMATION_RECORDED", "VERIFICATION_COMMAND_RECORDED", "CONSTRUCTION_POLICY_RECORDED", "PLAN_APPROVAL_RECORDED"})
 # A gate row answers only the question of its own checkpoint: the checkpoint names a gate row may carry, and the field both rows must agree on.
@@ -102,10 +106,17 @@ class Row:
 
 
 def rows(files: Iterable[str]) -> list[Row]:
-    """The rows of the log's files, oldest first: by the time each names, then by file, then by place in the file."""
+    """The rows of the log's files, oldest first: by the time each names, then by file, then by place in the file.
+
+    A row that a copy of a file repeats is read once (`_copied`).
+    """
+    texts = [text.replace("\r\n", "\n").split("\n---\n") for text in files]
+    copied = _copied(texts)
     found: list[tuple[str, int, int, Row]] = []
-    for index, text in enumerate(files):
-        for place, block in enumerate(text.replace("\r\n", "\n").split("\n---\n")):
+    for index, blocks in enumerate(texts):
+        for place, block in enumerate(blocks):
+            if place in copied[index]:
+                continue
             fields = _fields(block)
             event = fields.get("Event")
             if event and len(found) < MAX_ROWS:
@@ -113,6 +124,42 @@ def rows(files: Iterable[str]) -> list[Row]:
                 found.append((time, index, place, Row(event, time, fields)))
     found.sort(key=lambda entry: entry[:3])
     return [entry[3] for entry in found]
+
+
+def _copied(files: list[list[str]]) -> list[set[int]]:
+    """The places, in each file, of the rows that a copy of the file repeats, after AI-DLC's `copiedAuditBlocks`.
+
+    A sync tool or a person may leave a copy of a log file beside it. A copy
+    starts as its source starts, so only files whose first block (with a
+    time) is the same are compared: a row two machines happen to write alike
+    is no copy. Among such files, a row with a time that two or more hold is
+    read once, from the file with the most rows (the first of them when they
+    hold as many). A row repeated inside one file stays. AI-DLC also puts the
+    machine's own file and files with a log file's name first; this reader is
+    given no names, and which copy a row is read from changes only its place
+    among rows of the same time.
+    """
+    skip: list[set[int]] = [set() for _ in files]
+    groups: dict[str, list[int]] = {}
+    for index, blocks in enumerate(files):
+        if "Timestamp" in _fields(blocks[0]):
+            groups.setdefault(blocks[0], []).append(index)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        timed = {member: [block if "Timestamp" in _fields(block) else None for block in files[member]] for member in members}
+        ranked = sorted(members, key=lambda member: (-sum(block is not None for block in timed[member]), member))
+        rank = {member: position for position, member in enumerate(ranked)}
+        holders: dict[str, set[int]] = {}
+        for member in members:
+            for block in timed[member]:
+                if block is not None:
+                    holders.setdefault(block, set()).add(member)
+        for member in members:
+            for place, block in enumerate(timed[member]):
+                if block is not None and any(rank[other] < rank[member] for other in holders[block]):
+                    skip[member].add(place)
+    return skip
 
 
 def open_question(log: list[Row], stage: str, revising: bool = False) -> dict | None:
@@ -164,23 +211,44 @@ def answer_way(log: list[Row]) -> str | None:
         key = (row.stage, row.get("Unit") or "")
         before = open_at.get(key)
         after = row if row.event == ASKED else (None if _answers(before, row) else before)
-        if before is not None and after is None and row.event == "QUESTION_ANSWERED" and is_way_question(before):
+        if before is not None and after is None and row.event == ANSWERED and is_way_question(before):
             latest = way_of(row.get("Details")) or latest
         open_at[key] = after
     return latest
 
 
-def confirmed(log: list[Row], stage: str) -> bool:
-    """Whether the stage's answers were confirmed as they are ("Looks correct") since the stage last began."""
-    said = None
-    for row in log:
-        if row.stage != stage or _alone(row):
+def heard(log: list[Row], stage: str, unit: str = "") -> bool:
+    """Whether AI-DLC took up the stage's answers since the stage last began, so that nobody has to tell it they are written.
+
+    It did once it logged an answer to a question of the stage (it logs the
+    answers it read from the question file, and each answer given in the
+    chat), asked whether its summary of the answers is right, or logged the
+    reply to that. An answer to "how would you like to answer" is no answer
+    to a question of the stage. With `unit`, a row that names another unit
+    is not of this one's run of the stage.
+    """
+    relevant = [row for row in log if row.event in PAIRING or row.event == STARTED]
+    start = next(
+        (index for index in range(len(relevant) - 1, -1, -1) if relevant[index].event == STARTED and relevant[index].stage == stage and not _alone(relevant[index])),
+        None,
+    )
+    if start is None:
+        return False
+    menu: list[Row] = []
+    for row in relevant[start + 1:]:
+        if row.stage != stage or (unit and (row.get("Unit") or unit) != unit):
             continue
-        if row.event == STARTED:
-            said = None
+        if row.event == ASKED:
+            if question_type(row) == SUMMARY:
+                return True
+            menu.append(row)
         elif row.event == CONFIRMED:
-            said = (row.get("Details") or "").strip().casefold()
-    return said is not None and said.startswith("looks correct")
+            return True
+        elif _answers(menu[-1] if menu else None, row):
+            if row.event == ANSWERED and (any(not is_way_question(asked) for asked in menu) or (not menu and way_of(row.get("Details")) is None)):
+                return True
+            menu = []
+    return False
 
 
 def question_type(asked: Row) -> str:

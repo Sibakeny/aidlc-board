@@ -16,6 +16,8 @@ interface Props {
   options: Reply[]
   /** What comes before the answers on their row, such as a way to read first. */
   before?: ReactNode
+  /** None of the answers is made to stand out: what comes before them is the thing to do first. */
+  quiet?: boolean
   /** What is said once the message is in the chat. */
   sent: string
   /** An answer went to this chat, or may have: the page shows the chat. */
@@ -32,7 +34,7 @@ function target(found: Chat[], current: string | null, begun: string | null): st
  * The answers to something that waits, and the sending of one: the message is written here,
  * read by the person, and sent to one of their chats on the project as their own message.
  */
-export function ReplyBox({ project, chats, send, name, options, before, sent, onAnswered }: Props) {
+export function ReplyBox({ project, chats, send, name, options, before, quiet = false, sent, onAnswered }: Props) {
   // The answer being written, when one is.
   const [reply, setReply] = useState<Reply | null>(null)
   const [message, setMessage] = useState('')
@@ -123,7 +125,7 @@ export function ReplyBox({ project, chats, send, name, options, before, sent, on
         {before}
         {able
           ? options.map((one, index) => (
-              <Btn key={one.label} primary={index === 0} aria-pressed={reply?.label === one.label} onClick={() => void begin(one)}>
+              <Btn key={one.label} primary={index === 0 && !quiet} aria-pressed={reply?.label === one.label} onClick={() => void begin(one)}>
                 {one.label}
               </Btn>
             ))

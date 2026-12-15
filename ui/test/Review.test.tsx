@@ -20,8 +20,8 @@ const PROJECT = '/work/demo'
 const WORK = { space: DOCUMENTS.space, intent: DOCUMENTS.intent }
 const GATE = APPROVALS.approvals[0] as GateApproval
 const REQUIREMENTS = DOCUMENT.path
-const APPROVE = '「requirements-analysis」を承認します（Approve）。'
-const CHANGE = '「requirements-analysis」に直しをお願いします（Request Changes）。'
+const APPROVE = '「要件の整理（requirements-analysis）」を承認します（Approve）。'
+const CHANGE = '「要件の整理（requirements-analysis）」に直しをお願いします（Request Changes）。'
 
 function refusal(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
@@ -207,6 +207,71 @@ describe('reviewing a document on the page', () => {
   })
 })
 
+describe('the documents of a stage asked for from elsewhere on the page', () => {
+  /** The view, and a way to ask it for a stage's documents as a card does. */
+  function asking(lists: DocumentList[] = [DOCUMENTS]) {
+    // Without a work named, the backend lists the work in hand: the first of `lists`.
+    const documents = vi.fn(async (_project: string, work?: { space: string; intent: string }) => (work ? (lists.find((list) => list.intent === work.intent) ?? lists[0]) : lists[0]))
+    const document = vi.fn(async (_project: string, path: string) => (path === REQUIREMENTS ? DOCUMENT : textOf([...DOCUMENTS.documents, ...OLDER_DOCUMENTS.documents].find((one) => one.path === path) as DocumentFile)))
+    const board = { documents, document } as unknown as Board
+    const review: Review = { work: WORK, gates: [GATE], chats: null, send: undefined, onAnswered: vi.fn() }
+    const drawn = render(<DocumentsView project={PROJECT} board={board} review={review} show={null} />)
+    const show = (stage: string, unit = '') => drawn.rerender(<DocumentsView project={PROJECT} board={board} review={review} show={{ stage, unit }} />)
+    return { documents, document, show, ...drawn }
+  }
+  const current = () => [...screen.getByRole('navigation', { name: '文書の一覧' }).querySelectorAll('button')].filter((one) => one.getAttribute('aria-current') === 'true').map(sub)
+
+  it('opens the first document of that stage, after reading the list again', async () => {
+    const { documents, show } = asking()
+    await nav()
+    expect(current()).toEqual([]) // nothing is opened until asked
+    show('requirements-analysis')
+    await waitFor(() => expect(current()).toEqual(['requirements.md']))
+    expect(documents.mock.calls).toEqual([[PROJECT, undefined], [PROJECT, undefined]])
+    await box() // the answers are right under what was opened
+  })
+
+  it('opens the document of the unit asked for, and the first unit\'s when none is named', async () => {
+    const { show, document } = asking()
+    await nav()
+    show('functional-design', 'u2-admin')
+    await waitFor(() => expect(document.mock.calls.map(([, path]) => path)).toEqual([called('functional-spec').path.replace('u1-booking', 'u2-admin')]))
+    show('functional-design')
+    await waitFor(() => expect(document.mock.calls.map(([, path]) => path).at(-1)).toBe(called('functional-spec').path))
+  })
+
+  it('opens it again when asked again, after the person looked at another document', async () => {
+    const { show } = asking()
+    await nav()
+    show('requirements-analysis')
+    await waitFor(() => expect(current()).toEqual(['requirements.md']))
+    fireEvent.click(row('constraint-register.md'))
+    await waitFor(() => expect(current()).toEqual(['constraint-register.md']))
+    show('requirements-analysis')
+    await waitFor(() => expect(current()).toEqual(['requirements.md']))
+  })
+
+  it('leaves what is open when the stage has no document yet', async () => {
+    const { show, documents } = asking()
+    await nav()
+    fireEvent.click(row('constraint-register.md'))
+    await waitFor(() => expect(current()).toEqual(['constraint-register.md']))
+    show('user-stories')
+    await waitFor(() => expect(documents).toHaveBeenCalledTimes(2))
+    expect(current()).toEqual(['constraint-register.md'])
+  })
+
+  it('goes back to the work in hand when another piece of work is shown', async () => {
+    const old = { ...OLDER_DOCUMENTS.documents[0], kind: 'document' as const, name: 'functional-spec', path: OLDER_DOCUMENTS.documents[0].path.replace('functional-design-questions.md', 'functional-spec.md') }
+    const { show } = asking([DOCUMENTS, { ...OLDER_DOCUMENTS, documents: [old] }])
+    await nav()
+    fireEvent.change(screen.getByRole('combobox', { name: '文書を見る作業' }), { target: { value: `${OLDER_DOCUMENTS.space}/${OLDER_DOCUMENTS.intent}` } })
+    await waitFor(() => expect(rowsOf('requirements.md')).toHaveLength(0))
+    show('requirements-analysis')
+    await waitFor(() => expect(current()).toEqual(['requirements.md']))
+  })
+})
+
 describe('the documents when the work may have moved on', () => {
   it('are read again, and the open document with them', async () => {
     const { documents, document, again } = view()
@@ -304,6 +369,15 @@ describe('what waits, on the page', () => {
     await waitFor(() => expect(sends).toEqual([['chat-1', APPROVE]]))
     expect(post).not.toHaveBeenCalled() // the answer goes to the person's chat, never to the app's backend
     await waitFor(() => expect(tab('対話').getAttribute('aria-selected')).toBe('true')) // where the answer went
+  })
+
+  it('opens the waiting stage\'s document from its card, with the answers under it', async () => {
+    page(APPROVALS)
+    const found = await screen.findByRole('article', { name: '「要件の整理」の承認' })
+    fireEvent.click(within(found).getByRole('button', { name: '文書を読む' }))
+    expect(tab('文書').getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(row('requirements.md').getAttribute('aria-current')).toBe('true'))
+    expect(within(await box()).getAllByRole('button').map((button) => button.textContent)).toEqual(['承認する', '直しを頼む'])
   })
 
   it('opens the file of the answers when asked to see them', async () => {

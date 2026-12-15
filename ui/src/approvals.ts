@@ -46,6 +46,12 @@ const REQUEST_CHANGES = 'Request changes'
 
 const same = (one: string, other: string) => one.trim().replace(/’/g, "'").toLowerCase() === other.toLowerCase()
 
+/** A stage in a message: the page's name for it with AI-DLC's own beside it, so that the person and AI-DLC both know which it is. */
+function staged(stage: string, unit = ''): string {
+  const known = stageName(stage)
+  return `「${known === stage ? stage : `${known}（${stage}）`}」${unit ? `（ユニット ${unit}）` : ''}`
+}
+
 /** What tells one thing that waits from another on the page. */
 export function approvalId(approval: Approval): string {
   switch (approval.kind) {
@@ -90,14 +96,14 @@ function asked(approval: AskedApproval, way: Way | null): Reply[] {
     return [...known, ...others.map((choice) => ({ label: choice, words: `質問への答え方: ${choice}`, wordsNeeded: false }))]
   }
   if (approval.type === 'summary-confirmation') {
-    const what = `「${approval.stage}」${approval.unit ? `（ユニット ${approval.unit}）` : ''}の答えのまとめ`
+    const what = `${staged(approval.stage, approval.unit)}の答えのまとめ`
     return approval.choices.map((choice) => {
       if (same(choice, LOOKS_CORRECT)) return { label: 'この答えで作る', words: `${what}: ${LOOKS_CORRECT}（この内容で作ってください）。`, wordsNeeded: false }
       if (same(choice, REQUEST_CHANGES)) return { label: '答えを直してもらう', words: `${what}: ${REQUEST_CHANGES}（直してほしいところ）:\n\n`, wordsNeeded: true }
       return { label: choice, words: `${what}: ${choice}`, wordsNeeded: false }
     })
   }
-  const what = approval.question.trim() ? `「${named(approval.question)}」への答え` : `「${approval.stage}」の問いへの答え`
+  const what = approval.question.trim() ? `「${named(approval.question)}」への答え` : `${staged(approval.stage)}の問いへの答え`
   const own: Reply = { label: '自分の言葉で答える', words: `${what}:\n\n`, wordsNeeded: true, hint: '答えを、文に書き足してください。' }
   // Letters say nothing without the question file's words: the answers are written there, and AI-DLC is told to read them.
   if (byLetter(approval.choices)) return [{ label: '「質問」に書いた答えを使ってもらう', words: told(way), wordsNeeded: false }, own]
@@ -112,7 +118,7 @@ function asked(approval: AskedApproval, way: Way | null): Reply[] {
 export function replies(approval: Approval, way: Way | null = null): Reply[] {
   switch (approval.kind) {
     case 'gate': {
-      const what = `「${approval.stage}」${approval.unit ? `（ユニット ${approval.unit}）` : ''}`
+      const what = staged(approval.stage, approval.unit)
       return [
         { label: '承認する', words: `${what}を承認します（Approve）。`, wordsNeeded: false },
         { label: '直しを頼む', words: `${what}に直しをお願いします（Request Changes）。\n\n`, wordsNeeded: true },

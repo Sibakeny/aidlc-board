@@ -46,7 +46,7 @@ MAX_NAME_LENGTH = 100
 CHAT_ASKS = frozenset({
     "scope-confirm", "compose-offer", "intent-pick", "unit-paused", "new-work-routing", "project-type",
     "construction-staffing", "repo-scope", "units-repos", "unit-plan-change", "guard-recovery", "unit-claim",
-    "legacy-plan-approval-recovery", "team-handover",
+    "legacy-plan-approval-recovery", "team-handover", "ai-dlc-update",
 })
 
 _ASK_ID = re.compile(r"[a-f0-9]{32}")

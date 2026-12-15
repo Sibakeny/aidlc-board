@@ -65,7 +65,7 @@ export function StartPanel({ project, chats, scope = null, onBegun }: Props) {
         </Btn>
         <span className="ab-muted">
           このプロジェクトの新しいチャットに送ります。{plan ? `「スコープは ${plan}」と、` : ''}「質問には、質問ファイルに書いて答える」と添えます。質問には、この画面の「質問」で答えます。
-          {plan ? '' : 'スコープを決めていないので、AI-DLC が進め方を提案して、チャットで聞きます。'}
+          {plan ? '' : 'スコープは添えません。AI-DLC が進め方を提案して、チャットで聞きます。'}
         </span>
       </div>
       {problem ? (

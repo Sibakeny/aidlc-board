@@ -1,4 +1,4 @@
-import { Badge, Btn } from '@kirocrew/app-sdk/ui'
+import { Badge, Btn, MarkdownRenderer } from '@kirocrew/app-sdk/ui'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { failure, type Board } from './api'
 import { approvalId, approvalTitle, byLetter, replies } from './approvals'
@@ -16,8 +16,8 @@ interface Props {
   send: Send | undefined
   /** Changes each time the work may have moved on: what waits is read again then. */
   again: number
-  /** The person wants to read the documents. */
-  onDocuments: () => void
+  /** The person wants to read the documents: those of this stage, when one is named. */
+  onDocuments: (of?: { stage: string; unit: string }) => void
   /** The person wants to see the questions: those of this file, when one is named. */
   onQuestions?: (path?: string) => void
   /** The person wants to see the chat. */
@@ -37,14 +37,30 @@ const SENT: Record<Approval['kind'], string> = {
   chat: '',
 }
 
+/** What is said once the way to answer went to the chat: the next thing is not in the chat. */
+const SENT_WAY = '答え方を送りました。AI-DLC が質問を書き終えたら、「質問」で答えます。'
+
 /** AI-DLC's own questions that only the chat shows, in the page's words. One that is not here is a "確認". */
 const CHAT_ASKS: Record<string, string> = {
   'scope-confirm': '進め方（スコープ）の確認',
   'compose-offer': '進め方の提案への返事',
   'intent-pick': 'どの作業の続きかの確認',
+  'unit-paused': '止まっているユニットの確認',
   'new-work-routing': '新しい作業にするかどうかの確認',
   'project-type': 'プロジェクトの種類の確認',
+  'construction-staffing': 'ユニットをだれが作るかの確認',
+  'repo-scope': 'どのリポジトリを読むかの確認',
+  'units-repos': 'リポジトリが変わったあとのユニットの確認',
+  'unit-plan-change': 'ユニットの分け方を変えるかの確認',
+  'guard-recovery': 'ガードで止まった作業の進め方の確認',
+  'unit-claim': 'ユニットの受け持ちの確認',
+  'legacy-plan-approval-recovery': 'コードの計画の承認についての確認',
+  'team-handover': 'チームへの引きつぎの確認',
+  'ai-dlc-update': 'AI-DLC を更新するかどうかの確認',
 }
+
+/** What comes first when several things wait: what only needs a word, then what needs an answer, then what needs reading, then what is answered elsewhere. */
+const ORDER: Record<Approval['kind'], number> = { answers: 0, ask: 1, gate: 2, plan: 2, chat: 3 }
 
 /** When AI-DLC showed its question, in the reader's own clock; nothing when the time cannot be read. */
 function asked(time: string): string | null {
@@ -55,12 +71,14 @@ function asked(time: string): string | null {
 interface CardProps extends Pick<Props, 'project' | 'chats' | 'send' | 'onDocuments' | 'onQuestions' | 'onChat' | 'onAnswered'> {
   approval: Approval
   way: Way | null
+  /** The first of the things that wait: the one to do next, which stands out. */
+  first: boolean
 }
 
 /** The frame of one thing that waits: what kind it is, where in the work, and what it says. */
-function Card({ approval, badge, ids, children }: { approval: Approval; badge: ReactNode; ids: string[]; children: ReactNode }) {
+function Card({ approval, first, badge, ids, children }: { approval: Approval; first: boolean; badge: ReactNode; ids: string[]; children: ReactNode }) {
   return (
-    <article className="ab-card" data-open="true" aria-label={approvalTitle(approval)}>
+    <article className="ab-card" data-open={first} aria-label={approvalTitle(approval)}>
       <div className="ab-head">
         {badge}
         {ids.filter(Boolean).map((id) => (
@@ -75,12 +93,12 @@ function Card({ approval, badge, ids, children }: { approval: Approval; badge: R
 }
 
 /** A stage's gate or a code plan: read the documents, then approve or ask for changes. */
-function ApprovalCard({ approval, project, chats, send, onDocuments, onAnswered }: CardProps & { approval: GateApproval | PlanApproval }) {
+function ApprovalCard({ approval, first, project, chats, send, onDocuments, onAnswered }: CardProps & { approval: GateApproval | PlanApproval }) {
   const gate = approval.kind === 'gate'
   const when = gate ? null : asked(approval.asked)
   const units = gate ? (approval.unit ? [approval.unit] : []) : approval.units
   return (
-    <Card approval={approval} badge={<Badge variant="warn">承認待ち</Badge>} ids={[approval.stage, ...units.map((unit) => `ユニット ${unit}`)]}>
+    <Card approval={approval} first={first} badge={<Badge variant="warn">承認待ち</Badge>} ids={[approval.stage, ...units.map((unit) => `ユニット ${unit}`)]}>
       {gate ? (
         <h3 className="ab-title">「{stageName(approval.stage)}」ができました。読んで、承認するか、直しを頼んでください。</h3>
       ) : (
@@ -97,7 +115,7 @@ function ApprovalCard({ approval, project, chats, send, onDocuments, onAnswered 
         send={send}
         name={approvalTitle(approval)}
         options={replies(approval)}
-        before={<Btn onClick={onDocuments}>文書を読む</Btn>}
+        before={<Btn onClick={() => onDocuments(gate ? { stage: approval.stage, unit: approval.unit } : undefined)}>文書を読む</Btn>}
         sent={SENT[approval.kind]}
         onAnswered={onAnswered}
       />
@@ -106,13 +124,15 @@ function ApprovalCard({ approval, project, chats, send, onDocuments, onAnswered 
 }
 
 /** A question AI-DLC asked in the chat: its words, and its answers as buttons. */
-function AskCard({ approval, way, project, chats, send, onQuestions, onChat, onAnswered }: CardProps & { approval: AskedApproval }) {
+function AskCard({ approval, first, way, project, chats, send, onQuestions, onChat, onAnswered }: CardProps & { approval: AskedApproval }) {
   const when = asked(approval.asked)
   const mode = approval.type === 'answer-mode'
   const summary = approval.type === 'summary-confirmation'
   const letters = !mode && !summary && byLetter(approval.choices)
+  // Letters say nothing here: the answers are written in the questions first, and that is the button that stands out.
+  const toQuestions = letters && onQuestions !== undefined
   return (
-    <Card approval={approval} badge={<Badge variant="warn">返事待ち</Badge>} ids={[approval.stage, approval.unit ? `ユニット ${approval.unit}` : '']}>
+    <Card approval={approval} first={first} badge={<Badge variant="warn">返事待ち</Badge>} ids={[approval.stage, approval.unit ? `ユニット ${approval.unit}` : '']}>
       {mode ? (
         <>
           <h3 className="ab-title">AI-DLC が、質問への答え方を聞いています。</h3>
@@ -121,14 +141,29 @@ function AskCard({ approval, way, project, chats, send, onQuestions, onChat, onA
       ) : summary ? (
         <>
           <h3 className="ab-title">「{stageName(approval.stage)}」の答えを、AI-DLC がまとめました。この内容で文書を作ってよいですか。</h3>
-          <p className="ab-muted">まとめは「対話」に出ています。答えそのものは「質問」で見られます。</p>
+          {approval.summary.trim() ? (
+            <>
+              {/* AI-DLC's own words from the question file, drawn by the dashboard's Markdown part and never as HTML. */}
+              <div className="ab-summary" role="group" aria-label="答えのまとめ">
+                <MarkdownRenderer content={approval.summary} readOnlyCode />
+              </div>
+              <p className="ab-muted">ここで答えれば、「質問」の確認の欄は書かなくてかまいません。</p>
+            </>
+          ) : (
+            <p className="ab-muted">まとめは「対話」に出ています。答えそのものは「質問」で見られます。</p>
+          )}
+        </>
+      ) : letters ? (
+        <>
+          <h3 className="ab-title">「{stageName(approval.stage)}」の質問に、「質問」で答えてください。答え終えたら、ここから伝えます。</h3>
+          {/* AI-DLC's own words, shown as text. */}
+          {approval.question.trim() ? <p className="ab-answer">{approval.question}</p> : null}
         </>
       ) : (
         <>
           <h3 className="ab-title">AI-DLC が、チャットで聞いています。</h3>
           {/* AI-DLC's own words, shown as text. */}
           {approval.question.trim() ? <p className="ab-answer">{approval.question}</p> : null}
-          {letters ? <p className="ab-muted">選ぶ文は「質問」にあります。「質問」で答えを書いてから、下のボタンで伝えてください。</p> : null}
         </>
       )}
       {approval.more > 0 ? <p className="ab-muted">ほかに {approval.more} 件の問いが、同じ返事を待っています。「対話」で確かめてください。</p> : null}
@@ -141,11 +176,16 @@ function AskCard({ approval, way, project, chats, send, onQuestions, onChat, onA
         options={replies(approval, way)}
         before={
           <>
-            {(summary || letters) && onQuestions ? <Btn onClick={() => onQuestions(approval.file || undefined)}>{summary ? '答えを見る' : '質問を開く'}</Btn> : null}
-            {(summary || approval.more > 0) && onChat ? <Btn onClick={onChat}>対話を見る</Btn> : null}
+            {(summary || letters) && onQuestions ? (
+              <Btn primary={toQuestions} onClick={() => onQuestions(approval.file || undefined)}>
+                {summary ? '答えを見る' : '質問を開く'}
+              </Btn>
+            ) : null}
+            {((summary && !approval.summary.trim()) || approval.more > 0) && onChat ? <Btn onClick={onChat}>対話を見る</Btn> : null}
           </>
         }
-        sent={SENT.ask}
+        quiet={toQuestions}
+        sent={mode ? SENT_WAY : SENT.ask}
         onAnswered={onAnswered}
       />
     </Card>
@@ -153,13 +193,13 @@ function AskCard({ approval, way, project, chats, send, onQuestions, onChat, onA
 }
 
 /** Every question of the stage has its answer: AI-DLC is told, and goes on. */
-function AnswersCard({ approval, way, project, chats, send, onQuestions, onAnswered }: CardProps & { approval: AnswersApproval }) {
+function AnswersCard({ approval, first, way, project, chats, send, onQuestions, onAnswered }: CardProps & { approval: AnswersApproval }) {
   return (
-    <Card approval={approval} badge={<Badge variant="ok">答えずみ</Badge>} ids={[approval.stage, approval.unit ? `ユニット ${approval.unit}` : '']}>
+    <Card approval={approval} first={first} badge={<Badge variant="warn">伝える番</Badge>} ids={[approval.stage, approval.unit ? `ユニット ${approval.unit}` : '']}>
       <h3 className="ab-title">
         「{stageName(approval.stage)}」の質問 {approval.total} 件に、全部答えました。AI-DLC に伝えると、続きが始まります。
       </h3>
-      <p className="ab-muted">AI-DLC は、伝えられるまで答えを読みません。もう伝えてあって AI-DLC が動いているなら、送らなくてかまいません。</p>
+      <p className="ab-muted">AI-DLC は、伝えられるまで答えを読みません。</p>
       <ReplyBox
         project={project}
         chats={chats}
@@ -175,10 +215,13 @@ function AnswersCard({ approval, way, project, chats, send, onQuestions, onAnswe
 }
 
 /** A question whose words only the chat has: the way to it. */
-function ChatCard({ approval, onChat }: CardProps & { approval: ChatApproval }) {
+function ChatCard({ approval, first, onChat }: CardProps & { approval: ChatApproval }) {
   return (
-    <Card approval={approval} badge={<Badge variant="warn">チャットで確認</Badge>} ids={[approval.stage, approval.type]}>
-      <h3 className="ab-title">AI-DLC が、チャットで{CHAT_ASKS[approval.type] ?? '確認'}を待っています。</h3>
+    <Card approval={approval} first={first} badge={<Badge variant="warn">チャットで確認</Badge>} ids={[approval.stage]}>
+      {/* AI-DLC's own name for the question is kept for whoever looks for it, and is not the page's word. */}
+      <h3 className="ab-title" title={approval.type}>
+        AI-DLC が、チャットで{CHAT_ASKS[approval.type] ?? '確認'}を待っています。
+      </h3>
       <p className="ab-muted">この問いの文は、チャットにだけ出ます。「対話」を開いて、そこで答えてください。</p>
       {onChat ? (
         <div className="ab-foot">
@@ -246,7 +289,8 @@ export function ApprovalsView({ project, board, chats, send, again, onDocuments,
   }, [load, again])
 
   if (!found && !problem) return null
-  const waiting = found?.approvals ?? []
+  // What only needs a word comes first; things of one kind stay in the order they were read in.
+  const waiting = (found?.approvals ?? []).map((approval, place) => ({ approval, place })).sort((a, b) => ORDER[a.approval.kind] - ORDER[b.approval.kind] || a.place - b.place).map(({ approval }) => approval)
 
   return (
     <section className="ab-approvals" aria-label="あなたを待っているもの">
@@ -262,12 +306,21 @@ export function ApprovalsView({ project, board, chats, send, again, onDocuments,
           {problem}
         </p>
       ) : null}
+      {found?.work && waiting.length === 0 && onChat ? (
+        <p className="ab-muted">
+          AI-DLC が何をしているかは、「対話」で見られます。{' '}
+          <button type="button" className="ab-link" onClick={onChat}>
+            対話を見る
+          </button>
+        </p>
+      ) : null}
       {waiting.length ? (
         <div className="ab-cards">
-          {waiting.map((approval) => (
+          {waiting.map((approval, place) => (
             <WaitingCard
               key={approvalId(approval)}
               approval={approval}
+              first={place === 0}
               way={found?.way ?? null}
               project={project}
               chats={chats}

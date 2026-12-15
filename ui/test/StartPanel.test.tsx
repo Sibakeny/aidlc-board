@@ -127,8 +127,8 @@ describe('starting from what you want to build', () => {
     cleanup()
     for (const scope of [null, undefined, 'Not A Scope']) {
       render(<StartPanel project={PROJECT} chats={{ begin: vi.fn() }} scope={scope} />)
-      expect(form().textContent).toContain('スコープを決めていないので、AI-DLC が進め方を提案して、チャットで聞きます。')
-      expect(form().textContent).not.toContain('スコープは')
+      expect(form().textContent).toContain('スコープは添えません。AI-DLC が進め方を提案して、チャットで聞きます。')
+      expect(form().textContent).not.toContain('「スコープは')
       cleanup()
     }
   })

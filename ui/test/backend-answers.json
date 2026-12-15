@@ -1724,7 +1724,8 @@
           ],
           "file": "",
           "asked": "2026-12-02T03:00:01Z",
-          "more": 0
+          "more": 0,
+          "summary": ""
         }
       ]
     },
@@ -1750,7 +1751,8 @@
           ],
           "file": "",
           "asked": "2026-12-02T03:00:03Z",
-          "more": 0
+          "more": 0,
+          "summary": ""
         }
       ]
     },
@@ -1777,7 +1779,8 @@
           ],
           "file": "",
           "asked": "2026-12-02T03:00:03Z",
-          "more": 0
+          "more": 0,
+          "summary": ""
         }
       ]
     },
@@ -1802,7 +1805,8 @@
           ],
           "file": "spaces/default/intents/261201-sample/inception/requirements-analysis/requirements-analysis-questions.md",
           "asked": "2026-12-02T03:00:05Z",
-          "more": 0
+          "more": 0,
+          "summary": "- 通知: 急ぎだけすぐ送る（Q1）\n- 上限: その日は止める（Q2）\n  - 止めたことは知らせる"
         }
       ]
     },

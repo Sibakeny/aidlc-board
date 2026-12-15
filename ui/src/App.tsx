@@ -91,6 +91,12 @@ export default function AidlcBoard() {
     if (path) setAsked({ path })
     show('questions')
   }
+  // The stage whose documents another part of the page asked to see, a new object for each asking.
+  const [toRead, setToRead] = useState<{ stage: string; unit: string } | null>(null)
+  const documents = (of?: { stage: string; unit: string }) => {
+    if (of) setToRead({ ...of })
+    show('documents')
+  }
 
   const level = hostPart<number>('APP_SDK_LEVEL') ?? 0
   const Picker = level >= 7 ? hostPart<NonNullable<typeof sdk.ProjectPicker>>('ProjectPicker') : undefined
@@ -103,6 +109,7 @@ export default function AidlcBoard() {
     setSent(null)
     setWaiting(null)
     setAsked(null)
+    setToRead(null)
     try {
       window.localStorage.setItem(REMEMBERED, path)
     } catch {
@@ -150,7 +157,7 @@ export default function AidlcBoard() {
               chats={starter}
               send={send}
               again={moved}
-              onDocuments={() => show('documents')}
+              onDocuments={documents}
               onQuestions={questions}
               onChat={() => show('chat')}
               onAnswered={lead}
@@ -184,6 +191,7 @@ export default function AidlcBoard() {
                   project={project}
                   board={client}
                   again={moved}
+                  show={toRead}
                   review={{ work: waiting?.work ?? null, gates, chats: starter, send, onAnswered: lead }}
                 />
               ) : null}

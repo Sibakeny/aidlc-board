@@ -58,6 +58,7 @@ STEP_FILE = (".aidlc-engine", "active-directive.json")  # in a record: the step 
 PLAN_ASKS = (".aidlc-sessions", "plan-approval")  # in `aidlc/`: where AI-DLC keeps its code plan questions
 PLAN_STAGE = "code-generation"
 AUDIT_FOLDER = "audit"  # in a record: the audit log, one `.md` file for each machine that worked on it
+MAX_SUMMARY_LENGTH = 6000
 MAX_AUDIT_FILES = 64
 MAX_AUDIT_BYTES = 4 * 1024 * 1024  # of each file, the end is read: what is open was asked last
 ROW_END = "\n---\n"
@@ -208,9 +209,13 @@ def approvals(project: str) -> dict:
     if stage and stage["state"] in ("in-progress", "revising"):
         asked = decisions.open_question(log, stage["name"], stage["state"] == "revising")
         if asked:
-            waiting.append({"kind": "ask", "phase": stage["phase"], "stage": stage["name"], **asked, "file": _question_path(root, asked["file"])})
-        elif stage["state"] == "in-progress" and not decisions.confirmed(log, stage["name"]):
-            answers = _answers(root, work, stage, unit["name"] if _same_stage(unit["stage"], stage["name"]) else "")
+            file = _question_path(root, asked["file"])
+            summary = _summary(root, file, asked["question"]) if asked["type"] == decisions.SUMMARY else ""
+            waiting.append({"kind": "ask", "phase": stage["phase"], "stage": stage["name"], **asked, "file": file, "summary": summary})
+        elif stage["state"] == "in-progress":
+            of_unit = unit["name"] if _same_stage(unit["stage"], stage["name"]) else ""
+            # Once AI-DLC took the answers up, it is working with them: there is nothing to tell it.
+            answers = None if decisions.heard(log, stage["name"], of_unit) else _answers(root, work, stage, of_unit)
             if answers:
                 waiting.append(answers)
     chat = _chat_ask(root, work["folder"])
@@ -223,8 +228,9 @@ def _audit(root: Path, record: Path) -> list[decisions.Row]:
     """The rows of the work's audit log, oldest first. A file that cannot be read is left out; of a long one, the end is read."""
     folder = record / AUDIT_FOLDER
     try:
+        _under(root, folder)  # a folder that leads outside the records is not listed either
         names = sorted(entry.name for entry in folder.iterdir() if entry.name.endswith(DOCUMENT_SUFFIX) and not entry.name.startswith("."))
-    except OSError:
+    except (NotFound, OSError):
         return []
     texts: list[str] = []
     for name in names[:MAX_AUDIT_FILES]:
@@ -271,6 +277,24 @@ def _question_path(root: Path, named: str) -> str:
     except (BadRequest, NotFound, OSError):
         return ""
     return relative
+
+
+def _summary(root: Path, relative: str, question: str) -> str:
+    """AI-DLC's summary of the stage's answers, as it wrote it into the question file above its question; '' when the file holds none."""
+    if not relative:
+        return ""
+    try:
+        items = _items(_read(_inside(root, relative)))
+    except (BadRequest, NotFound, OSError):
+        return ""
+    entry = next((item for item in reversed(items) if item.kind == questions.CONFIRMATION), None)
+    if entry is None:
+        return ""
+    text = entry.context.strip()
+    # The entry ends with the question itself, which the page asks in its own words.
+    if question.strip() and text.endswith(question.strip()):
+        text = text[: -len(question.strip())].rstrip()
+    return text[:MAX_SUMMARY_LENGTH]
 
 
 def _chat_ask(root: Path, record: Path) -> dict | None:

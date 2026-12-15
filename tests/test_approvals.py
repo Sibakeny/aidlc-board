@@ -337,7 +337,7 @@ def answered(at, details="すぐ送る", stage=STAGE, event="QUESTION_ANSWERED",
 
 
 WAY_ASKED = audit_row("DECISION_RECORDED", "02:00:01", Stage=STAGE, Decision="How would you like to answer the questions?", Options="Guide me,I'll edit the file,Chat", Question_Kind="answer-mode", Question_Type="answer-mode")
-ASK = {"kind": "ask", "type": "stage-question", "phase": "inception", "stage": STAGE, "unit": "", "question": "Q4: 通知はいつ送りますか", "choices": ["朝にまとめて", "すぐ送る", "Other"], "file": "", "asked": "2026-12-02T03:00:01Z", "more": 0}
+ASK = {"kind": "ask", "type": "stage-question", "phase": "inception", "stage": STAGE, "unit": "", "question": "Q4: 通知はいつ送りますか", "choices": ["朝にまとめて", "すぐ送る", "Other"], "file": "", "asked": "2026-12-02T03:00:01Z", "more": 0, "summary": ""}
 ANSWERS = {"kind": "answers", "phase": "inception", "stage": STAGE, "unit": "", "path": QUESTIONS, "total": 3}
 
 
@@ -389,6 +389,8 @@ class ProjectWaitingTest(unittest.TestCase):
 
             found = asked_about(f"aidlc/{QUESTIONS}")
             self.assertEqual((found["kind"], found["type"], found["file"], found["choices"]), ("ask", "summary-confirmation", QUESTIONS, ["Looks correct", "Request changes"]))
+            # The summary is the entry AI-DLC wrote into that file, without the question the page asks in its own words.
+            self.assertEqual(found["summary"], "- 通知: 急ぎだけすぐ送る（Q1）\n- 上限: その日は止める（Q2）\n  - 止めたことは知らせる")
             for name, file in (
                 ("a file that is not there", f"aidlc/{QUESTIONS}".replace("requirements-analysis-questions", "missing-questions")),
                 ("a file that is no question file", f"aidlc/{RECORD}/aidlc-state.md"),
@@ -397,7 +399,31 @@ class ProjectWaitingTest(unittest.TestCase):
                 ("no path", ""),
             ):
                 with self.subTest(name):
-                    self.assertEqual(asked_about(file)["file"], "")
+                    found = asked_about(file)
+                    self.assertEqual((found["file"], found["summary"]), ("", ""))
+
+    def test_the_summary_is_read_only_for_the_question_about_it_and_is_cut_when_long(self):
+        with SampleProject() as project:
+            project.box("-")
+            # Another kind of question names the same file: its card shows no summary.
+            project.log(started("03:00:00"), audit_row("DECISION_RECORDED", "03:00:01", Stage=STAGE, Decision="Q4: 通知はいつ送りますか", Options="朝,すぐ", Questions_File=f"aidlc/{QUESTIONS}"))
+            (found,) = self.waiting(project)
+            self.assertEqual((found["type"], found["file"], found["summary"]), ("stage-question", QUESTIONS, ""))
+
+            summary = {"Checkpoint": "Consolidated Summary Confirmation", "Question_Type": "summary-confirmation", "Questions_File": f"aidlc/{QUESTIONS}"}
+            project.log(started("03:00:00"), audit_row("DECISION_RECORDED", "03:00:01", Stage=STAGE, Decision="Another question than the file's", Options="Looks correct,Request changes", **summary))
+            (found,) = self.waiting(project)
+            self.assertTrue(found["summary"].endswith("Does this all look correct before I generate the artifact?"))  # kept: it is not the question asked
+
+            text = project.file().read_text(encoding="utf-8")
+            project.file().write_text(text.replace("- 通知: 急ぎだけすぐ送る（Q1）", "- " + "長" * 9000), encoding="utf-8")
+            (found,) = self.waiting(project)
+            self.assertEqual(len(found["summary"]), records.MAX_SUMMARY_LENGTH)
+
+            # A file without the entry has no summary.
+            project.file().write_text(text[: text.index("## Consolidated Summary Confirmation")], encoding="utf-8")
+            (found,) = self.waiting(project)
+            self.assertEqual((found["file"], found["summary"]), (QUESTIONS, ""))
 
     def test_answers_all_written_wait_to_be_told(self):
         with SampleProject() as project:
@@ -413,11 +439,16 @@ class ProjectWaitingTest(unittest.TestCase):
         with SampleProject() as project:
             project.answer_all()
             looks = answered("03:00:03", "Looks correct", event="SUMMARY_CONFIRMATION_RECORDED")
+            took = answered("03:00:02", "Q1: A, Q2: B, Q3: A")
+            way = audit_row("DECISION_RECORDED", "03:00:01", Stage=STAGE, Decision="How would you like to answer the questions?", Options="Guide me,I'll edit the file,Chat", Question_Kind="answer-mode")
             for name, box, rows, kinds in (
                 ("a question is open in the chat", "-", (started("03:00:00"), asked("03:00:01")), ["ask"]),
-                ("the answers are confirmed", "-", (started("03:00:00"), looks), []),
-                ("a change to the answers was asked for", "-", (started("03:00:00"), answered("03:00:03", "Request changes", event="SUMMARY_CONFIRMATION_RECORDED")), ["answers"]),
-                ("the stage began again after they were confirmed", "-", (started("03:00:00"), looks, started("03:00:09")), ["answers"]),
+                # The person said so already, and AI-DLC works with the answers: in a scope without a summary no other row follows.
+                ("AI-DLC logged the answers it read", "-", (started("03:00:00"), took), []),
+                ("the answers are confirmed", "-", (started("03:00:00"), took, looks), []),
+                ("a change to the answers was asked for", "-", (started("03:00:00"), took, answered("03:00:03", "Request changes", event="SUMMARY_CONFIRMATION_RECORDED")), []),
+                ("only the way to answer was said", "-", (started("03:00:00"), way, answered("03:00:02", "I'll edit the file")), ["answers"]),
+                ("the stage began again after they were confirmed", "-", (started("03:00:00"), took, looks, started("03:00:09")), ["answers"]),
                 ("the stage is being revised", "R", (started("03:00:00"),), []),
                 ("the stage waits at its gate", "?", (started("03:00:00"),), ["gate"]),
                 ("the stage is done", "x", (started("03:00:00"),), []),
@@ -500,6 +531,17 @@ class ProjectWaitingTest(unittest.TestCase):
             self.assertEqual(self.waiting(project), [ASK])  # a link out of the records is not followed
             (project.records / RECORD / "audit" / "machine-3.md").write_bytes(b"\xff\xfe not text \xff")
             self.assertEqual(self.waiting(project), [ASK])
+
+    def test_a_log_folder_that_leads_out_of_the_records_is_not_read(self):
+        with SampleProject() as project:
+            project.box("-")
+            project.log(started("03:00:00"), asked("03:00:01"))
+            self.assertEqual(self.waiting(project), [ASK])
+            log = project.records / RECORD / "audit"
+            outside = project.path.parent / "outside-audit"
+            os.replace(log, outside)
+            os.symlink(outside, log, target_is_directory=True)
+            self.assertEqual(self.waiting(project), [])  # the folder's files are not listed, and none is read
 
     def test_without_a_log_nothing_is_asked(self):
         with SampleProject() as project:

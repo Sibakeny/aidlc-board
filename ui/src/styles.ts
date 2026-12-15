@@ -37,6 +37,7 @@ export const STYLES = `
 .ab-note input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
 .ab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ab-answer { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); }
+.ab-summary { padding: 8px 12px; margin: 0 0 8px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); font-size: 13px; max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .ab-warn { color: var(--danger); font-size: 13px; }
 .ab-setup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--card); color: var(--card-fg, var(--text)); }
 .ab-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }

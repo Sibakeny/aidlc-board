@@ -25,6 +25,8 @@ interface Props {
   review?: Review
   /** Changes each time the work may have moved on: the list is read again then. */
   again?: number
+  /** A stage of the work in hand whose documents another part of the page asks to see: a new object for each asking. */
+  show?: { stage: string; unit: string } | null
 }
 
 type Work = { space: string; intent: string }
@@ -46,7 +48,7 @@ function gateOf(file: Pick<DocumentFile, 'stage' | 'unit'>, work: Work | undefin
 }
 
 /** The documents of a piece of work on the left, the chosen one drawn on the right. */
-export function DocumentsView({ project, board, review, again = 0 }: Props) {
+export function DocumentsView({ project, board, review, again = 0, show = null }: Props) {
   const [list, setList] = useState<DocumentList | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -61,6 +63,8 @@ export function DocumentsView({ project, board, review, again = 0 }: Props) {
   // An answer that comes back late, for a list or a document no longer asked for, is dropped.
   const latest = useRef(0)
   const latestRead = useRef(0)
+  // The stage asked for from elsewhere on the page, until a list of the work in hand is read.
+  const wanted = useRef<{ stage: string; unit: string } | null>(null)
 
   const load = useCallback(
     async (work?: Work) => {
@@ -78,7 +82,11 @@ export function DocumentsView({ project, board, review, again = 0 }: Props) {
         }
         if (turn !== latest.current) return
         setList(found)
-        setOpen((current) => (current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
+        // The stage asked for is one of the work in hand, the list read without a work named: its first document is opened.
+        const stage = work ? null : wanted.current
+        if (!work) wanted.current = null
+        const asked = stage ? found.documents.find((file) => file.kind === 'document' && file.stage === stage.stage && (stage.unit === '' || file.unit === stage.unit)) : undefined
+        setOpen((current) => (asked ? { project, path: asked.path } : current?.project === project && found.documents.some((file) => file.path === current.path) ? current : null))
       } catch (error) {
         if (turn !== latest.current) return
         const problem = failure(error)
@@ -113,6 +121,13 @@ export function DocumentsView({ project, board, review, again = 0 }: Props) {
       },
     )
   }, [board, project, path, round])
+
+  useEffect(() => {
+    if (!show) return
+    // The list on the page may be of another piece of work, or from before the documents were written: the work in hand is read again.
+    wanted.current = show
+    void load()
+  }, [show, load])
 
   const shown = list && list.intent ? { space: list.space, intent: list.intent } : undefined
   const again_ = () => {

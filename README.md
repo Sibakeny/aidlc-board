@@ -36,9 +36,10 @@ next, is in [docs/spec.md](docs/spec.md).
   ready, answer its question before it builds from a code plan, answer what it
   asked in the chat (how you want to answer, whether its summary of your
   answers is right, a question of the stage), or tell it that every question
-  is answered. Pick an answer, read the message the page wrote for you, change
-  it if you like, and send it to your chat. AI-DLC reads it there as your
-  reply. The app itself approves nothing.
+  is answered. The card of the summary question shows the summary itself, and
+  the card of a stage opens that stage's document. Pick an answer, read the
+  message the page wrote for you, change it if you like, and send it to your
+  chat. AI-DLC reads it there as your reply. The app itself approves nothing.
 - Review where you read: a document of a stage that waits for approval is
   marked in the list, and the two answers (approve, ask for changes) are under
   its text.

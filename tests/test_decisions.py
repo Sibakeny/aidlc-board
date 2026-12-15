@@ -54,6 +54,29 @@ class RowsTest(unittest.TestCase):
         second = audit_log(started("03:00:05", "c"), started("03:00:05", "d"))
         self.assertEqual([row.stage for row in decisions.rows([first, second])], ["a", "b", "c", "d", "e"])
 
+    def test_a_row_that_a_copy_of_a_file_repeats_is_read_once(self):
+        log = audit_log(started("03:00:00"), asked("03:00:01"), asked("03:00:02", "Q5: 上限は"))
+        # A copy left by a sync tool: the same file, as it was before its last row.
+        copy = audit_log(started("03:00:00"), asked("03:00:01"))
+        for files in ([log, copy], [copy, log], [log, copy.replace("\n", "\r\n")], [log, log, copy]):
+            read_ = decisions.rows(files)
+            self.assertEqual([row.time[-9:-1] for row in read_], ["03:00:00", "03:00:01", "03:00:02"])
+            self.assertEqual(decisions.open_question(read_, STAGE)["more"], 1)
+
+    def test_rows_alike_in_files_that_start_differently_are_each_read(self):
+        # Two machines wrote the same row: neither file is a copy of the other.
+        first = audit_log(started("03:00:00"), asked("03:00:01"))
+        second = audit_log(started("03:00:00", "another-stage"), asked("03:00:01"))
+        self.assertEqual(len(decisions.rows([first, second])), 4)
+        # Files that start with no row (no time in the first block) are not compared either.
+        bare = "# AI-DLC Audit Log\n\n---\n" + asked("03:00:01")
+        self.assertEqual(len(decisions.rows([bare, bare])), 2)
+
+    def test_a_row_repeated_inside_one_file_stays(self):
+        log = audit_log(started("03:00:00"), asked("03:00:01"), asked("03:00:01"))
+        self.assertEqual(len(decisions.rows([log])), 3)
+        self.assertEqual(len(decisions.rows([log, log])), 3)  # as often as the fuller file holds it
+
     def test_windows_line_ends_and_list_marks_are_read(self):
         text = audit_log(asked("03:00:01")).replace("\n", "\r\n").replace("**Stage**", "- **Stage**")
         (row,) = decisions.rows([text])
@@ -250,29 +273,50 @@ class AnswerWayTest(unittest.TestCase):
         self.assertEqual(self.way(way_asked("03:00:01"), answered("03:00:02", "Guide me"), way_asked("03:00:03", **alone), answered("03:00:04", "Chat", **alone)), "guide")
 
 
-class ConfirmedTest(unittest.TestCase):
-    def confirmed(self, *rows):
-        return decisions.confirmed(read(*rows), STAGE)
+class HeardTest(unittest.TestCase):
+    def heard(self, *rows, unit=""):
+        return decisions.heard(read(*rows), STAGE, unit)
 
-    def test_the_answers_are_confirmed_once_the_person_said_they_look_correct(self):
-        said = answered("03:00:03", "Looks correct", event="SUMMARY_CONFIRMATION_RECORDED")
-        self.assertTrue(self.confirmed(started("03:00:00"), summary_asked("03:00:02"), said))
-        self.assertTrue(self.confirmed(started("03:00:00"), answered("03:00:03", " looks correct. ", event="SUMMARY_CONFIRMATION_RECORDED")))
+    def test_aidlc_took_the_answers_up_once_it_logged_an_answer_to_a_question_of_the_stage(self):
+        # The answers read from the question file are logged without a question row before them.
+        self.assertTrue(self.heard(started("03:00:00"), answered("03:00:05", "Q1: A, Q2: B")))
+        # An answer given in the chat follows its question.
+        self.assertTrue(self.heard(started("03:00:00"), asked("03:00:01"), answered("03:00:02")))
+        self.assertTrue(self.heard(started("03:00:00"), way_asked("03:00:01"), asked("03:00:02"), answered("03:00:03", "1")))  # one reply to both
 
-    def test_they_are_not_while_nothing_or_a_change_is_on_record(self):
-        self.assertFalse(self.confirmed())
-        self.assertFalse(self.confirmed(started("03:00:00"), summary_asked("03:00:02")))
-        self.assertFalse(self.confirmed(started("03:00:00"), answered("03:00:03", "Request changes: Q2 を直す", event="SUMMARY_CONFIRMATION_RECORDED")))
-        self.assertFalse(self.confirmed(started("03:00:00"), answered("03:00:03", "Looks correct")))  # an answer to another question
-        self.assertFalse(self.confirmed(started("03:00:00"), answered("03:00:03", "Looks correct", "user-stories", "SUMMARY_CONFIRMATION_RECORDED")))
+    def test_it_did_once_it_asked_whether_its_summary_is_right_or_logged_the_reply(self):
+        self.assertTrue(self.heard(started("03:00:00"), summary_asked("03:00:02")))
+        for reply in ("Looks correct", "Request changes: Q2 を直す"):
+            self.assertTrue(self.heard(started("03:00:00"), answered("03:00:03", reply, event="SUMMARY_CONFIRMATION_RECORDED")))
 
-    def test_the_last_word_since_the_stage_last_began_is_the_one(self):
-        looks = answered("03:00:03", "Looks correct", event="SUMMARY_CONFIRMATION_RECORDED")
-        change = answered("03:00:05", "Request changes", event="SUMMARY_CONFIRMATION_RECORDED")
-        self.assertFalse(self.confirmed(started("03:00:00"), looks, change))
-        self.assertTrue(self.confirmed(started("03:00:00"), answered("03:00:02", "Request changes", event="SUMMARY_CONFIRMATION_RECORDED"), looks))
-        self.assertFalse(self.confirmed(started("03:00:00"), looks, started("03:00:09")))  # the stage began again
-        self.assertTrue(self.confirmed(started("03:00:00"), looks, started("03:00:09", Workflow="single-stage:requirements-analysis")))
+    def test_saying_how_to_answer_is_no_answer_to_a_question_of_the_stage(self):
+        self.assertFalse(self.heard(started("03:00:00"), way_asked("03:00:01"), answered("03:00:02", "I'll edit the file")))
+        self.assertFalse(self.heard(started("03:00:00"), way_asked("03:00:01"), answered("03:00:02", "whatever it says")))  # it answers that question, whatever its words
+        self.assertFalse(self.heard(started("03:00:00"), answered("03:00:02", "2. I'll edit the file")))  # a way named without being asked
+        self.assertFalse(self.heard(started("03:00:00"), way_asked("03:00:01")))
+
+    def test_nothing_else_says_so(self):
+        self.assertFalse(self.heard())
+        self.assertFalse(self.heard(started("03:00:00")))
+        self.assertFalse(self.heard(started("03:00:00"), asked("03:00:01")))  # asked, not answered
+        self.assertFalse(self.heard(answered("03:00:05", "Q1: A")))  # nothing says when the stage began
+        self.assertFalse(self.heard(started("03:00:00"), answered("03:00:05", "Q1: A", "user-stories")))
+        for event in ("VERIFICATION_COMMAND_RECORDED", "CONSTRUCTION_POLICY_RECORDED", "PLAN_APPROVAL_RECORDED", "GATE_APPROVED", "ARTIFACT_WRITTEN"):
+            self.assertFalse(self.heard(started("03:00:00"), answered("03:00:05", "npm test", event=event)), event)
+
+    def test_only_what_was_logged_since_the_stage_last_began_counts(self):
+        took = answered("03:00:05", "Q1: A")
+        self.assertFalse(self.heard(started("03:00:00"), took, started("03:00:09")))  # the stage began again
+        self.assertTrue(self.heard(started("03:00:00"), took, started("03:00:09", Workflow="single-stage:requirements-analysis")))
+        self.assertTrue(self.heard(started("03:00:00"), started("03:00:01", "user-stories"), took))
+
+    def test_a_row_of_another_unit_is_not_of_this_units_run(self):
+        rows = (started("03:00:00", Unit="u1"), answered("03:00:05", "Q1: A", Unit="u1"))
+        self.assertTrue(self.heard(*rows, unit="u1"))
+        self.assertFalse(self.heard(*rows, unit="u2"))
+        self.assertTrue(self.heard(*rows))  # no unit in hand: every row of the stage counts
+        self.assertTrue(self.heard(started("03:00:00"), answered("03:00:05", "Q1: A"), unit="u2"))  # a row that names no unit
+        self.assertFalse(self.heard(started("03:00:00"), summary_asked("03:00:02", Unit="u1"), unit="u2"))
 
 
 if __name__ == "__main__":

@@ -24,8 +24,8 @@ const PROJECT = '/work/demo'
 const GATE = APPROVALS.approvals[0] as GateApproval
 const PLAN = APPROVALS_WITH_PLAN.approvals[1] as PlanApproval
 const NONE: Approvals = { work: APPROVALS.work, way: null, approvals: [] }
-const APPROVE = '「requirements-analysis」を承認します（Approve）。'
-const CHANGE = '「requirements-analysis」に直しをお願いします（Request Changes）。'
+const APPROVE = '「要件の整理（requirements-analysis）」を承認します（Approve）。'
+const CHANGE = '「要件の整理（requirements-analysis）」に直しをお願いします（Request Changes）。'
 
 function refusal(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { name: 'AppApiError', status, body: JSON.stringify({ error, message: error }) })
@@ -115,8 +115,8 @@ describe('the words of an answer', () => {
 
   it('name the unit when the stage is run for one', () => {
     const [approve, change] = replies({ ...GATE, stage: 'functional-design', unit: 'u1-booking' })
-    expect(approve.words).toBe('「functional-design」（ユニット u1-booking）を承認します（Approve）。')
-    expect(change.words).toBe('「functional-design」（ユニット u1-booking）に直しをお願いします（Request Changes）。\n\n')
+    expect(approve.words).toBe('「機能の設計（functional-design）」（ユニット u1-booking）を承認します（Approve）。')
+    expect(change.words).toBe('「機能の設計（functional-design）」（ユニット u1-booking）に直しをお願いします（Request Changes）。\n\n')
   })
 
   it('answer a code plan with each choice AI-DLC wrote, naming the units asked about', () => {
