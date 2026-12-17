@@ -172,7 +172,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(length))
 
     def _json(self, status: int, data: dict) -> None:
-        payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        # Text read from a JSON file may hold half a character, which UTF-8 cannot carry: it is sent as `?`, and the rest of the answer still goes out.
+        payload = json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { StartPanel } from '../src/StartPanel'
 import { SetupPanel } from '../src/SetupPanel'
+import { STYLES } from '../src/styles'
 import type { Board } from '../src/api'
 import { chats, namedScope, opening, RESUME, type Begun, type Chats } from '../src/chats'
 import { hostSessions, launches, sends, setApi, setHostSessions } from './host'
@@ -122,6 +123,75 @@ describe('what this browser remembers of a start', () => {
   })
 })
 
+describe('what was asked for, once work is begun', () => {
+  const shown = () => screen.queryByRole('region', { name: '始めた作業の「作りたいもの」' })?.querySelector('.ab-wish')?.textContent ?? null
+  const boxes = () => screen.queryAllByRole('textbox').length
+  const again = () => screen.getByRole('button', { name: '別の作業を新しく始める' })
+  const sent = async (): Promise<Begun> => ({ key: 'chat-1', how: 'sent' })
+  const panel = (inHand: string | null, begin = sent) => <StartPanel project={PROJECT} chats={{ begin }} inHand={inHand} />
+
+  it('is shown in the place of the box while work is in hand, line by line as it was written', () => {
+    render(panel('備品の予約\n<b>通知</b>も'))
+    expect([shown(), boxes()]).toEqual(['備品の予約\n<b>通知</b>も', 0])
+    expect(STYLES).toMatch(/\.ab-wish \{[^}]*white-space: pre-wrap;/)
+    cleanup()
+    render(panel('')) // a record without the words: that is said, and the box is still not offered as if nothing were begun
+    expect([shown(), boxes()]).toEqual(['記録に書かれていません。', 0])
+    cleanup()
+    render(panel(null))
+    expect([shown(), boxes()]).toEqual([null, 1])
+  })
+
+  it('leaves another piece of work one press away, and gives that up with another', async () => {
+    const begin = vi.fn(sent)
+    render(panel('今の作業', begin))
+    fireEvent.click(again())
+    const field = screen.getByRole('textbox', { name: '新しく作りたいもの' })
+    expect(screen.getByRole('form').textContent).toContain('AI-DLC は先に、その一部か、別の作業かを聞きます。')
+    expect(document.activeElement).toBe(field)
+    fireEvent.change(field, { target: { value: '途中' } })
+    fireEvent.click(screen.getByRole('button', { name: 'やめる' }))
+    expect([shown(), boxes()]).toEqual(['今の作業', 0])
+    expect(document.activeElement).toBe(again())
+
+    fireEvent.click(again())
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: ' 次の作業 ' } })
+    fireEvent.click(start())
+    // AI-DLC asks first whether the words are part of the work in hand: that work stays what it is, and nothing is said to have begun.
+    const said = await screen.findByText(/^送りました。/)
+    expect(said.textContent).toContain('「別の作業」と答えてください。')
+    expect(screen.queryByText(/^始めました。/)).toBeNull()
+    expect([shown(), boxes()]).toEqual(['今の作業', 0])
+    expect(begin).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: '始めた作業の「作りたいもの」' })) // not a button that begins yet another
+  })
+
+  it('is what was just sent until the record says it, and the box comes back when the work is over', async () => {
+    const { rerender } = render(panel(null))
+    fireEvent.change(box(), { target: { value: WISH } })
+    fireEvent.click(start())
+    await waitFor(() => expect(shown()).toBe(WISH))
+    rerender(panel(null)) // drawn again with nothing new
+    expect(shown()).toBe(WISH)
+    rerender(panel('記録の言葉'))
+    expect(shown()).toBe('記録の言葉')
+    expect(screen.queryByText(/^始めました。/)).toBeNull()
+    rerender(panel(null))
+    expect([shown(), boxes()]).toEqual([null, 1])
+  })
+
+  it('never puts a half written wish out of sight when work turns out to be in hand', () => {
+    const { rerender } = render(panel(null))
+    fireEvent.change(box(), { target: { value: '書きかけ' } })
+    const field = box()
+    rerender(panel('ほかで始めた作業'))
+    expect(shown()).toBe('ほかで始めた作業')
+    expect(screen.getByRole('textbox')).toBe(field)
+    expect(field.value).toBe('書きかけ')
+  })
+})
+
 describe('starting from what you want to build', () => {
   it('opens a new chat on the project, sends the wish there, and stays on the page', async () => {
     const api = await written(dashboard(), `  ${WISH}\n`)
@@ -131,9 +201,11 @@ describe('starting from what you want to build', () => {
     expect(api.post.mock.calls).toEqual([[CHAT, { project: PROJECT }]]) // the folder only
     expect(sends).toEqual([['chat-1', MESSAGE]]) // to that chat, and not into a turn that runs
     expect(launches).toEqual([]) // the dashboard was not asked to move to its chat page
-    await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
-    expect(screen.getByText(/^始めました。/).getAttribute('role')).toBe('status')
-    expect(box().value).toBe('') // it is in the chat now
+    expect((await screen.findByText(/^始めました。/)).getAttribute('role')).toBe('status')
+    // The words are in the chat now: they are shown as what was asked for, and no empty box stands in their place.
+    const asked = screen.getByRole('region', { name: '始めた作業の「作りたいもの」' })
+    expect(asked.querySelector('.ab-wish')?.textContent).toBe(WISH)
+    expect(screen.queryByRole('textbox', { name: /作りたいもの/ })).toBeNull()
   })
 
   it('shows the chat it began in the page, though another chat moved last', async () => {
@@ -279,7 +351,7 @@ describe('starting from what you want to build', () => {
     expect(begin).toHaveBeenCalledWith(PROJECT, WISH, null, null)
     expect(onBegun).not.toHaveBeenCalled() // not before the wish went
     done({ key: 'chat-1', how: 'sent' })
-    await waitFor(() => expect(start().getAttribute('aria-busy')).not.toBe('true'))
+    await screen.findByText(/^始めました。/)
     expect(begin).toHaveBeenCalledTimes(1)
     expect(onBegun.mock.calls).toEqual([['chat-1']])
   })

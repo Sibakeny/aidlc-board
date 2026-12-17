@@ -14,11 +14,13 @@ interface Props {
   chats?: Pick<Chats, 'begin'> | null
   /** How many pieces of work the project has; null while that is not known. */
   works?: number | null
+  /** What the work in hand was begun with; null when no work is in hand. */
+  wish?: string | null
   /** A chat was begun from the page, and the page is still here to show it. */
   onBegun?: (key: string) => void
   /** How AI-DLC is set up, each time that is read or changes; null while it is not known. */
   onState?: (state: SetupState | null) => void
-  /** Work is in hand: the set-up and the start of new work are put away under one line, to be opened when wanted. */
+  /** Work is in hand: the set-up, what the work was begun with and the start of new work are put away under one line, to be opened when wanted. */
   folded?: boolean
 }
 
@@ -26,7 +28,7 @@ interface Props {
  * Asks the backend how AI-DLC is set up in the project, and shows it. Where it
  * is not set up, it can be; where it is, work can start.
  */
-export function SetupPanel({ project, board, chats, works = null, onBegun, onState, folded = false }: Props) {
+export function SetupPanel({ project, board, chats, works = null, wish = null, onBegun, onState, folded = false }: Props) {
   const [state, setState] = useState<SetupState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   /** How the set-up asked for from this page went. */
@@ -73,7 +75,7 @@ export function SetupPanel({ project, board, chats, works = null, onBegun, onSta
     <div className="ab-more" data-folded={folded ? '' : undefined}>
       {folded ? (
         <button type="button" className="ab-fold" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
-          <span className="ab-fold-name">設定・新しい作業を始める</span>
+          <span className="ab-fold-name">{chats ? '設定・作りたいもの' : '設定'}</span>
           {facts ? <span className="ab-fold-facts">{facts}</span> : null}
         </button>
       ) : null}
@@ -92,7 +94,7 @@ export function SetupPanel({ project, board, chats, works = null, onBegun, onSta
                 <InstallPanel project={project} board={board} state={state} onDone={installed} onStale={() => setTurn((before) => before + 1)} />
               ) : null}
             </SetupStatus>
-            {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} works={works} onBegun={onBegun} /> : null}
+            {state?.installed && chats ? <StartPanel project={project} chats={chats} scope={state.problems.includes('flags') ? null : state.scope.value} works={works} inHand={wish} onBegun={onBegun} /> : null}
           </>
         )}
       </div>

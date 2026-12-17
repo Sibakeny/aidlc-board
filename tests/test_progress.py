@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import progress  # noqa: E402
 import records  # noqa: E402
-from project import OLDER_RECORD, RECORD, STATE, SampleProject  # noqa: E402
+from project import OLDER_RECORD, RECORD, STATE, WISH, SampleProject  # noqa: E402
 
 SAMPLE = STATE.read_text(encoding="utf-8")
 # What `aidlc` 2.11.3 wrote for one piece of work, and what its own status said about it; see fixtures/aidlc/README.md.
@@ -312,6 +312,27 @@ class RecordsTest(unittest.TestCase):
         self.assertEqual((found[1]["title"], found[1]["current"]["status"]), ("古い作業", "Completed"))
         self.assertEqual(found[0]["counts"], {"planned": 18, "completed": 4})
         self.assertEqual(len(found[0]["stages"]), 33)
+
+    def test_the_one_in_work_says_what_it_was_begun_with(self):
+        with SampleProject() as project:
+            kept = project.records / RECORD / "project-description.json"
+
+            def wishes():
+                return [record["wish"] for record in records.progress_records(str(project.path))]
+
+            self.assertEqual(wishes(), [WISH, ""])  # whole for the one in work; the other's file is not opened
+            title = "社内の備品を予約できる小さな Web アプリ"
+            for odd in (b"", b"{", b"[1]", b"7", b'"  "', b"\xff\xfe", b"[" * 100_000, b'"\\ud800 half"', b'"' + b"x" * records.MAX_FILE_BYTES + b'"'):
+                kept.write_bytes(odd)
+                self.assertEqual(wishes(), [title, ""], odd[:10])  # the state file's line stands in
+            kept.write_text(json.dumps("あ" * (records.MAX_WISH_LENGTH + 1)), encoding="utf-8")
+            self.assertEqual(wishes()[0], "あ" * (records.MAX_WISH_LENGTH - 1) + "…")
+            kept.unlink()
+            self.assertEqual(wishes(), [title, ""])
+            outside = project.path.parent / "outside.json"
+            outside.write_text('"outside"', encoding="utf-8")
+            kept.symlink_to(outside)
+            self.assertEqual(wishes(), [title, ""])  # a link out of the aidlc folder is not followed
 
     def test_the_active_one_follows_ai_dlcs_cursor_files(self):
         with SampleProject() as project:

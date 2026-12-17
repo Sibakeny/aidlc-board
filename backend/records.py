@@ -5,7 +5,9 @@ its path under that folder, in forward slashes, and must end in
 `-questions.md`. The only write is one item's `[Answer]:` line.
 
 Progress is read from the `aidlc-state.md` of each piece of work, at
-`spaces/<space>/intents/<record>/`. Those files are never written.
+`spaces/<space>/intents/<record>/`. What the piece of work in hand was begun
+with is read from the `project-description.json` beside it. Those files are
+never written.
 
 A document is a `.md` file under one of the phase folders of a piece of work:
 `<record>/<phase>/[<unit>/]<stage>/[<folder>/]<name>.md`. Which folders are
@@ -40,6 +42,7 @@ import questions
 RECORD_ROOT = "aidlc"
 SUFFIX = "-questions.md"
 STATE_FILE = "aidlc-state.md"
+WISH_FILE = "project-description.json"  # beside the state file: what the work was begun with, as one JSON string
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_FILES = 2000
 MAX_RECORDS = 200
@@ -60,6 +63,7 @@ PLAN_STAGE = "code-generation"
 AUDIT_FOLDER = "audit"  # in a record: the audit log, one `.md` file for each machine that worked on it
 FILE_WAY = "file"  # of the ways to answer a stage's questions (`WAYS` in decisions.py): written into the question file
 MAX_SUMMARY_LENGTH = 6000
+MAX_WISH_LENGTH = 4000  # what the page lets a person write to begin with
 MAX_AUDIT_FILES = 64
 MAX_AUDIT_BYTES = 4 * 1024 * 1024  # of each file, the end is read: what is open was asked last
 ROW_END = "\n---\n"
@@ -136,8 +140,32 @@ def progress_records(project: str) -> list[dict]:
 
     `active` marks the one AI-DLC works on now on this machine: the record its
     cursor files name, or the only record of the space when they name none.
+    `wish` is what that one was begun with, in words; empty for the others,
+    whose file is not opened.
     """
-    return [{key: value for key, value in record.items() if key != "folder"} for record in _records(_record_root(project))]
+    root = _record_root(project)
+    return [
+        {**{key: value for key, value in record.items() if key != "folder"}, "wish": _wish(root, record) if record["active"] else ""}
+        for record in _records(root)
+    ]
+
+
+def _wish(root: Path, record: dict) -> str:
+    """What the work was begun with, as AI-DLC keeps it: one JSON string in a file beside the state file.
+
+    The state file has the same words on one line (the title). They stand in
+    where the file is not there (AI-DLC did not always write it) or cannot be read.
+    """
+    try:
+        words = json.loads(_text(_read(_under(root, record["folder"] / WISH_FILE), "description")))
+        if isinstance(words, str):
+            words.encode("utf-8")  # JSON can spell half a character (`\ud800`), which no answer can carry
+    except (BadRequest, NotFound, OSError, ValueError, RecursionError):
+        words = None
+    words = words.strip() if isinstance(words, str) else ""
+    if len(words) > MAX_WISH_LENGTH:
+        words = words[: MAX_WISH_LENGTH - 1] + "…"
+    return words or record["title"]
 
 
 def documents(project: str, space: str | None = None, intent: str | None = None) -> dict:
