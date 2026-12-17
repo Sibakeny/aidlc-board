@@ -158,6 +158,8 @@ def _wish(root: Path, record: dict) -> str:
     """
     try:
         words = json.loads(_text(_read(_under(root, record["folder"] / WISH_FILE), "description")))
+        if isinstance(words, str):
+            words.encode("utf-8")  # JSON can spell half a character (`\ud800`), which no answer can carry
     except (BadRequest, NotFound, OSError, ValueError, RecursionError):
         words = None
     words = words.strip() if isinstance(words, str) else ""

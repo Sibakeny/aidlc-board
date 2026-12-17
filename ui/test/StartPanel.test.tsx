@@ -147,6 +147,7 @@ describe('what was asked for, once work is begun', () => {
     render(panel('今の作業', begin))
     fireEvent.click(again())
     const field = screen.getByRole('textbox', { name: '新しく作りたいもの' })
+    expect(screen.getByRole('form').textContent).toContain('AI-DLC は先に、その一部か、別の作業かを聞きます。')
     expect(document.activeElement).toBe(field)
     fireEvent.change(field, { target: { value: '途中' } })
     fireEvent.click(screen.getByRole('button', { name: 'やめる' }))
@@ -157,8 +158,13 @@ describe('what was asked for, once work is begun', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
     fireEvent.change(screen.getByRole('textbox'), { target: { value: ' 次の作業 ' } })
     fireEvent.click(start())
-    await waitFor(() => expect([shown(), boxes()]).toEqual(['次の作業', 0]))
+    // AI-DLC asks first whether the words are part of the work in hand: that work stays what it is, and nothing is said to have begun.
+    const said = await screen.findByText(/^送りました。/)
+    expect(said.textContent).toContain('「別の作業」と答えてください。')
+    expect(screen.queryByText(/^始めました。/)).toBeNull()
+    expect([shown(), boxes()]).toEqual(['今の作業', 0])
     expect(begin).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: '始めた作業の「作りたいもの」' })) // not a button that begins yet another
   })
 
   it('is what was just sent until the record says it, and the box comes back when the work is over', async () => {

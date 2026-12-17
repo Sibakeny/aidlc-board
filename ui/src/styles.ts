@@ -95,6 +95,7 @@ export const STYLES = `
 .ab-start { border: 1px solid var(--ab-line); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; background: var(--ab-card); color: var(--card-fg, var(--text)); box-shadow: var(--shadow-sm, none); display: flex; flex-direction: column; gap: 6px; }
 .ab-start label { font-size: 12px; color: var(--muted); }
 .ab-start textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ab-line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }
+.ab-start:focus { outline: none; }
 .ab-start .ab-section-name { margin: 0; }
 .ab-start .ab-wish { margin: 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-strong, var(--text)); }
 .ab-start .ab-foot { margin-top: 4px; }

@@ -75,7 +75,7 @@ export function SetupPanel({ project, board, chats, works = null, wish = null, o
     <div className="ab-more" data-folded={folded ? '' : undefined}>
       {folded ? (
         <button type="button" className="ab-fold" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
-          <span className="ab-fold-name">設定・作りたいもの</span>
+          <span className="ab-fold-name">{chats ? '設定・作りたいもの' : '設定'}</span>
           {facts ? <span className="ab-fold-facts">{facts}</span> : null}
         </button>
       ) : null}

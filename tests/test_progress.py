@@ -322,7 +322,7 @@ class RecordsTest(unittest.TestCase):
 
             self.assertEqual(wishes(), [WISH, ""])  # whole for the one in work; the other's file is not opened
             title = "社内の備品を予約できる小さな Web アプリ"
-            for odd in (b"", b"{", b"[1]", b"7", b'"  "', b"\xff\xfe", b"[" * 100_000, b'"' + b"x" * records.MAX_FILE_BYTES + b'"'):
+            for odd in (b"", b"{", b"[1]", b"7", b'"  "', b"\xff\xfe", b"[" * 100_000, b'"\\ud800 half"', b'"' + b"x" * records.MAX_FILE_BYTES + b'"'):
                 kept.write_bytes(odd)
                 self.assertEqual(wishes(), [title, ""], odd[:10])  # the state file's line stands in
             kept.write_text(json.dumps("あ" * (records.MAX_WISH_LENGTH + 1)), encoding="utf-8")

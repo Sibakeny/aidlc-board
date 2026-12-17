@@ -1,5 +1,5 @@
 import { Btn } from '@kirocrew/app-sdk/ui'
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { failure } from './api'
 import { MAX_WISH_LENGTH, namedScope, type Begun, type Chats } from './chats'
 
@@ -33,17 +33,26 @@ export function StartPanel({ project, chats, scope = null, works = null, inHand 
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [went, setWent] = useState<Begun | null>(null)
-  // The wish that just went to a chat, until AI-DLC's record of the work says it itself.
+  // The wish that just went to a chat, until AI-DLC's record of the work says it itself. With work in hand it is not kept:
+  // AI-DLC asks first whether the words are part of that work, and the work in hand stays what it is unless the person says no.
   const [told, setTold] = useState<string | null>(null)
-  // The person asked for the box though work is begun; null before they ever did.
-  const [anew, setAnew] = useState<boolean | null>(null)
+  // The person asked for the box though work is begun.
+  const [anew, setAnew] = useState(false)
+  // They gave it up again: the place in the page goes back to the button they came from.
+  const [left, setLeft] = useState(false)
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    // The button pressed is gone with the box. Its place goes to what came instead, and not to a button that begins yet another work.
+    if (went?.how === 'sent' && document.activeElement === document.body) card.current?.focus({ preventScroll: true })
+  }, [went])
   useEffect(() => {
     setTold(null)
+    setLeft(false)
     setWent((before) => (before?.how === 'sent' ? null : before))
   }, [inHand])
   const begun = told ?? inHand
   // What is half written is never put out of sight.
-  const boxed = begun === null || anew === true || wish !== ''
+  const boxed = begun === null || anew || wish !== ''
   const ready = wish.trim() !== '' && !sending
   const plan = namedScope(scope)
 
@@ -58,9 +67,10 @@ export function StartPanel({ project, chats, scope = null, works = null, inHand 
       setWent(came)
       // Only a wish known to be in the chat leaves the box: of any other, nothing is lost.
       if (came.how === 'sent') {
-        setTold(wish.trim())
+        setTold(inHand === null ? wish.trim() : null)
         setWish('')
         setAnew(false)
+        setLeft(false)
       }
       if (came.how === 'sent' || came.how === 'unsure') onBegun?.(came.key)
     } catch (error) {
@@ -74,18 +84,19 @@ export function StartPanel({ project, chats, scope = null, works = null, inHand 
   return (
     <>
       {begun !== null ? (
-        <section className="ab-start" aria-label="始めた作業の「作りたいもの」">
-          <h3 className="ab-section-name">作りたいもの</h3>
+        <section ref={card} tabIndex={-1} className="ab-start" aria-label="始めた作業の「作りたいもの」">
+          <h3 className="ab-section-name">作りたいもの{told === null && begun ? '（AI-DLC の記録から）' : ''}</h3>
           <p className="ab-wish">{begun || '記録に書かれていません。'}</p>
           {went?.how === 'sent' ? (
             <p className="ab-ok" role="status">
-              始めました。AI-DLC の動きは「対話」に出ます。質問ができたら「質問」で答えます。
+              {told !== null
+                ? '始めました。AI-DLC の動きは「対話」に出ます。質問ができたら「質問」で答えます。'
+                : '送りました。AI-DLC が、今の作業の一部か、別の作業かを聞いたら、「対話」で「別の作業」と答えてください。そこで新しい作業になります。'}
             </p>
           ) : null}
           {boxed ? null : (
             <div className="ab-foot">
-              {/* The button pressed is gone with its press: the place in the page goes to what took its place, and back. */}
-              <Btn autoFocus={anew === false} onClick={() => setAnew(true)}>別の作業を新しく始める</Btn>
+              <Btn autoFocus={left} onClick={() => setAnew(true)}>別の作業を新しく始める</Btn>
             </div>
           )}
         </section>
@@ -95,7 +106,7 @@ export function StartPanel({ project, chats, scope = null, works = null, inHand 
           <label htmlFor={field}>{begun === null ? '作りたいもの' : '新しく作りたいもの'}</label>
           <textarea
             id={field}
-            autoFocus={anew === true}
+            autoFocus={anew}
             rows={3}
             maxLength={MAX_WISH_LENGTH}
             value={wish}
@@ -111,6 +122,7 @@ export function StartPanel({ project, chats, scope = null, works = null, inHand 
                 disabled={sending}
                 onClick={() => {
                   setAnew(false)
+                  setLeft(true)
                   setWish('')
                   setProblem(null)
                   setWent(null)
@@ -122,6 +134,7 @@ export function StartPanel({ project, chats, scope = null, works = null, inHand 
             <span className="ab-muted">
               このプロジェクトの新しいチャットに送ります。{plan ? `「スコープは ${plan}」と、` : ''}「質問には、質問ファイルに書いて答える」と添えます。質問には、この画面の「質問」で答えます。
               {plan ? '' : 'スコープは添えません。AI-DLC が進め方を提案して、チャットで聞きます。'}
+              {begun === null ? '' : '今の作業があるので、AI-DLC は先に、その一部か、別の作業かを聞きます。'}
             </span>
           </div>
           {problem ? (

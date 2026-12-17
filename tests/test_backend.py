@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 MANIFEST = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))
 
 from fake_aidlc import APPLY, calls_made, changing, choosing_aidlc, fake_aidlc, installing_aidlc, plan_token, recorded, unhurried  # noqa: E402
-from project import DOCUMENTS, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, REQUIREMENTS, SampleProject  # noqa: E402
+from project import DOCUMENTS, PLAN_CHOICES, PLAN_QUESTION, QUESTIONS, RECORD, REQUIREMENTS, SampleProject, plan_ask  # noqa: E402
 from deep_json import DEEP, TooDeep  # noqa: E402
 from signing import SECRET, gateway_headers  # noqa: E402
 
@@ -312,6 +312,12 @@ class ApprovalsTest(BackendCase):
         self.assertEqual(gate, {"kind": "gate", "phase": "inception", "stage": "requirements-analysis", "unit": "", "together": []})
         self.assertEqual((plan["kind"], plan["stage"], plan["question"], plan["choices"], plan["units"]), ("plan", "code-generation", PLAN_QUESTION, PLAN_CHOICES, ["u1-booking"]))
         self.assertEqual(set(body), {"project", "work", "way", "approvals"})
+
+    def test_half_a_character_in_a_json_file_does_not_take_the_answer_away(self):
+        with SampleProject() as project:
+            project.ask_about_the_plan(ask=json.dumps(plan_ask(question="\ud800 half")))
+            status, body = self.approvals(project.path)
+        self.assertEqual((status, body["approvals"][1]["question"]), (200, "? half"))
 
     def test_reading_needs_the_gateway_but_not_the_person(self):
         with SampleProject() as project:
