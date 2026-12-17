@@ -1,0 +1,31 @@
+name: 要望・不具合
+description: ほしい機能、使いにくいところ、動かないところを送ります（English is fine, too）
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ここに書いたことは、だれでも読めます。社内のプロジェクト名、AI-DLC の記録の中身、パスワードなどは書かないでください。
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 種類
+      options:
+        - ほしい機能
+        - 使いにくいところ
+        - 動かないところ（不具合）
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: 内容
+      description: どんなときに、どうなるとうれしいですか。不具合なら、何をしたらどうなったかを書いてください。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: アプリのバージョン
+      description: 画面の「要望・不具合を送る」から開くと、自動で入ります。分からなければ空のままでかまいません。
+    validations:
+      required: false

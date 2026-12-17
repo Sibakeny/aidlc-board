@@ -3,12 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { STYLES } from '../src/styles'
 import type { Approvals, Progress, QuestionFile, SetupState } from '../src/types'
-import { hostSessions, sends, setApi } from './host'
+import { hostSessions, sends, setApi, setAppInfo } from './host'
 import { APPROVALS, FILE, FILES, PROGRESS, SETUP, WAITING, answered } from './sample'
 
 afterEach(() => {
   cleanup()
   setApi(null)
+  setAppInfo(true)
   hostSessions.answer = () => ({ status: 'dispatched' })
   sends.length = 0
   window.localStorage.clear()
@@ -288,5 +289,29 @@ describe('the line at the top, on the page', () => {
     expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
     expect(screen.queryByRole('article')).toBeNull()
     expect([fold(), start()]).toEqual([null, null])
+  })
+})
+
+describe('sending a request', () => {
+  const link = () => screen.getByRole('link', { name: '要望・不具合を送る（GitHub）' }) as HTMLAnchorElement
+
+  it('opens the form in the repository in a new tab, with the version and nothing about the project', async () => {
+    page()
+    await guide()
+    const address = new URL(link().href)
+    expect(address.origin + address.pathname).toBe('https://github.com/Sibakeny/aidlc-board/issues/new')
+    expect([...address.searchParams]).toEqual([
+      ['template', 'request.yml'],
+      ['version', '9.8.7'],
+    ])
+    expect(link().target).toBe('_blank')
+    expect(link().rel).toBe('noopener noreferrer')
+  })
+
+  it('is there before a project is picked, and on a dashboard that does not say the version', () => {
+    setAppInfo(false)
+    setApi({ get: vi.fn(), post: vi.fn() })
+    render(<App />)
+    expect([...new URL(link().href).searchParams]).toEqual([['template', 'request.yml']])
   })
 })

@@ -265,6 +265,17 @@ class StoreListingTest(unittest.TestCase):
                 self.assertEqual(url.scheme, "https")
                 self.assertEqual(url.netloc, url.hostname)  # no name and no port in front of or behind the host
 
+    def test_the_request_form_the_page_and_the_listing_open_is_there(self):
+        # GitHub opens a form by its file name and fills a field in by its id; a wrong one opens an empty issue without a word.
+        form = (ROOT / ".github" / "ISSUE_TEMPLATE" / "request.yml").read_text(encoding="utf-8")
+        self.assertIn("    id: version\n", form)
+        address = MANIFEST["links"][0]["url"] + "/issues/new"
+        self.assertIn(address + "?template=request.yml", [link["url"] for link in MANIFEST["links"]])
+        page = (ROOT / "ui" / "src" / "request.ts").read_text(encoding="utf-8")
+        self.assertIn(f"'{address}'", page)
+        self.assertIn("template: 'request.yml'", page)
+        self.assertIn("query.set('version'", page)
+
     def test_the_licence_named_is_the_one_shipped(self):
         self.assertEqual(MANIFEST["license"], "MIT")
         self.assertTrue((ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License"))

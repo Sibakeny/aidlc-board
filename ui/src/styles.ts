@@ -21,6 +21,8 @@ export const STYLES = `
   [data-mode="light"] .ab-page { --ab-ground: oklab(from var(--bg) min(l, max(calc(l - 0.05), 0.94)) a b); --ab-track: color-mix(in srgb, var(--ab-ground) 94%, var(--text)); --ab-quiet: color-mix(in srgb, var(--muted) 60%, var(--text-strong, var(--text))); }
 }
 .ab-page { padding: 16px 24px 40px; overflow-y: auto; flex: 1; min-height: 0; background: var(--ab-ground); color: var(--text); }
+.ab-request { color: var(--text); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.ab-request:hover { color: var(--text-strong, var(--text)); }
 .ab-page input[type="radio"], .ab-page input[type="checkbox"] { accent-color: var(--accent); }
 .ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
 .ab-path { font-family: var(--mono, monospace); font-size: 12px; color: var(--ab-quiet); overflow-wrap: anywhere; }
