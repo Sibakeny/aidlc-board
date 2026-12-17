@@ -21,6 +21,18 @@ export function useAppApi(): FakeApi {
   return api
 }
 
+/** What the dashboard says about the app. */
+function appInfo() {
+  return { name: 'aidlc-board', version: '9.8.7', permissions: { api: [], events: [] } }
+}
+
+/** A dashboard that has the hook, or one that lacks it. */
+export let useAppInfo: typeof appInfo | undefined = appInfo
+
+export function setAppInfo(there: boolean): void {
+  useAppInfo = there ? appInfo : undefined
+}
+
 export interface Launch {
   slotKey?: string
   message?: string

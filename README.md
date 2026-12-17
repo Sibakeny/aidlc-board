@@ -66,6 +66,11 @@ next, is in [docs/spec.md](docs/spec.md). The page itself is in Japanese.
   marked in the list, and the two answers (approve, ask for changes) are under
   its text.
 
+- Send a request or a bug report: the link at the top right opens this
+  repository's issue form on GitHub. You write and post it there with your own
+  GitHub account, and anyone can read it. The app sends nothing itself; the
+  link fills in the app's version and nothing about your project.
+
 ## How it is put together
 
 | Part | Where | Job |

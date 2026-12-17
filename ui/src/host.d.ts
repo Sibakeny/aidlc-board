@@ -20,6 +20,9 @@ declare module '@kirocrew/app-sdk' {
 
   export function useAppApi(): AppApi
 
+  /** What the dashboard knows about this app. */
+  export function useAppInfo(): { readonly name: string; readonly version: string }
+
   export interface ProjectPickerProps {
     open: boolean
     onOpenChange: (open: boolean) => void

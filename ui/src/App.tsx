@@ -10,6 +10,7 @@ import { GuideView } from './GuideView'
 import { inHand } from './next'
 import { ProgressView } from './ProgressView'
 import { QuestionsView } from './QuestionsView'
+import { requestAddress } from './request'
 import { SetupPanel } from './SetupPanel'
 import { STYLES } from './styles'
 import type { Approvals, GateApproval, Progress, SetupState, StageDocuments } from './types'
@@ -68,6 +69,7 @@ export default function AidlcBoard() {
 
   // Hooks the dashboard has or lacks for the whole life of the page, so the calls stay in one order.
   const openChat = hostPart<typeof sdk.useChatLauncher>('useChatLauncher')?.().openChat
+  const version = hostPart<typeof sdk.useAppInfo>('useAppInfo')?.()?.version
   // The dashboard's way for a page to write in the person's chats, where it has one and this app may use it.
   const sessions = hostPart<NonNullable<typeof sdk.useHostSessions>>('useHostSessions')?.()
   const latest = useRef(sessions)
@@ -244,7 +246,15 @@ export default function AidlcBoard() {
   return (
     <>
       <style>{STYLES}</style>
-      <PageHeader title="AI-DLC ボード" subtitle="作りたいものから始めて、AI-DLC の質問に画面で答えます" />
+      <PageHeader
+        title="AI-DLC ボード"
+        subtitle="作りたいものから始めて、AI-DLC の質問に画面で答えます"
+        actions={
+          <a className="ab-request" href={requestAddress(version)} target="_blank" rel="noopener noreferrer">
+            要望・不具合を送る（GitHub）
+          </a>
+        }
+      />
       <div className="ab-page" ref={page}>
         <div className="ab-bar">
           <span className="ab-path ab-grow">{project || 'プロジェクトを選んでください'}</span>
