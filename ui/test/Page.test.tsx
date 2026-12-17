@@ -68,7 +68,7 @@ function page({ progress = [PROGRESS], approvals = APPROVALS, saved, setup = SET
 
 const guide = () => screen.findByRole('region', { name: '次にすること' })
 const mark = (within_: HTMLElement) => within_.querySelector('.ab-guide-mark')?.textContent
-const fold = () => screen.queryByRole('button', { name: /^設定・新しい作業を始める/ })
+const fold = () => screen.queryByRole('button', { name: /^設定・作りたいもの/ })
 const start = () => screen.queryByRole('form', { name: '作りたいものから始める' })
 /** The wish box, also while it is put away. */
 const wish = () => document.querySelector('.ab-start textarea') as HTMLTextAreaElement
@@ -76,25 +76,42 @@ const wish = () => document.querySelector('.ab-start textarea') as HTMLTextAreaE
 const before = (one: Element, other: Element) => Boolean(one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 describe('the order of the page', () => {
-  it('leads with whose move it is, what waits and the progress while work is in hand, and puts the set-up and new work away under them', async () => {
+  it('leads with whose move it is, then the set-up on one line, what waits and the progress while work is in hand', async () => {
     page()
     const card = await screen.findByRole('article', { name: '「要件の整理」の承認' })
     const top = await guide()
     expect(mark(top)).toBe('あなたの番')
     const progress = screen.getByRole('region', { name: '進みぐあい' })
     const button = await waitFor(() => fold() as HTMLElement)
-    expect([before(top, card), before(card, progress), before(progress, screen.getByRole('tablist')), before(screen.getByRole('tablist'), button)]).toEqual([true, true, true, true])
+    expect([before(top, button), before(button, card), before(card, progress), before(progress, screen.getByRole('tablist'))]).toEqual([true, true, true, true])
     // The few facts that matter while work goes on are on the line; the rest is one press away.
-    expect(button.textContent).toBe('設定・新しい作業を始めるスコープ poc・モデルの決まり minimal')
+    expect(button.textContent).toBe('設定・作りたいものスコープ poc・モデルの決まり minimal')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(start()).toBeNull()
     expect(screen.queryByRole('region', { name: 'AI-DLC のセットアップ' })).toBeNull()
 
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
-    expect(document.getElementById(button.getAttribute('aria-controls') as string)?.contains(start())).toBe(true)
-    expect(screen.getByRole('region', { name: 'AI-DLC のセットアップ' })).toBeTruthy()
-    expect(before(button, start() as HTMLElement)).toBe(true)
+    const body = within(document.getElementById(button.getAttribute('aria-controls') as string) as HTMLElement)
+    expect(body.getByRole('region', { name: 'AI-DLC のセットアップ' })).toBeTruthy()
+    // What the work was begun with stands where it was written: not an empty box.
+    expect(body.getByRole('region', { name: '始めた作業の「作りたいもの」' }).querySelector('.ab-wish')?.textContent).toBe(NOW.wish)
+    expect(NOW.wish).toContain('\n')
+    expect(start()).toBeNull()
+    fireEvent.click(body.getByRole('button', { name: '別の作業を新しく始める' }))
+    expect(start()).toBeTruthy()
+  })
+
+  it('tells the page, a card and what is in a card apart by their fill, from the theme\'s own colors', () => {
+    expect(STYLES).toMatch(/\.ab-page \{ padding[^}]*background: var\(--ab-ground\);/)
+    for (const card of ['ab-card', 'ab-setup', 'ab-start', 'ab-progress', 'ab-guide', 'ab-fold', 'ab-files', 'ab-notice', 'ab-review']) {
+      expect(STYLES, card).toMatch(new RegExp(`\\.${card} \\{[^}]*background: var\\(--ab-card\\);`))
+    }
+    for (const inner of ['ab-option', 'ab-choice', 'ab-answer', 'ab-summary', 'ab-plan']) expect(STYLES, inner).toMatch(new RegExp(`\\.${inner} \\{[^}]*background: var\\(--ab-well\\);`))
+    // The chat is drawn by the dashboard, from the theme's names: they stand for the same fills there.
+    expect(STYLES).toMatch(/\.ab-chat \{ --bg: var\(--ab-card\); --card: var\(--ab-well\);/)
+    // Through oklch a near-gray color loses its hue in Chrome 159: dark themes turned reddish.
+    expect(STYLES).not.toMatch(/oklch\(/)
   })
 
   it('draws every radio and checkbox of the page in the theme\'s accent, not the browser\'s blue', async () => {
@@ -128,11 +145,11 @@ describe('the order of the page', () => {
     expect(start()).toBeNull() // nothing to start before AI-DLC is there
   })
 
-  it('shows the set-up nowhere until the work is read, so it is not shown in one place and then moved', async () => {
+  it('shows the set-up nowhere until the work is read, so it is not shown whole and then folded up', async () => {
     const slow = later<Progress[]>()
     page({ progress: [slow.promise] })
     await screen.findByRole('article', { name: '「要件の整理」の承認' })
-    await waitFor(() => expect(wish()).toBeTruthy()) // read and drawn, and not shown
+    await waitFor(() => expect(document.querySelector('.ab-start')).toBeTruthy()) // read and drawn, and not shown
     expect([fold(), start(), screen.queryByRole('region', { name: 'AI-DLC のセットアップ' })]).toEqual([null, null, null])
 
     await act(async () => slow.send(PROGRESS))
@@ -140,10 +157,11 @@ describe('the order of the page', () => {
     expect(start()).toBeNull()
   })
 
-  it('keeps a wish half written when the work ends and the start of new work moves to the top', async () => {
+  it('keeps a wish half written when the work ends and the set-up is whole again', async () => {
     const { asked } = page({ progress: [PROGRESS, ENDED], approvals: NONE })
     const top = await guide()
     fireEvent.click(await waitFor(() => fold() as HTMLElement))
+    fireEvent.click(screen.getByRole('button', { name: '別の作業を新しく始める' }))
     const box = wish()
     fireEvent.change(box, { target: { value: '次に作りたいもの' } })
     fireEvent.click(fold() as HTMLElement) // put away again: what was written stays

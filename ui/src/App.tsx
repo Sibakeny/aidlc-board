@@ -147,9 +147,9 @@ export default function AidlcBoard() {
     if (typed.trim()) open(typed.trim())
   }
 
-  // Work in hand leads the page: what waits for the person, then how far the work is. The set-up and the start of new work are put away under it.
-  // Without work in hand they lead instead: they are the next thing to do. Each part keeps its place in the list by its key, so none is drawn anew when the order changes.
-  const working = inHand(records) !== null
+  // The parts keep one order, whatever the project is at: the next thing, the set-up with what the person wants to build, what waits, how far the work is, and the rest in tabs.
+  // While work is in hand the set-up is one line, so what waits stays near the top, and the settings are still one press away.
+  const work = inHand(records)
   const guide = (
     <GuideView
       key={`guide:${project}`}
@@ -165,9 +165,9 @@ export default function AidlcBoard() {
     />
   )
   const settings = (
-    // Until the work is read nothing says where this belongs: it is not shown in one place only to move to another.
-    <div key="settings" hidden={records === null}>
-      <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} works={records?.length ?? null} onBegun={lead} onState={setSetup} folded={working} />
+    // Until the work is read nothing says whether this is one line: it is not shown whole only to fold up.
+    <div hidden={records === null}>
+      <SetupPanel key={`setup:${project}`} project={project} board={client} chats={starter} works={records?.length ?? null} onBegun={lead} onState={setSetup} folded={work !== null} wish={work && (work.wish || work.title)} />
     </div>
   )
   const waits = (
@@ -187,7 +187,7 @@ export default function AidlcBoard() {
   )
   const progress = <ProgressView key={`progress:${project}`} project={project} board={client} again={moved} onFound={setRecords} />
   const views = (
-    <div key="views">
+    <div>
       <div className="ab-tabs" role="tablist" aria-label="見るもの" ref={tabs} onKeyDown={move}>
         {TABS.map(([name, label]) => (
           <button
@@ -265,7 +265,15 @@ export default function AidlcBoard() {
             </form>
           )}
         </div>
-        {project ? <>{working ? [guide, waits, progress, views, settings] : [guide, settings, waits, progress, views]}</> : null}
+        {project ? (
+          <>
+            {guide}
+            {settings}
+            {waits}
+            {progress}
+            {views}
+          </>
+        ) : null}
       </div>
     </>
   )

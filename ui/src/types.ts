@@ -62,6 +62,8 @@ export interface Progress {
   /** The piece of work AI-DLC is on now, on this machine. */
   active: boolean
   title: string
+  /** What the active piece of work was begun with, in full, as AI-DLC keeps it; '' for the others. */
+  wish: string
   scope: string
   started: string
   phases: Array<{ name: string; status: 'pending' | 'active' | 'verified' | 'skipped' | '' }>

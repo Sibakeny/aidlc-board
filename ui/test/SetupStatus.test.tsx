@@ -94,12 +94,12 @@ describe('the setup state', () => {
 })
 
 describe('the set-up put away while work is in hand', () => {
-  const fold = () => screen.getByRole('button', { name: /^設定・新しい作業を始める/ })
+  const fold = () => screen.getByRole('button', { name: /^設定・作りたいもの/ })
 
   it('is one line with the scope and the model preset, opened and closed by a press, and has no such line otherwise', async () => {
     const board = { setup: async () => SETUP.chosen } as unknown as Board
     const { rerender } = render(<SetupPanel project="/work/demo" board={board} folded />)
-    await waitFor(() => expect(fold().textContent).toBe('設定・新しい作業を始めるスコープ poc・モデルの決まり minimal'))
+    await waitFor(() => expect(fold().textContent).toBe('設定・作りたいものスコープ poc・モデルの決まり minimal'))
     const body = document.getElementById(fold().getAttribute('aria-controls') as string) as HTMLElement
     expect([fold().getAttribute('aria-expanded'), body.hidden]).toEqual(['false', true])
     expect(screen.queryByRole('region', { name: 'AI-DLC のセットアップ' })).toBeNull() // put away, though read
@@ -111,27 +111,27 @@ describe('the set-up put away while work is in hand', () => {
     expect(body.hidden).toBe(true)
 
     rerender(<SetupPanel project="/work/demo" board={board} />) // no work in hand any more: nothing is put away
-    expect(screen.queryByRole('button', { name: /^設定・新しい作業を始める/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^設定・作りたいもの/ })).toBeNull()
     expect(body.hidden).toBe(false)
   })
 
   it('says on its line what is not chosen, what could not be read, and that the state is still being read', async () => {
     const slow = { setup: () => new Promise<never>(() => {}) } as unknown as Board
     render(<SetupPanel project="/work/demo" board={slow} folded />)
-    expect(fold().textContent).toBe('設定・新しい作業を始める読んでいます…')
+    expect(fold().textContent).toBe('設定・作りたいもの読んでいます…')
     cleanup()
 
     render(<SetupPanel project="/work/demo" board={{ setup: async () => SETUP.fresh } as unknown as Board} folded />)
-    await waitFor(() => expect(fold().textContent).toBe('設定・新しい作業を始めるスコープ 決めていません・モデルの決まり 決めていません'))
+    await waitFor(() => expect(fold().textContent).toBe('設定・作りたいものスコープ 決めていません・モデルの決まり 決めていません'))
     cleanup()
 
     const unread = { ...SETUP.chosen, problems: ['flags', 'models'] }
     render(<SetupPanel project="/work/demo" board={{ setup: async () => unread } as unknown as Board} folded />)
-    await waitFor(() => expect(fold().textContent).toBe('設定・新しい作業を始めるスコープ 読めませんでした・モデルの決まり 読めませんでした'))
+    await waitFor(() => expect(fold().textContent).toBe('設定・作りたいものスコープ 読めませんでした・モデルの決まり 読めませんでした'))
     cleanup()
 
     const refused = Object.assign(new Error('API 500'), { status: 500, body: JSON.stringify({ error: 'server_error', message: 'x' }) })
     render(<SetupPanel project="/work/demo" board={{ setup: async () => Promise.reject(refused) } as unknown as Board} folded />)
-    await waitFor(() => expect(fold().textContent).toBe('設定・新しい作業を始める状態を読めませんでした')) // a failure is not hidden behind the line
+    await waitFor(() => expect(fold().textContent).toBe('設定・作りたいもの状態を読めませんでした')) // a failure is not hidden behind the line
   })
 })

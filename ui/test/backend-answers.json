@@ -432,7 +432,8 @@
       },
       "unit": null,
       "walk": null,
-      "parked": false
+      "parked": false,
+      "wish": "社内の備品を予約できる小さな Web アプリ\n通知は朝にまとめてほしい"
     },
     {
       "space": "default",
@@ -676,7 +677,8 @@
       },
       "unit": null,
       "walk": null,
-      "parked": false
+      "parked": false,
+      "wish": ""
     }
   ],
   "approvals": {

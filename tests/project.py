@@ -84,6 +84,10 @@ NOT_DOCUMENTS = {
 }
 
 
+# What the sample's piece of work was begun with: AI-DLC keeps it whole beside the state file, whose title has it on one line.
+WISH = "社内の備品を予約できる小さな Web アプリ\n通知は朝にまとめてほしい"
+
+
 class SampleProject:
     """`with SampleProject() as project:` gives a folder that is removed afterwards."""
 
@@ -108,6 +112,8 @@ class SampleProject:
         shutil.copyfile(STATE, self.records / RECORD / "aidlc-state.md")
         older = STATE.read_text(encoding="utf-8").replace("社内の備品を予約できる小さな Web アプリ", "古い作業").replace("- **Status**: Running", "- **Status**: Completed")
         (self.records / OLDER_RECORD / "aidlc-state.md").write_text(older, encoding="utf-8")
+        (self.records / RECORD / "project-description.json").write_text(json.dumps(WISH, ensure_ascii=False) + "\n", encoding="utf-8")
+        (self.records / OLDER_RECORD / "project-description.json").write_text(json.dumps("古い作業"), encoding="utf-8")
         (self.records / "active-space").write_text("default\n", encoding="utf-8")
         (self.records / "spaces" / "default" / "intents" / "active-intent").write_text("261201-sample\n", encoding="utf-8")
         return self
