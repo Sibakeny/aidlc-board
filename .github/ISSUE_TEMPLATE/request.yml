@@ -19,13 +19,13 @@ body:
     id: request
     attributes:
       label: 内容
-      description: どんなときに、どうなるとうれしいですか。不具合なら、何をしたらどうなったかを書いてください。
+      description: どんなときに、どうなるとうれしいですか。不具合なら、何をしたらどうなったかを書いてください。画面に出た言葉があれば、そのまま書いてください。
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: アプリのバージョン
-      description: 画面の「要望・不具合を送る」から開くと、自動で入ります。分からなければ空のままでかまいません。
+      description: 画面の「GitHub で要望・不具合を送る」から開くと、自動で入ります。分からなければ空のままでかまいません。
     validations:
       required: false

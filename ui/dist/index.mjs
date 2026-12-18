@@ -3231,12 +3231,15 @@ function zt() {
 		/* @__PURE__ */ p(i, {
 			title: "AI-DLC ボード",
 			subtitle: "作りたいものから始めて、AI-DLC の質問に画面で答えます",
-			actions: /* @__PURE__ */ p("a", {
+			actions: /* @__PURE__ */ m("a", {
 				className: "ab-request",
 				href: pt(A),
 				target: "_blank",
 				rel: "noopener noreferrer",
-				children: "要望・不具合を送る（GitHub）"
+				children: ["GitHub で要望・不具合を送る", /* @__PURE__ */ p("span", {
+					className: "ab-hidden",
+					children: "（別の画面で開きます）"
+				})]
 			})
 		}),
 		/* @__PURE__ */ m("div", {
