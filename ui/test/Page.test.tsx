@@ -293,7 +293,7 @@ describe('the line at the top, on the page', () => {
 })
 
 describe('sending a request', () => {
-  const link = () => screen.getByRole('link', { name: '要望・不具合を送る（GitHub）' }) as HTMLAnchorElement
+  const link = () => screen.getByRole('link', { name: 'GitHub で要望・不具合を送る （別の画面で開きます）' }) as HTMLAnchorElement
 
   it('opens the form in the repository in a new tab, with the version and nothing about the project', async () => {
     page()

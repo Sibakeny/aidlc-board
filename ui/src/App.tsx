@@ -251,7 +251,9 @@ export default function AidlcBoard() {
         subtitle="作りたいものから始めて、AI-DLC の質問に画面で答えます"
         actions={
           <a className="ab-request" href={requestAddress(version)} target="_blank" rel="noopener noreferrer">
-            要望・不具合を送る（GitHub）
+            GitHub で要望・不具合を送る
+            {/* Said, not shown: the page stays where it is. A browser opens a tab, the desktop app the person's own browser. */}
+            <span className="ab-hidden">（別の画面で開きます）</span>
           </a>
         }
       />
